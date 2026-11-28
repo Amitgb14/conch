@@ -1,0 +1,613 @@
+import Foundation
+
+// Agent Chat (chat.v1, #428): a Chat session is a pane whose program is
+// `conch chat`, speaking the agent's own protocol; the server sends its
+// items to every client that subscribes. Everything here is what can be
+// decided without AppKit: the wire types (optional wherever the server's
+// are omitempty), the client's copy of a chat kept from its batches, the
+// rows a chat draws as, and which key sends a message how.
+
+/// The capability a server needs for Chat sessions.
+public let chatCapability = "chat.v1"
+
+/// Decodes the chat.* payloads, whose keys are snake_case.
+public func chatDecoder() -> JSONDecoder {
+    let d = conchDecoder()
+    d.keyDecodingStrategy = .convertFromSnakeCase
+    return d
+}
+
+/// Encodes chat.* params.
+public func chatEncoder() -> JSONEncoder {
+    let e = JSONEncoder()
+    e.keyEncodingStrategy = .convertToSnakeCase
+    return e
+}
+
+public struct ChatToolCall: Codable, Equatable, Sendable {
+    public var name: String?
+    public var title: String?
+    /// read, edit, execute, search, fetch, think, subagent, other.
+    public var kind: String?
+    public var input: String?
+    public var output: String?
+    public var outputSize: Int64?
+    public var more: Bool?
+    /// running, completed or failed.
+    public var status: String?
+    public var started: Date?
+    public var ended: Date?
+
+    public init(name: String? = nil, title: String? = nil, kind: String? = nil, output: String? = nil, status: String? = nil,
+                started: Date? = nil, ended: Date? = nil) {
+        self.name = name
+        self.title = title
+        self.kind = kind
+        self.output = output
+        self.status = status
+        self.started = started
+        self.ended = ended
+    }
+}
+
+public struct ChatFileDiff: Codable, Equatable, Sendable {
+    public var path: String
+    public var added: Int
+    public var removed: Int
+    public var created: Bool?
+    public var hunks: [String]?
+
+    public init(path: String, added: Int, removed: Int, hunks: [String]? = nil) {
+        self.path = path
+        self.added = added
+        self.removed = removed
+        self.hunks = hunks
+    }
+}
+
+public struct ChatOption: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var label: String
+    /// allow_once, allow_always, reject_once, reject_always.
+    public var kind: String?
+    public var rule: String?
+
+    public init(id: String, label: String, kind: String? = nil, rule: String? = nil) {
+        self.id = id
+        self.label = label
+        self.kind = kind
+        self.rule = rule
+    }
+
+    public var allows: Bool { kind?.hasPrefix("allow") ?? !id.hasPrefix("deny") }
+}
+
+public struct ChatApprovalAsk: Codable, Equatable, Sendable {
+    public var title: String
+    public var detail: String?
+    public var why: String?
+    public var options: [ChatOption]
+
+    public init(title: String, detail: String? = nil, why: String? = nil, options: [ChatOption]) {
+        self.title = title
+        self.detail = detail
+        self.why = why
+        self.options = options
+    }
+}
+
+public struct ChatChoice: Codable, Equatable, Sendable {
+    public var label: String
+    public var description: String?
+
+    public init(label: String, description: String? = nil) {
+        self.label = label
+        self.description = description
+    }
+}
+
+public struct ChatAsk: Codable, Equatable, Sendable {
+    public var id: String?
+    public var header: String?
+    public var question: String
+    public var multi: Bool?
+    public var options: [ChatChoice]?
+
+    public init(id: String? = nil, header: String? = nil, question: String, multi: Bool? = nil, options: [ChatChoice]? = nil) {
+        self.id = id
+        self.header = header
+        self.question = question
+        self.multi = multi
+        self.options = options
+    }
+}
+
+public struct ChatQuestionAsk: Codable, Equatable, Sendable {
+    public var questions: [ChatAsk]
+    public init(questions: [ChatAsk]) { self.questions = questions }
+}
+
+public struct ChatAskAnswer: Codable, Equatable, Sendable {
+    public var choices: [String]?
+    public var text: String?
+
+    public init(choices: [String]? = nil, text: String? = nil) {
+        self.choices = choices
+        self.text = text
+    }
+}
+
+public struct ChatAnswer: Codable, Equatable, Sendable {
+    public var option: String?
+    public var reason: String?
+    public var answers: [ChatAskAnswer]?
+    public var skipped: Bool?
+
+    public init(option: String? = nil, reason: String? = nil, answers: [ChatAskAnswer]? = nil, skipped: Bool? = nil) {
+        self.option = option
+        self.reason = reason
+        self.answers = answers
+        self.skipped = skipped
+    }
+}
+
+public struct ChatTodo: Codable, Equatable, Sendable {
+    public var text: String
+    /// pending, in_progress, completed.
+    public var status: String
+    public init(text: String, status: String) {
+        self.text = text
+        self.status = status
+    }
+}
+
+public struct ChatTurnEnd: Codable, Equatable, Sendable {
+    public var durationMs: Int64?
+    public var cost: Double?
+    public var files: Int?
+    /// done, interrupted, failed, agent_ended.
+    public var stop: String?
+    public var error: String?
+    public var checkpoint: String?
+
+    public init(durationMs: Int64? = nil, cost: Double? = nil, files: Int? = nil, stop: String? = nil, error: String? = nil) {
+        self.durationMs = durationMs
+        self.cost = cost
+        self.files = files
+        self.stop = stop
+        self.error = error
+    }
+}
+
+/// One thing in a conversation (proto.ChatItem). An update has the same
+/// ID and a newer Ver.
+public struct ChatItem: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var turn: Int
+    public var kind: String
+    public var ver: Int64
+    public var time: Date?
+    public var text: String?
+    public var partial: Bool?
+    public var parent: String?
+    public var tool: ChatToolCall?
+    public var diff: ChatFileDiff?
+    public var approval: ChatApprovalAsk?
+    public var question: ChatQuestionAsk?
+    public var todos: [ChatTodo]?
+    public var end: ChatTurnEnd?
+    public var files: [String]?
+    public var meta: [String: String]?
+    /// turn_ended, interrupted or agent_ended: settled without finishing.
+    public var endedAs: String?
+    public var answer: ChatAnswer?
+    public var answeredBy: String?
+    public var answeredAt: Date?
+
+    public init(id: String, turn: Int = 0, kind: String, ver: Int64 = 1, text: String? = nil, tool: ChatToolCall? = nil,
+                diff: ChatFileDiff? = nil, approval: ChatApprovalAsk? = nil, question: ChatQuestionAsk? = nil,
+                todos: [ChatTodo]? = nil, end: ChatTurnEnd? = nil) {
+        self.id = id
+        self.turn = turn
+        self.kind = kind
+        self.ver = ver
+        self.text = text
+        self.tool = tool
+        self.diff = diff
+        self.approval = approval
+        self.question = question
+        self.todos = todos
+        self.end = end
+    }
+
+    /// Asks the person something: an approval, a question, a plan to build.
+    public var asks: Bool {
+        kind == "approval" || kind == "question" || (kind == "plan" && approval != nil)
+    }
+
+    /// Asks and has not been answered or settled.
+    public var waiting: Bool { asks && answer == nil && (endedAs ?? "").isEmpty }
+
+    /// A tool or subagent still running.
+    public var running: Bool {
+        (kind == "tool" || kind == "subagent") && tool?.status == "running" && (endedAs ?? "").isEmpty
+    }
+}
+
+public struct ChatCaps: Codable, Equatable, Sendable {
+    public var steer: Bool?
+    public var interrupt: Bool?
+    public var rewind: Bool?
+    public var fork: Bool?
+    public var plan: Bool?
+    public var images: Bool?
+    public var compact: Bool?
+    public var subagents: Bool?
+    public var setModel: Bool?
+    public var models: [String]?
+    public var efforts: [String]?
+    public var permissions: [String]?
+    public var commands: [String]?
+    public var why: [String: String]?
+
+    public init(steer: Bool? = nil, plan: Bool? = nil, setModel: Bool? = nil, models: [String]? = nil,
+                permissions: [String]? = nil, why: [String: String]? = nil) {
+        self.steer = steer
+        self.plan = plan
+        self.setModel = setModel
+        self.models = models
+        self.permissions = permissions
+        self.why = why
+    }
+}
+
+/// A chat's state (proto.ChatState).
+public struct ChatSessionState: Codable, Equatable, Sendable {
+    public var agent: String?
+    public var label: String?
+    public var backend: String?
+    public var session: String?
+    public var version: String?
+    /// starting, idle, working, blocked, ended.
+    public var state: String
+    public var turn: Int?
+    public var stop: String?
+    public var error: String?
+    public var unresponsive: Bool?
+    public var model: String?
+    public var effort: String?
+    public var permission: String?
+    public var plan: Bool?
+    public var caps: ChatCaps?
+    public var context: Double?
+    public var attached: Bool?
+    public var paused: Bool?
+    public var pausedWhy: String?
+
+    public init(state: String = "starting", caps: ChatCaps? = nil) {
+        self.state = state
+        self.caps = caps
+    }
+
+    public var busy: Bool { state == "working" || state == "blocked" }
+}
+
+public struct ChatQueued: Codable, Equatable, Sendable, Identifiable {
+    public var id: String
+    public var text: String
+    public var files: [String]?
+    public var time: Date?
+    public var by: String?
+
+    public init(id: String, text: String, by: String? = nil) {
+        self.id = id
+        self.text = text
+        self.by = by
+    }
+}
+
+/// chat.subscribe's reply, and each chat.batch event.
+public struct ChatBatch: Codable, Equatable, Sendable {
+    public var id: String
+    public var epoch: String
+    public var seq: Int64
+    public var reset: Bool?
+    public var items: [ChatItem]?
+    public var state: ChatSessionState?
+    public var queue: [ChatQueued]?
+    public var queueSet: Bool?
+
+    public init(id: String, epoch: String, seq: Int64, reset: Bool? = nil, items: [ChatItem]? = nil,
+                state: ChatSessionState? = nil, queue: [ChatQueued]? = nil, queueSet: Bool? = nil) {
+        self.id = id
+        self.epoch = epoch
+        self.seq = seq
+        self.reset = reset
+        self.items = items
+        self.state = state
+        self.queue = queue
+        self.queueSet = queueSet
+    }
+}
+
+public struct ChatSendResult: Codable, Equatable, Sendable {
+    /// sent, queued or steered.
+    public var done: String
+    public var queued: String?
+    public var why: String?
+}
+
+// MARK: - the client's copy
+
+/// A chat as a client has it: kept from chat.subscribe and chat.batch.
+/// Items replace those of the same ID when their Ver is newer, so batches
+/// arriving out of order leave the newest; a reset (the journal was
+/// compacted, or the client's copy was from another) starts again.
+public struct ChatTranscript: Equatable, Sendable {
+    public private(set) var epoch: String?
+    public private(set) var seq: Int64 = 0
+    public private(set) var items: [String: ChatItem] = [:]
+    /// Item IDs in the order each first appeared.
+    public private(set) var order: [String] = []
+    public private(set) var state = ChatSessionState()
+    public private(set) var queue: [ChatQueued] = []
+    /// A reply to chat.subscribe has been applied.
+    public private(set) var loaded = false
+
+    public init() {}
+
+    /// Applies a batch for this chat; true when anything changed.
+    @discardableResult
+    public mutating func apply(_ b: ChatBatch) -> Bool {
+        var changed = false
+        if b.reset == true {
+            if !items.isEmpty { changed = true }
+            items = [:]
+            order = []
+        }
+        if b.reset == true || epoch != b.epoch {
+            (epoch, seq) = (b.epoch, b.seq)
+        } else {
+            seq = max(seq, b.seq)
+        }
+        for it in b.items ?? [] {
+            if let old = items[it.id] {
+                guard it.ver >= old.ver, it != old else { continue }
+            } else {
+                order.append(it.id)
+            }
+            items[it.id] = it
+            changed = true
+        }
+        if let s = b.state, s != state {
+            state = s
+            changed = true
+        }
+        if b.queueSet == true, (b.queue ?? []) != queue {
+            queue = b.queue ?? []
+            changed = true
+        }
+        if !loaded {
+            loaded = true
+            changed = true
+        }
+        return changed
+    }
+
+    /// The items in order.
+    public var list: [ChatItem] { order.compactMap { items[$0] } }
+
+    /// What waits on the person, oldest first: pinned above the composer.
+    public var waiting: [ChatItem] { list.filter(\.waiting) }
+
+    /// The newest todo list.
+    public var todos: ChatItem? { list.last { $0.kind == "todos" } }
+}
+
+// MARK: - the rows a chat draws as
+
+/// A run of an agent's work between two things said: its tool calls, its
+/// thinking, its subagents, folded into one line that opens.
+public struct ChatWork: Equatable, Sendable {
+    public var id: String
+    public var items: [ChatItem]
+
+    /// "Worked 3m 12s · read 6 files · ran 4 commands · 1 subagent", or
+    /// "Working…" while a call runs.
+    public func summary(now: Date = Date()) -> String {
+        var parts: [String] = []
+        let tools = items.compactMap(\.tool)
+        let starts = tools.compactMap(\.started)
+        let ends = tools.compactMap(\.ended)
+        let running = items.contains(where: \.running)
+        if let first = starts.min() {
+            let last = running ? now : (ends.max() ?? first)
+            parts.append((running ? "Working " : "Worked ") + chatDuration(last.timeIntervalSince(first)))
+        } else {
+            parts.append(running ? "Working" : "Worked")
+        }
+        func count(_ n: Int, _ one: String, _ many: String) {
+            if n > 0 { parts.append(n == 1 ? one : "\(n) \(many)") }
+        }
+        let kinds = items.filter { $0.kind == "tool" }.map { $0.tool?.kind ?? "other" }
+        count(kinds.filter { $0 == "read" }.count, "read 1 file", "files read")
+        count(kinds.filter { $0 == "edit" }.count, "1 edit", "edits")
+        count(kinds.filter { $0 == "execute" }.count, "ran 1 command", "commands run")
+        count(kinds.filter { $0 == "search" }.count, "1 search", "searches")
+        count(kinds.filter { $0 == "fetch" }.count, "1 fetch", "fetches")
+        count(kinds.filter { !["read", "edit", "execute", "search", "fetch"].contains($0) }.count, "1 other call", "other calls")
+        count(items.filter { $0.kind == "subagent" }.count, "1 subagent", "subagents")
+        count(items.filter { $0.kind == "reasoning" }.count, "thought once", "thoughts")
+        return parts.joined(separator: " · ")
+    }
+
+    public var running: Bool { items.contains(where: \.running) }
+    public var failed: Int { items.filter { $0.tool?.status == "failed" }.count }
+}
+
+public enum ChatRow: Equatable, Sendable, Identifiable {
+    case user(ChatItem)
+    case assistant(ChatItem)
+    case work(ChatWork)
+    case diff(ChatItem)
+    case todos(ChatItem)
+    /// An approval, a question or a proposed plan.
+    case ask(ChatItem)
+    case plan(ChatItem)
+    case end(ChatItem)
+    case note(ChatItem)
+
+    public var id: String {
+        switch self {
+        case .user(let i), .assistant(let i), .diff(let i), .todos(let i), .ask(let i), .plan(let i), .end(let i), .note(let i):
+            return i.id
+        case .work(let w):
+            return "work:" + w.id
+        }
+    }
+}
+
+/// The rows a chat draws: what was said in order, each run of work folded
+/// into one, edits as diff cards, the todo list once where it first came
+/// (it updates in place), and anything of a kind this build does not know
+/// drawn as a note.
+public func chatRows(_ items: [ChatItem]) -> [ChatRow] {
+    var rows: [ChatRow] = []
+    var work: [ChatItem] = []
+    func flush() {
+        guard let first = work.first else { return }
+        rows.append(.work(ChatWork(id: first.id, items: work)))
+        work = []
+    }
+    for it in items {
+        switch it.kind {
+        case "tool", "reasoning", "subagent":
+            work.append(it)
+            continue
+        default:
+            break
+        }
+        flush()
+        switch it.kind {
+        case "user": rows.append(.user(it))
+        case "assistant": rows.append(.assistant(it))
+        case "diff": rows.append(.diff(it))
+        case "todos": rows.append(.todos(it))
+        case "approval", "question": rows.append(.ask(it))
+        case "plan": rows.append(.plan(it))
+        case "turn": rows.append(.end(it))
+        default:
+            if !(it.text ?? "").isEmpty { rows.append(.note(it)) }
+        }
+    }
+    flush()
+    return rows
+}
+
+/// A duration as a chat says it: 42s, 3m 12s, 1h 4m.
+public func chatDuration(_ s: TimeInterval) -> String {
+    let n = max(Int(s.rounded()), 0)
+    if n < 60 { return "\(n)s" }
+    if n < 3600 { return "\(n / 60)m \(n % 60)s" }
+    return "\(n / 3600)h \((n % 3600) / 60)m"
+}
+
+/// A turn's footer: "1m 4s · $0.04 · 3 files", and why it stopped when it
+/// did not finish.
+public func chatTurnFooter(_ e: ChatTurnEnd) -> String {
+    var parts: [String] = []
+    if let ms = e.durationMs, ms > 0 { parts.append(chatDuration(Double(ms) / 1000)) }
+    if let c = e.cost, c > 0 { parts.append(String(format: "$%.2f", c)) }
+    if let f = e.files, f > 0 { parts.append(f == 1 ? "1 file" : "\(f) files") }
+    switch e.stop {
+    case "interrupted": parts.append("stopped")
+    case "failed": parts.append("failed" + ((e.error ?? "").isEmpty ? "" : ": " + (e.error ?? "")))
+    case "agent_ended": parts.append("the agent ended")
+    default: break
+    }
+    return parts.joined(separator: " · ")
+}
+
+/// Who answered and when, as every other device's card says it:
+/// "Allowed · on iPhone · 14:05".
+public func chatAnswered(_ it: ChatItem, timeZone: TimeZone = .current) -> String? {
+    guard let a = it.answer else {
+        switch it.endedAs {
+        case "interrupted": return "Stopped before it was answered"
+        case "agent_ended": return "Ended with the agent"
+        case "turn_ended": return "The turn ended first"
+        default: return nil
+        }
+    }
+    var what = "Answered"
+    if a.skipped == true {
+        what = "Skipped"
+    } else if let opt = a.option, let o = it.approval?.options.first(where: { $0.id == opt }) {
+        what = o.allows ? (o.kind == "allow_always" ? "Always allowed" : "Allowed") : "Denied"
+        if it.kind == "plan" { what = o.allows ? o.label : "Kept planning" }
+    }
+    var parts = [what]
+    if let by = it.answeredBy, !by.isEmpty { parts.append("on " + by) }
+    if let at = it.answeredAt, at.timeIntervalSince1970 > 0 {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm"
+        f.timeZone = timeZone
+        parts.append(f.string(from: at))
+    }
+    return parts.joined(separator: " · ")
+}
+
+// MARK: - sending
+
+/// How a message is sent: "queue" (the server sends it once the agent is
+/// free, at once when it already is), "steer", or "now".
+public struct ChatDispatch: Equatable, Sendable {
+    public var dispatch: String
+    /// Said under the composer when the choice was not the one asked for.
+    public var note: String?
+}
+
+/// Which way a message goes: Enter does the follow-up default from
+/// Settings ([chat] follow_up) while the agent works, and ⌘Enter the
+/// other. An agent that cannot be steered is queued, saying why — never
+/// stopped and started again in its place.
+public func chatDispatch(followUp: String?, command: Bool, state: ChatSessionState) -> ChatDispatch {
+    guard state.busy else { return ChatDispatch(dispatch: "queue") }
+    let steerByDefault = followUp == "steer"
+    let steer = command ? !steerByDefault : steerByDefault
+    guard steer else { return ChatDispatch(dispatch: "queue") }
+    if state.caps?.steer != true {
+        let why = state.caps?.why?["steer"] ?? "this agent cannot be steered"
+        return ChatDispatch(dispatch: "queue", note: "Queued: \(why)")
+    }
+    return ChatDispatch(dispatch: "steer")
+}
+
+/// A paste past this many bytes becomes a file attachment rather than text.
+public let chatPasteLimit = 32 * 1024
+
+public func chatPasteIsFile(_ s: String) -> Bool { s.utf8.count > chatPasteLimit }
+
+/// Stop's escalation: the agent's own interrupt, then — when the server
+/// says it has not stopped (unresponsive) — Force stop, which ends its
+/// process and keeps the conversation.
+public func chatStopLabel(_ s: ChatSessionState) -> String? {
+    guard s.busy else { return nil }
+    return s.unresponsive == true ? "Force stop" : "Stop"
+}
+
+/// The permissions a chat can run with, by the names the server uses,
+/// with what people call them.
+public let chatPermissions: [(id: String, label: String)] = [
+    ("ask", "Ask"), ("accept_edits", "Accept edits"), ("auto", "Auto"), ("full", "Full access"),
+]
+
+public func chatPermissionLabel(_ id: String?) -> String {
+    chatPermissions.first { $0.id == id }?.label ?? "Ask"
+}
+
+/// The option ids a proposed plan is answered with (internal/chat).
+public let chatPlanBuild: [(id: String, label: String)] = [
+    ("build_ask", "Ask"), ("build_accept_edits", "Accept edits"), ("build_auto", "Auto"),
+]
+public let chatPlanKeep = "keep_planning"

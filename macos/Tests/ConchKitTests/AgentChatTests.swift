@@ -1,0 +1,168 @@
+import Foundation
+import Testing
+@testable import ConchKit
+
+struct AgentChatTests {
+    func item(_ id: String, _ kind: String, ver: Int64 = 1, text: String? = nil, tool: ChatToolCall? = nil) -> ChatItem {
+        ChatItem(id: id, turn: 1, kind: kind, ver: ver, text: text, tool: tool)
+    }
+
+    @Test func testDecodesTheServersBatch() throws {
+        let json = """
+        {"id":"p3","epoch":"ab12","seq":7,"reset":true,"queue_set":true,
+         "queue":[{"id":"q1","text":"after","time":"2026-11-28T01:18:10.99368-08:00","by":"iPhone"}],
+         "state":{"agent":"claude","state":"blocked","turn":2,"paused_why":"stopped","paused":true,
+                  "caps":{"steer":true,"set_model":true,"why":{"rewind":"not yet"}}},
+         "items":[{"id":"ask-1","turn":2,"kind":"approval","ver":3,"ended_as":"interrupted","answered_by":"Mac",
+                   "answered_at":"0001-01-01T00:00:00Z",
+                   "approval":{"title":"Run ls","options":[{"id":"allow","label":"Allow once","kind":"allow_once"},
+                                                         {"id":"always","label":"Always","kind":"allow_always","rule":"Bash(ls:*)"}]}},
+                  {"id":"t1","turn":2,"kind":"tool","ver":1,"tool":{"name":"Bash","status":"running","output_size":99000,"more":true}},
+                  {"id":"e1","turn":2,"kind":"turn","ver":1,"end":{"duration_ms":64000,"cost":0.042,"files":3,"stop":"done"}},
+                  {"id":"x","turn":2,"kind":"from-the-future","ver":1,"text":"hi"}]}
+        """
+        let b = try chatDecoder().decode(ChatBatch.self, from: Data(json.utf8))
+        #expect(b.state?.pausedWhy == "stopped")
+        #expect(b.state?.caps?.setModel == true)
+        #expect(b.items?[0].endedAs == "interrupted")
+        #expect(b.items?[0].approval?.options[1].rule == "Bash(ls:*)")
+        #expect(b.items?[1].tool?.outputSize == 99000)
+        #expect(b.items?[2].end?.durationMs == 64000)
+        #expect(b.queue?.first?.by == "iPhone")
+        #expect(!(b.items![0].waiting), "settled")
+        // An item of a kind this build does not know is drawn as a note.
+        #expect(chatRows(b.items!).last == .note(b.items![3]))
+    }
+
+    @Test func testEncodesSnakeCase() throws {
+        struct P: Encodable { var id: String; var queueSet: Bool }
+        let s = String(data: try chatEncoder().encode(P(id: "p1", queueSet: true)), encoding: .utf8)!
+        #expect(s.contains("\"queue_set\":true"), "\(s)")
+    }
+
+    @Test func testTranscriptKeepsNewestVersionOutOfOrder() {
+        var t = ChatTranscript()
+        let c1 = t.apply(ChatBatch(id: "p", epoch: "e", seq: 1, reset: true, items: [item("a", "assistant", ver: 1, text: "he")]))
+        #expect(c1)
+        #expect(t.loaded)
+        t.apply(ChatBatch(id: "p", epoch: "e", seq: 3, items: [item("a", "assistant", ver: 3, text: "hello")]))
+        // An older version arriving late is ignored.
+        let c2 = t.apply(ChatBatch(id: "p", epoch: "e", seq: 2, items: [item("a", "assistant", ver: 2, text: "hel")]))
+        #expect(!c2)
+        #expect(t.items["a"]?.text == "hello")
+        #expect(t.seq == 3)
+        // The same batch twice changes nothing.
+        let c3 = t.apply(ChatBatch(id: "p", epoch: "e", seq: 3, items: [item("a", "assistant", ver: 3, text: "hello")]))
+        #expect(!c3)
+        // A reset starts again, under its epoch.
+        t.apply(ChatBatch(id: "p", epoch: "f", seq: 1, reset: true, items: [item("b", "user", text: "x")]))
+        #expect(t.order == ["b"])
+        #expect(t.epoch == "f")
+        #expect(t.seq == 1)
+    }
+
+    @Test func testQueueOnlyWhenSet() {
+        var t = ChatTranscript()
+        t.apply(ChatBatch(id: "p", epoch: "e", seq: 1, queue: [ChatQueued(id: "q", text: "x")], queueSet: true))
+        #expect(t.queue.count == 1)
+        // A batch that does not say the queue leaves it alone.
+        t.apply(ChatBatch(id: "p", epoch: "e", seq: 2))
+        #expect(t.queue.count == 1)
+        // One that says it is empty empties it.
+        t.apply(ChatBatch(id: "p", epoch: "e", seq: 3, queue: nil, queueSet: true))
+        #expect(t.queue.isEmpty)
+    }
+
+    @Test func testRowsFoldWorkAndKeepCards() {
+        let start = Date(timeIntervalSince1970: 1000)
+        let items = [
+            item("u1", "user", text: "fix it"),
+            item("r1", "reasoning", text: "hmm"),
+            item("t1", "tool", tool: ChatToolCall(kind: "read", status: "completed", started: start, ended: start + 10)),
+            item("t2", "tool", tool: ChatToolCall(kind: "read", status: "completed", started: start + 10, ended: start + 20)),
+            item("t3", "tool", tool: ChatToolCall(kind: "execute", status: "completed", started: start + 20, ended: start + 192)),
+            item("s1", "subagent", tool: ChatToolCall(kind: "subagent", status: "completed", started: start, ended: start + 5)),
+            item("d1", "diff"),
+            item("t4", "tool", tool: ChatToolCall(kind: "edit", status: "completed", started: start, ended: start + 1)),
+            item("a1", "assistant", text: "done"),
+            item("e1", "turn"),
+        ]
+        let rows = chatRows(items)
+        #expect(rows.map(\.id) == ["u1", "work:r1", "d1", "work:t4", "a1", "e1"])
+        guard case .work(let w) = rows[1] else { Issue.record("not work"); return }
+        #expect(w.summary() == "Worked 3m 12s · 2 files read · ran 1 command · 1 subagent · thought once")
+        #expect(chatRows([]) == [])
+    }
+
+    @Test func testWorkingSummary() {
+        let now = Date(timeIntervalSince1970: 2000)
+        let w = ChatWork(id: "t", items: [item("t", "tool", tool: ChatToolCall(kind: "execute", status: "running", started: now - 42))])
+        #expect(w.running)
+        #expect(w.summary(now: now) == "Working 42s · ran 1 command")
+        var settled = w.items[0]
+        settled.endedAs = "agent_ended"
+        #expect(!(ChatWork(id: "t", items: [settled]).running), "an ended call is not left spinning")
+    }
+
+    @Test func testWaitingAndAnswered() {
+        var ask = ChatItem(id: "a", kind: "approval", approval: ChatApprovalAsk(title: "Run", options: [
+            ChatOption(id: "allow", label: "Allow once", kind: "allow_once"),
+            ChatOption(id: "always", label: "Always allow", kind: "allow_always"),
+            ChatOption(id: "deny", label: "Deny", kind: "reject_once")]))
+        #expect(ask.waiting)
+        #expect((chatAnswered(ask)) == nil)
+        var t = ChatTranscript()
+        t.apply(ChatBatch(id: "p", epoch: "e", seq: 1, items: [ask]))
+        #expect(t.waiting.map(\.id) == ["a"])
+        ask.answer = ChatAnswer(option: "allow")
+        ask.answeredBy = "iPhone"
+        ask.answeredAt = Date(timeIntervalSince1970: 14 * 3600 + 5 * 60)
+        #expect(!(ask.waiting))
+        #expect(chatAnswered(ask, timeZone: TimeZone(identifier: "UTC")!) == "Allowed · on iPhone · 14:05")
+        ask.answer = ChatAnswer(option: "deny")
+        #expect(chatAnswered(ask, timeZone: TimeZone(identifier: "UTC")!) == "Denied · on iPhone · 14:05")
+        var gone = ChatItem(id: "b", kind: "question")
+        gone.endedAs = "agent_ended"
+        #expect(chatAnswered(gone) == "Ended with the agent")
+        #expect(!(gone.waiting))
+    }
+
+    @Test func testDispatch() {
+        var s = ChatSessionState(state: "idle", caps: ChatCaps(steer: true))
+        #expect(chatDispatch(followUp: nil, command: false, state: s).dispatch == "queue")
+        #expect(chatDispatch(followUp: "steer", command: true, state: s).dispatch == "queue", "idle: sent now either way")
+        s.state = "working"
+        #expect(chatDispatch(followUp: nil, command: false, state: s).dispatch == "queue")
+        #expect(chatDispatch(followUp: nil, command: true, state: s).dispatch == "steer")
+        #expect(chatDispatch(followUp: "steer", command: false, state: s).dispatch == "steer")
+        #expect(chatDispatch(followUp: "steer", command: true, state: s).dispatch == "queue")
+        // An agent that cannot be steered is queued, and told why.
+        s.caps = ChatCaps(steer: false, why: ["steer": "ACP cannot"])
+        let d = chatDispatch(followUp: nil, command: true, state: s)
+        #expect(d.dispatch == "queue")
+        #expect(d.note == "Queued: ACP cannot")
+    }
+
+    @Test func testPasteBoundaryAndStop() {
+        #expect(!(chatPasteIsFile(String(repeating: "a", count: chatPasteLimit))))
+        #expect(chatPasteIsFile(String(repeating: "a", count: chatPasteLimit + 1)))
+        #expect(chatPasteIsFile(String(repeating: "é", count: chatPasteLimit / 2 + 1)), "bytes, not characters")
+        var s = ChatSessionState(state: "idle")
+        #expect((chatStopLabel(s)) == nil)
+        s.state = "working"
+        #expect(chatStopLabel(s) == "Stop")
+        s.unresponsive = true
+        #expect(chatStopLabel(s) == "Force stop")
+    }
+
+    @Test func testFooterAndDuration() {
+        #expect(chatDuration(42) == "42s")
+        #expect(chatDuration(192) == "3m 12s")
+        #expect(chatDuration(3840) == "1h 4m")
+        #expect(chatTurnFooter(ChatTurnEnd(durationMs: 64000, cost: 0.042, files: 3, stop: "done")) == "1m 4s · $0.04 · 3 files")
+        #expect(chatTurnFooter(ChatTurnEnd(stop: "failed", error: "boom")) == "failed: boom")
+        #expect(chatTurnFooter(ChatTurnEnd()) == "")
+        #expect(chatPermissionLabel("full") == "Full access")
+        #expect(chatPermissionLabel(nil) == "Ask")
+    }
+}
