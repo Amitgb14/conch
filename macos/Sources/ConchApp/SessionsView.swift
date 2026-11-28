@@ -159,7 +159,7 @@ final class SessionsModel: ObservableObject {
         Task {
             do {
                 let p = try await c.call("session.resume", Ref(agent: s.agent, id: s.sessionID, dir: s.dir), as: PaneInfo.self)
-                store.snapshots[machine, default: Snapshot()].upsert(p)
+                store.added(machine: machine, pane: p)
                 store.open(ConchKit.key(machine, p.id))
                 load()
             } catch {

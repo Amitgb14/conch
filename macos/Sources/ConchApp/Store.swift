@@ -752,12 +752,13 @@ final class Store: ObservableObject {
         }
     }
 
-    /// What needs a decision, across every machine reached: the TUI's
-    /// review queue, as its "N to review" counts it. Built once per change.
+    /// What needs a decision in the workspace on screen, across every
+    /// machine reached: the TUI's review queue, as its "N to review" counts
+    /// it. Built once per change — a switch of workspace is one.
     var reviewItems: [ReviewItem] {
         if let r = reviewMemo { return r }
         let online = machines.filter { $0.state.isEmpty }.map { (id: $0.id, snapshot: snapshots[$0.id] ?? Snapshot()) }
-        let r = reviewQueue(online, dismissed: queueDismissed)
+        let r = reviewQueue(online, in: ws, dismissed: queueDismissed)
         reviewMemo = r
         return r
     }
@@ -827,7 +828,7 @@ final class Store: ObservableObject {
             p += b
             pl += c
         }
-        let arts = artifactPaletteItems(artifactShelf, machines: machines.map(\.id), label: { many ? self.machineLabel($0) : nil },
+        let arts = artifactPaletteItems(artifactShelf, machines: machines.map(\.id), snapshots: snapshots, in: ws, label: { many ? self.machineLabel($0) : nil },
                                         agent: { m, p in self.pane(key(m, p))?.displayName }, now: Date())
         return w + p + pl + arts + paletteCommandItems(chat: offersChat)
     }
@@ -2941,7 +2942,7 @@ final class Store: ObservableObject {
         Task {
             defer { starting.remove(key(m, wt.path)) }
             if let p = try? await c.call("pane.create", Create(cwd: wt.path), as: PaneInfo.self) {
-                snapshots[m, default: Snapshot()].upsert(p)
+                added(machine: m, pane: p)
                 open(key(m, p.id))
             }
         }
@@ -3550,6 +3551,7 @@ final class Store: ObservableObject {
             do {
                 let p = try await c.call("pane.create", Create(name: "machine add · " + target, command: command, cwd: NSHomeDirectory(), no_project: true), as: PaneInfo.self)
                 snapshots["local", default: Snapshot()].upsert(p)
+                joinWorkspace(machine: "local", pane: p)
                 layout.open(key("local", p.id))
                 focusTerminal()
             } catch {
@@ -3591,6 +3593,7 @@ final class Store: ObservableObject {
                 let p = try await c.call("pane.create", Create(name: name, command: [b] + args, cwd: NSHomeDirectory(), no_project: true,
                                                                env: env.isEmpty ? nil : env), as: PaneInfo.self)
                 snapshots["local", default: Snapshot()].upsert(p)
+                joinWorkspace(machine: "local", pane: p)
                 layout.open(key("local", p.id))
                 focusTerminal()
             } catch {
@@ -3797,10 +3800,10 @@ final class Store: ObservableObject {
     func newTaskHere() {
         if let f = layout.focused, let p = pane(f), let pr = p.projectID {
             newTask(project: key(unkey(f).machine, pr))
-        } else if let pr = snapshots["local"]?.projects.first {
-            newTask(project: key("local", pr.id))
+        } else if let pk = Workspace.firstProject(in: ws, machines: machines.filter { $0.state.isEmpty }.map { (id: $0.id, snapshot: snapshots[$0.id] ?? Snapshot()) }) {
+            newTask(project: pk)
         } else {
-            error = "Add a project first (conch project add PATH): a task needs one"
+            error = "Add a project to this workspace first (conch project add PATH): a task needs one"
         }
     }
 
@@ -4429,6 +4432,8 @@ extension Store {
                                                as: Result.self)
                     for p in res.panes ?? [] {
                         self.snapshots[machine, default: Snapshot()].upsert(p)
+                        // In the workspace it was started from, where its tab is.
+                        self.joinWorkspace(machine: machine, pane: p)
                         self.layout.open(key(machine, p.id))
                     }
                     self.focusTerminal()

@@ -927,7 +927,7 @@ struct Sidebar: View {
                     // Direction C's "Needs you": every waiting agent as a
                     // card, answered from here, above the tree.
                     let needs = store.needsYou
-                    let moving = store.movingAgents.sorted { $0.key < $1.key }
+                    let moving = store.movingShown
                     let backs = store.moveBackGroups
                     if !needs.isEmpty || !moving.isEmpty || !backs.isEmpty {
                         HStack {
