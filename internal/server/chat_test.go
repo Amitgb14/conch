@@ -409,3 +409,29 @@ func TestChatClaudeEndToEnd(t *testing.T) {
 		t.Fatal(string(b))
 	}
 }
+
+// agent.status says which agents can open as Chat, why the others
+// cannot, and how each opens here ([agents.opens_as]).
+func TestAgentStatusSaysChat(t *testing.T) {
+	_, dir, _ := chatServer(t)
+	os.WriteFile(filepath.Join(dir, "config.toml"), []byte("[agents.opens_as]\nclaude = \"chat\"\ngemini = \"chat\"\n"), 0o600)
+	c := dialAgain(t, dir)
+	var st proto.AgentStatusResult
+	if err := chatCall(t, c, proto.MethodAgentStatus, nil, &st); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]proto.AgentAvailability{}
+	for _, a := range st.Agents {
+		got[a.Name] = a
+	}
+	for name, want := range map[string][3]string{
+		"claude": {"claude", "", "chat"}, "codex": {"codex", "", "terminal"}, "fake": {"acp", "", "terminal"},
+		// It cannot, so it opens a terminal whatever config.toml says.
+		"gemini": {"", "x", "terminal"},
+	} {
+		a := got[name]
+		if a.Chat != want[0] || (a.NoChat != "") != (want[1] != "") || a.OpensAs != want[2] {
+			t.Errorf("%s: chat %q no_chat %q opens_as %q", name, a.Chat, a.NoChat, a.OpensAs)
+		}
+	}
+}

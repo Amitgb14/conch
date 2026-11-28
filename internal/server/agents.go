@@ -683,6 +683,10 @@ func (s *Server) findAgents() []proto.AgentAvailability {
 	}
 	wg.Wait()
 	var out []proto.AgentAvailability
+	var opens map[string]string
+	if cfg, err := config.Load(); err == nil {
+		opens = cfg.Agents.OpensAs
+	}
 	for i, ad := range ads {
 		av := proto.AgentAvailability{Name: ad.Name(), Label: ad.Label(),
 			Installed: avs[i].Installed, Path: avs[i].Path, Version: avs[i].Version, Tier: ad.Tier(),
@@ -690,6 +694,14 @@ func (s *Server) findAgents() []proto.AgentAvailability {
 		if aa, ok := adapter.AsACP(ad); ok {
 			av.Protocol, av.Sessions = proto.ProtocolACP, lists[i]
 			av.ACP, av.Removable = acpSpecOf(aa.Spec()), aa.Own()
+		}
+		// Whether it can open as a Chat session, and whether it does here
+		// (#428). A client too old to read these opens a terminal, as
+		// before.
+		av.Chat, av.NoChat = adapter.ChatBackend(ad)
+		av.OpensAs = "terminal"
+		if av.Chat != "" && opens[av.Name] == "chat" {
+			av.OpensAs = "chat"
 		}
 		if av.Installed && av.Name == "antigravity" {
 			av.Auth = antigravityAuth(runtime.GOOS, adapter.AntigravityKeyEnv(s.configDir))
