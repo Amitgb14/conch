@@ -150,6 +150,7 @@ extension Store {
             let size = newPaneSize()
             do {
                 let info = try await c.call("pane.create", P(agent: agent, account: account, no_project: true, cols: size?.cols, rows: size?.rows), as: PaneInfo.self)
+                joinWorkspace(machine: machine, pane: info)
                 open(ConchKit.key(machine, info.id))
                 // Sign In is pressed in Settings, in front of the window the
                 // pane opens in: bring that window forward, or the agent

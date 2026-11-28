@@ -37,7 +37,9 @@ func plural(_ n: Int, _ what: String) -> String { "\(n) \(what)\(n == 1 ? "" : "
 /// waited longest. machines are those online, each with its snapshot.
 /// dismissed is ui.json's queue_dismissed: a row dismissed stays away
 /// until its band or the time it started changes, as the TUI keeps it.
-public func reviewQueue(_ machines: [(id: String, snapshot: Snapshot)], dismissed: [String: String] = [:], now: Date = Date()) -> [ReviewItem] {
+/// ws is the workspace on screen: only its panes and projects are owed a
+/// decision there, as its "N done" counts them; nil is everything.
+public func reviewQueue(_ machines: [(id: String, snapshot: Snapshot)], in ws: Workspace? = nil, dismissed: [String: String] = [:], now: Date = Date()) -> [ReviewItem] {
     var items: [ReviewItem] = []
     for (mid, snap) in machines {
         var seen: Set<String> = []
@@ -46,7 +48,7 @@ public func reviewQueue(_ machines: [(id: String, snapshot: Snapshot)], dismisse
                   pr.state == "OPEN", pr.checks == "fail" else { return nil }
             return pr
         }
-        for p in snap.panes {
+        for p in snap.shown(in: ws, machine: mid) {
             guard let a = p.agent, a.state == .blocked || a.state == .done else { continue }
             var band: ReviewItem.Band = a.state == .blocked ? .waiting : .done
             var detail = a.state == .blocked ? "waiting for an answer" : "finished"
@@ -62,7 +64,7 @@ public func reviewQueue(_ machines: [(id: String, snapshot: Snapshot)], dismisse
             items.append(ReviewItem(band: band, machine: mid, project: pid, projectName: snap.project(pid)?.name ?? "",
                                     branch: branch, pane: p.id, detail: detail, since: a.since ?? p.created))
         }
-        for proj in snap.projects {
+        for proj in snap.projects where ws?.shows(proj, machine: mid) ?? true {
             var dirty: [String: Int] = [:]
             for w in proj.worktrees ?? [] { if let b = w.branch, let f = w.status?.files, f > 0 { dirty[b] = f } }
             for b in proj.branches ?? [] where b.name != proj.base && !seen.contains(proj.id + "|" + b.name) {

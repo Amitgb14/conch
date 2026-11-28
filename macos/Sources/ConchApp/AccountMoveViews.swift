@@ -199,7 +199,7 @@ struct MoveBackAllCard: View {
             Text("\(offers.count) agents moved off it: \(offers.map { $0.pane.displayName }.joined(separator: ", ")).")
                 .font(.ui(size: 11.5)).foregroundStyle(Theme.text2).lineLimit(3).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 6) {
-                Button("Move All Back") { store.moveAllBack(to: to, on: machine) }.buttonStyle(.borderedProminent).tint(Theme.accentDeep).controlSize(.small)
+                Button("Move All Back") { store.moveAllBack(to: to, on: machine, keys: offers.map(\.key)) }.buttonStyle(.borderedProminent).tint(Theme.accentDeep).controlSize(.small)
                 Button("Later") { for o in offers { store.backLater.insert(o.key) } }.controlSize(.small)
             }
             .focusEffectDisabled()

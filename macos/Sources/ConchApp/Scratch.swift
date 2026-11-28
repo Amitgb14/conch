@@ -35,8 +35,7 @@ extension Store {
             return
         }
         let (m, project, cwd) = scratchPlace()
-        let panes = snapshots[m]?.panes ?? []
-        if let p = scratchPane(panes, project: project) {
+        if let p = scratchPane(snapshots[m] ?? Snapshot(), in: ws, machine: m, project: project) {
             showScratch(key(m, p.id))
             return
         }
@@ -53,7 +52,7 @@ extension Store {
             defer { self.scratchStarting = nil }
             do {
                 let p = try await c.call("pane.create", Create(name: scratchName, cwd: cwd, no_project: project == nil ? true : nil), as: PaneInfo.self)
-                self.snapshots[m, default: Snapshot()].upsert(p)
+                self.added(machine: m, pane: p)
                 self.showScratch(key(m, p.id))
             } catch {
                 self.error = "\(error)"

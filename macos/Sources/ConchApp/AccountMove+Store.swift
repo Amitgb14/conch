@@ -95,10 +95,29 @@ extension Store {
         loadRanks(on: machine, agent: m.agent)
     }
 
-    /// The new pane in the old one's place, once, wherever it is shown.
+    /// The new pane in the old one's place, once, wherever it is shown —
+    /// in the tabs, the tabs of the workspaces put away, and every
+    /// workspace that listed the old one, so it stays in its workspace.
     func landed(old: String, new: String) {
+        let path = (conchDir as NSString).appendingPathComponent("ui.json")
+        if let data = Workspace.replacingPane(old, with: new, in: FileManager.default.contents(atPath: path)) {
+            do {
+                try data.write(to: URL(fileURLWithPath: path), options: .atomic)
+                loadWorkspaces()
+            } catch {
+                self.error = "Could not keep the moved agent in its workspace: \(error)"
+            }
+        }
+        for id in parkedTabs.keys where parkedTabs[id]?.tab(showing: old) != nil { parkedTabs[id]?.replace(old, with: new) }
         guard layout.tab(showing: old) != nil else { return }
         layout.replace(old, with: new)
+    }
+
+    /// The agents being moved that the workspace on screen shows, for
+    /// their cards: another workspace's are its own business.
+    var movingShown: [(key: String, value: AgentMoving)] {
+        let shown = Workspace.shownKeys(snapshots, in: ws)
+        return movingAgents.filter { shown.contains($0.key) }.sorted { $0.key < $1.key }
     }
 
     /// Agents that moved off an account that has room again, to offer the
@@ -106,7 +125,7 @@ extension Store {
     var moveBackOffers: [(key: String, pane: PaneInfo, to: String)] {
         var out: [(key: String, pane: PaneInfo, to: String)] = []
         for (m, snap) in snapshots where canMoveAgents(on: m) {
-            for p in snap.panes where p.running && p.movedFrom?.isEmpty == false {
+            for p in snap.shown(in: ws, machine: m) where p.running && p.movedFrom?.isEmpty == false {
                 let k = ConchKit.key(m, p.id)
                 guard !backLater.contains(k), let a = p.agent?.name,
                       let to = moveBack(movedFrom: p.movedFrom, ranks: accountRanks[m + "|" + a] ?? []) else { continue }
@@ -122,9 +141,10 @@ extension Store {
         (snapshots[machine]?.panes ?? []).filter { $0.running && $0.movedFrom == account }.map { ConchKit.key(machine, $0.id) }.sorted()
     }
 
-    /// Every agent moved off account moved back to it, one after another.
-    func moveAllBack(to account: String, on machine: String) {
-        let keys = movedOff(account, on: machine)
+    /// Every agent moved off account moved back to it, one after another —
+    /// or only those keys, the ones a workspace's card lists.
+    func moveAllBack(to account: String, on machine: String, keys only: [String]? = nil) {
+        let keys = only ?? movedOff(account, on: machine)
         guard !keys.isEmpty else { return }
         for k in keys { backLater.remove(k) }
         say("Moving \(keys.count) agent\(keys.count == 1 ? "" : "s") back to \(account)")

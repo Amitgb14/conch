@@ -147,7 +147,7 @@ final class MobilePreviewModel: ObservableObject {
         let machine = machine
         launch(t, status: status, place: "in a new terminal, in the sidebar") { store in
             let p = try await c.call("pane.create", Create(name: "Run · \(t.short)", cwd: t.path, command: ["/bin/sh", "-lc", cmd]), as: PaneInfo.self)
-            store.snapshots[machine, default: Snapshot()].upsert(p)
+            store.added(machine: machine, pane: p)
         }
     }
 

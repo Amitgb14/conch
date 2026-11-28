@@ -304,8 +304,22 @@ public struct Workspace: Equatable, Sendable {
     }
 
     public func shows(_ p: ProjectInfo, machine: String = "local") -> Bool {
-        let k = Self.projectKey(machine, p.id)
+        shows(project: p.id, machine: machine)
+    }
+
+    /// Whether it lists the project with that id on machine.
+    public func shows(project id: String, machine: String = "local") -> Bool {
+        let k = Self.projectKey(machine, id)
         return projects.contains(k) || first && !claimedProjects.contains(k)
+    }
+
+    /// Every pane ws shows across machines, as key(machine, id): what the
+    /// sidebar's cards about single panes — an agent being moved, one that
+    /// can move back — are narrowed to. ws nil is every pane.
+    public static func shownKeys(_ snapshots: [String: Snapshot], in ws: Workspace?) -> Set<String> {
+        var out: Set<String> = []
+        for (m, snap) in snapshots { for p in snap.shown(in: ws, machine: m) { out.insert(ConchKit.key(m, p.id)) } }
+        return out
     }
 
     /// The workspaces in a ui.json: the first, then those saved after it,
@@ -392,6 +406,34 @@ public struct Workspace: Equatable, Sendable {
         spaces[i]["panes"] = panes.sorted()
         ui["spaces"] = spaces
         return try JSONSerialization.data(withJSONObject: ui, options: [.prettyPrinted, .sortedKeys])
+    }
+
+    /// ui.json with pane old (key(machine, id)) listed as new wherever a
+    /// workspace lists it — the first's included — and nothing else
+    /// changed: an agent moved to another account comes back as a new
+    /// pane, which without this fell back to the first workspace. nil when
+    /// no workspace lists old, or the file does not parse: nothing to write.
+    public static func replacingPane(_ old: String, with new: String, in data: Data?) -> Data? {
+        guard old != new, let data, !data.isEmpty,
+              var ui = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        var changed = false
+        func swap(_ entry: inout [String: Any]) {
+            guard var panes = entry["panes"] as? [String], panes.contains(old) else { return }
+            panes.removeAll { $0 == old }
+            if !panes.contains(new) { panes.append(new) }
+            entry["panes"] = panes.sorted()
+            changed = true
+        }
+        if var first = ui["first_space"] as? [String: Any] {
+            swap(&first)
+            ui["first_space"] = first
+        }
+        if var spaces = ui["spaces"] as? [[String: Any]] {
+            for i in spaces.indices { swap(&spaces[i]) }
+            ui["spaces"] = spaces
+        }
+        guard changed else { return nil }
+        return try? JSONSerialization.data(withJSONObject: ui, options: [.prettyPrinted, .sortedKeys])
     }
 
     /// ui.json with the workspace of that id named name — "" numbers it
@@ -502,6 +544,17 @@ public struct Workspace: Equatable, Sendable {
 
     /// A project's key in ui.json, as the TUI writes it.
     public static func key(project id: String, machine: String) -> String { projectKey(machine, id) }
+
+    /// The first project ws shows, as key(machine, id): this computer's
+    /// before the others', for a task started with nothing focused. A
+    /// project in another workspace is not where one started here goes.
+    public static func firstProject(in ws: Workspace?, machines: [(id: String, snapshot: Snapshot)]) -> String? {
+        let ordered = machines.filter { $0.id == "local" } + machines.filter { $0.id != "local" }
+        for (m, snap) in ordered {
+            if let pr = snap.projects.first(where: { ws?.shows($0, machine: m) ?? true }) { return ConchKit.key(m, pr.id) }
+        }
+        return nil
+    }
 
     /// A fresh id, as the TUI's newSpaceID makes them: "s" and twelve hex.
     public static func newID() -> String {
@@ -658,9 +711,15 @@ extension Snapshot {
                                          children: sections, fold: tui, foldDefault: !mine.isEmpty))
         }
         // A group task's agent works at the task's folder, in no project,
-        // and is listed under its task rather than in CLI.
+        // and is listed under its task rather than in CLI. A pane this
+        // workspace shows in a project it does not is under no project row
+        // here, so it is in CLI, as the TUI's machineRows puts it.
         let taskPanes = Set(groups.flatMap { ($0.tasks ?? []).flatMap { $0.panes ?? [] } })
-        let loose = shown.filter { ($0.projectID == nil || project($0.projectID!) == nil) && !taskPanes.contains($0.id) }
+        let loose = shown.filter { p in
+            guard !taskPanes.contains(p.id) else { return false }
+            guard let id = p.projectID, let pr = project(id) else { return true }
+            return !(ws?.shows(pr, machine: machine) ?? true)
+        }
         // The projects under a Workspace row, the CLI group beside it: the
         // TUI's tree (kindWorkspace, open unless folded).
         var top: [TreeNode] = []

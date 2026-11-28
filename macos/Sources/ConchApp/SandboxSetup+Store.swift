@@ -111,6 +111,8 @@ extension Store {
                 let p = try await c.call("pane.create", Create(name: name, command: [b] + args, cwd: NSHomeDirectory(), no_project: true,
                                                                env: env.isEmpty ? nil : env), as: PaneInfo.self)
                 snapshots["local", default: Snapshot()].upsert(p)
+                // Its log opens in this workspace, so it is listed here.
+                joinWorkspace(machine: "local", pane: p)
                 run.pane = key("local", p.id)
                 followSandboxSetups()
             } catch {

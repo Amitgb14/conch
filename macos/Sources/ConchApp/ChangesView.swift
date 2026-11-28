@@ -424,6 +424,7 @@ final class ChangesModel: ObservableObject {
             let size = s.newPaneSize()
             let info = try await c.call("pane.create", P(agent: name, prompt: text, cwd: dir, cols: size?.cols, rows: size?.rows), as: PaneInfo.self)
             self.handed = Handed(what: doing, pane: info.id, at: Date())
+            s.added(machine: self.machine, pane: info)
             s.open(ConchKit.key(self.machine, info.id))
         }
         switch handoffPlan(agent: agent, worktree: changes?.worktree) {
