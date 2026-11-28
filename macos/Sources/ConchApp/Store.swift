@@ -2496,6 +2496,8 @@ final class Store: ObservableObject {
     var agentChats: [String: AgentChatSession] = [:]
     /// The Chat sessions showing their terminal instead (⌘⇧J).
     @Published var chatTerminals: Set<String> = []
+    /// The Terminal sessions showing their chat instead (⌘⇧J).
+    @Published var chatsShown: Set<String> = []
     /// The next agent started from a menu opens as the other kind than
     /// its own setting — the menu was chosen with ⌥ held.
     var otherKind = false

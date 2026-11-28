@@ -91,11 +91,18 @@ func TestChatSubscribeReadsATerminalSession(t *testing.T) {
 		}
 		var tool, diff, user bool
 		for _, it := range got {
-			tool = tool || it.Kind == proto.ChatKindTool && it.Tool.Name == "Edit" && it.Tool.Status == "completed" && it.Turn == 2
+			// Ended when the transcript next said something: its result, a second on.
+			tool = tool || it.Kind == proto.ChatKindTool && it.Tool.Name == "Edit" && it.Tool.Status == "completed" && it.Turn == 2 &&
+				it.Tool.Ended.Sub(it.Tool.Started) == time.Second
 			diff = diff || it.Kind == proto.ChatKindDiff && it.Diff.Path == "Makefile" && it.Diff.Added == 1 && it.Diff.Removed == 1
 			user = user || it.Kind == proto.ChatKindUser && it.Text == "Install it then"
 		}
-		if tool && diff && user {
+		var took bool
+		for _, it := range got {
+			// The turn from its message to its last word: five seconds.
+			took = took || it.Kind == proto.ChatKindTurn && it.Turn == 2 && it.End.DurationMS == 6000
+		}
+		if tool && diff && user && took {
 			break
 		}
 	}
@@ -166,5 +173,43 @@ func TestTermDiffAndKinds(t *testing.T) {
 		if termToolKind(name) != kind {
 			t.Errorf("%s → %s", name, termToolKind(name))
 		}
+	}
+}
+
+// Continue as Chat: a Chat session resuming a conversation the agent had
+// in its terminal starts with that conversation, read from what it saved,
+// and counts its turns on from it.
+func TestChatContinuedFromTheTerminalKeepsTheConversation(t *testing.T) {
+	s, _, work := shareFixture(t)
+	e := agentPane(t, s, "p1", "claude", work, "exec sleep 30")
+	t.Cleanup(func() { e.p.Close(); s.chats.drop("p1") })
+	c, _ := chatPipeClient(t)
+	c.pane = "p1" // the pane's own program, as the walk would find it
+	r, perr := s.chatHostAttach(c, proto.ChatHostAttachParams{ID: "p1", Fresh: true,
+		State: proto.ChatState{Agent: "claude", Session: "c1", State: proto.ChatStarting}})
+	if perr != nil {
+		t.Fatal(perr)
+	}
+	if r.Turn != 1 {
+		t.Fatalf("turn %d", r.Turn)
+	}
+	b, perr := s.chatSubscribe(c, proto.ChatSubscribeParams{ID: "p1"})
+	if perr != nil {
+		t.Fatal(perr)
+	}
+	kinds := []string{}
+	for _, it := range b.Items {
+		kinds = append(kinds, it.Kind)
+	}
+	if strings.Join(kinds, ",") != "user,assistant,turn" || b.Items[1].Text != "The cross compiler is missing." {
+		t.Fatalf("%v %+v", kinds, b.Items)
+	}
+	// Attached again — the server reloaded — nothing is read twice.
+	if _, perr := s.chatHostAttach(c, proto.ChatHostAttachParams{ID: "p1", State: proto.ChatState{Agent: "claude", Session: "c1", State: proto.ChatIdle}}); perr != nil {
+		t.Fatal(perr)
+	}
+	again, _ := s.chatSubscribe(c, proto.ChatSubscribeParams{ID: "p1"})
+	if len(again.Items) != 3 {
+		t.Fatalf("%d items", len(again.Items))
 	}
 }

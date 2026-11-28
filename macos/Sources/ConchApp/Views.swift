@@ -2135,6 +2135,10 @@ struct SplitArea: View {
                 MobilePreviewView(model: store.mobilePreview(for: id), store: store).id(id)
             } else if parseTaskKey(id) != nil {
                 TaskPageView(store: store, key: id).id(id)
+            } else if let pk = parseChatKey(id), store.readsAsChat(pk) || store.pane(pk)?.chat == true {
+                // Beside the agent's terminal in a workbench: the same
+                // chat a Chat session draws, read from its transcript.
+                BenchAgentChat(store: store, pane: pk).id(id)
             } else if parseChatKey(id) != nil {
                 ChatView(store: store, model: store.chat(for: id)).id(id)
             } else if let agent = parseBenchShellKey(id) {
@@ -2302,15 +2306,18 @@ struct PaneCard: View {
                         Button("Continue in Terminal") { store.continueOtherKind(pane) }
                     } label: { LucideIcon("ellipsis", color: Theme.text2, size: 11) }
                         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-                } else if store.canContinueAsChat(pane) {
-                    Button { store.continueOtherKind(pane) } label: {
+                } else if store.readsAsChat(pane) {
+                    // A Terminal session: its chat, read from what it
+                    // saves, in place of the terminal and back (⌘⇧J).
+                    let shown = store.showsChat(pane)
+                    Button { store.flipChat(pane) } label: {
                         HStack(spacing: 3) {
-                            LucideIcon("message-square", color: Theme.text2, size: 11)
-                            Text("Continue as Chat").font(.ui(size: 11))
+                            LucideIcon(shown ? "terminal" : "message-square", color: Theme.text2, size: 11)
+                            Text(shown ? "Terminal" : "Chat").font(.ui(size: 11))
                         }
                     }
                     .buttonStyle(.plain).foregroundStyle(Theme.text2)
-                    .help("The same conversation as a chat: steer, a queue, plan mode, approvals as cards. This terminal closes")
+                    .help(shown ? "Show its terminal (⌘⇧J)" : "Show it as a chat, read from its conversation (⌘⇧J)")
                 }
                 // What a Claude agent published, beside it (artifact.list.v1),
                 // once it has published something.
@@ -2358,7 +2365,7 @@ struct PaneCard: View {
             if let text = store.switchBannerText(pane) {
                 SwitchBannerView(store: store, pane: pane, text: text)
             }
-            if p?.chat == true, !store.showsChatTerminal(pane) {
+            if store.showsChat(pane) {
                 // A Chat session: the chat, its terminal (the host's log) ⌘⇧J away.
                 AgentChatView(store: store, model: store.agentChat(for: pane))
             } else {

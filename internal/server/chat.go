@@ -297,6 +297,12 @@ func (s *Server) chatHostAttach(c *client, p proto.ChatHostAttachParams) (proto.
 			return proto.ChatHostAttachResult{}, proto.Errorf(proto.ErrInternal, "opening the chat's journal: %v", err)
 		}
 		r.j, r.key, r.dir = j, key, s.chats.dir
+		if items, _ := j.Since("", 0); len(items) == 0 {
+			// Continued from its terminal: the conversation so far, from
+			// what the agent saved (chatterm.go), since its protocol may
+			// not replay it.
+			s.importTranscript(j, e, p.State.Agent, p.State.Session)
+		}
 		var q savedQueue
 		if b, err := os.ReadFile(r.queuePath()); err == nil && json.Unmarshal(b, &q) == nil {
 			r.queue = q.Queue

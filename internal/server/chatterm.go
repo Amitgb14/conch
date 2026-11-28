@@ -35,9 +35,10 @@ type termRoom struct {
 	ver   int64
 	// userSeqs are the transcript's user turns, in order: a turn's number
 	// is how many of them come at or before it.
-	userSeqs []int
-	lastTime map[int]time.Time // the newest time in each turn, by its number
-	files    map[int]map[string]bool
+	userSeqs  []int
+	lastTime  map[int]time.Time // the newest time in each turn, by its number
+	firstTime map[int]time.Time // when each turn's message was sent
+	files     map[int]map[string]bool
 	// ended is the turn line last sent, its ID and how it ended, so it is
 	// sent once rather than at every read.
 	ended string
@@ -142,7 +143,7 @@ func (s *Server) termRefresh(e *entry, r *chatRoom, t *termRoom) {
 			if err == nil {
 				r.mu.Lock()
 				if up.Reset {
-					t.userSeqs, t.lastTime, t.files = nil, map[int]time.Time{}, map[int]map[string]bool{}
+					t.userSeqs, t.lastTime, t.firstTime, t.files = nil, map[int]time.Time{}, map[int]time.Time{}, map[int]map[string]bool{}
 				}
 				items = t.convert(up.Turns)
 				t.epoch, t.ver, reset = up.Epoch, up.Ver, up.Reset
@@ -227,8 +228,32 @@ func (t *termRoom) convert(turns []sessions.ChatTurn) []proto.ChatItem {
 			}
 		}
 		turn := t.turnOf(c.Seq)
-		if c.Time.After(t.lastTime[turn]) {
-			t.lastTime[turn] = c.Time
+		for _, at := range []time.Time{c.Time, c.Ended} {
+			if at.After(t.lastTime[turn]) {
+				t.lastTime[turn] = at
+			}
+		}
+		if c.Role == "user" && !c.Time.IsZero() {
+			if t.firstTime == nil {
+				t.firstTime = map[int]time.Time{}
+			}
+			if _, ok := t.firstTime[turn]; !ok {
+				t.firstTime[turn] = c.Time
+			}
+		}
+		// The transcript says when a tool was called, not when it ended:
+		// the next thing it says is when it had.
+		if !c.Time.IsZero() {
+			for i := len(out) - 1; i >= 0; i-- {
+				if tc := out[i].Tool; tc != nil {
+					if tc.Status != "running" && tc.Ended.IsZero() && c.Time.After(tc.Started) {
+						ended := *tc
+						ended.Ended = c.Time
+						out[i].Tool = &ended
+					}
+					break
+				}
+			}
 		}
 		id := "t" + strconv.Itoa(c.Seq)
 		it := proto.ChatItem{ID: id, Turn: turn, Time: c.Time}
@@ -250,7 +275,7 @@ func (t *termRoom) convert(turns []sessions.ChatTurn) []proto.ChatItem {
 			if c.Detail != "" {
 				title += " " + c.Detail
 			}
-			it.Tool = &proto.ChatToolCall{Name: c.Text, Title: title, Kind: termToolKind(c.Text), Input: c.Input, Output: c.Output, Status: status, Started: c.Time}
+			it.Tool = &proto.ChatToolCall{Name: c.Text, Title: title, Kind: termToolKind(c.Text), Input: c.Input, Output: c.Output, Status: status, Started: c.Time, Ended: c.Ended}
 			if c.Text == "Task" || c.Text == "Agent" {
 				it.Kind = proto.ChatKindSubagent
 			}
@@ -281,6 +306,9 @@ func (t *termRoom) end(n int, ended bool) (proto.ChatItem, bool) {
 	}
 	start := t.userSeqs[n-1]
 	e := proto.ChatTurnEnd{Stop: proto.ChatStopDone, Files: len(t.files[n])}
+	if from, ok := t.firstTime[n]; ok && t.lastTime[n].After(from) {
+		e.DurationMS = t.lastTime[n].Sub(from).Milliseconds()
+	}
 	if ended {
 		e.Stop = proto.ChatStopAgentEnded
 	}
@@ -357,7 +385,7 @@ func (s *Server) termSubscribe(c *client, e *entry, p proto.ChatSubscribeParams)
 			if err == nil {
 				// A conversion of its own: the room's running one keeps the
 				// turns it has counted for the batches it sends.
-				conv := &termRoom{lastTime: map[int]time.Time{}, files: map[int]map[string]bool{}}
+				conv := &termRoom{lastTime: map[int]time.Time{}, firstTime: map[int]time.Time{}, files: map[int]map[string]bool{}}
 				if !up.Reset {
 					r.mu.Lock()
 					conv.userSeqs = append([]int(nil), t.userSeqs...)
@@ -376,7 +404,7 @@ func (s *Server) termSubscribe(c *client, e *entry, p proto.ChatSubscribeParams)
 				r.mu.Lock()
 				if t.epoch == "" || up.Reset {
 					t.epoch, t.ver, t.userSeqs = up.Epoch, up.Ver, conv.userSeqs
-					t.lastTime, t.files = conv.lastTime, conv.files
+					t.lastTime, t.firstTime, t.files = conv.lastTime, conv.firstTime, conv.files
 				}
 				r.mu.Unlock()
 			}
@@ -386,4 +414,40 @@ func (s *Server) termSubscribe(c *client, e *entry, p proto.ChatSubscribeParams)
 	st.Turn = len(t.userSeqs)
 	b.State = &st
 	return b, nil
+}
+
+// importTranscript writes a conversation's saved transcript into a new
+// Chat session's journal, as a Terminal session's chat reads it, so a
+// conversation continued as Chat keeps what was said in its terminal.
+func (s *Server) importTranscript(j interface {
+	Put(proto.ChatItem) (proto.ChatItem, error)
+}, e *entry, agent, session string) {
+	if agent == "" || session == "" {
+		return
+	}
+	env := s.sessionEnv()
+	f, ok := chatSession(env, agent, session, e.info().Cwd)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	up, err := sessions.ChatSince(ctx, env, f, "", 0)
+	if err != nil || len(up.Turns) == 0 {
+		return
+	}
+	conv := &termRoom{lastTime: map[int]time.Time{}, firstTime: map[int]time.Time{}, files: map[int]map[string]bool{}}
+	items := conv.convert(up.Turns)
+	if end, ok := conv.end(len(conv.userSeqs), false); ok {
+		items = append(items, end)
+	}
+	for _, it := range items {
+		if it.Tool != nil && it.Tool.Status == "running" {
+			// Whatever was running ended with the terminal it ran in.
+			it.EndedAs = proto.ChatEndedAgent
+		}
+		if _, err := j.Put(it); err != nil {
+			return
+		}
+	}
 }

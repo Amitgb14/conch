@@ -115,6 +115,17 @@ final class AgentChatSession: ObservableObject {
         if findOpen { refind() }
     }
 
+    /// A Terminal session: read from its transcript, typed into, its
+    /// questions answered with its keys off its screen.
+    var terminal: Bool { state.backend == "terminal" }
+
+    /// What a Terminal session's agent asks on its screen, as the app
+    /// reads it for any agent.
+    var screenQuestion: Question? {
+        guard terminal, let q = store.questions[key], !q.choices.isEmpty else { return nil }
+        return q
+    }
+
     // MARK: keys for what is pinned
 
     /// The pinned item and the choices the arrows move over: an approval's
@@ -131,6 +142,17 @@ final class AgentChatSession: ObservableObject {
     /// highlight, ⏎ picks it, ←→ change question, ⌘⏎ submits every
     /// answer. False leaves the key to the composer.
     func pinnedKey(_ k: ChatModel.PickerKey) -> Bool {
+        if draft.isEmpty, let q = screenQuestion {
+            let n = q.choices.count
+            switch k {
+            case .up: cursor = (cursor + n - 1) % n
+            case .down: cursor = (cursor + 1) % n
+            case .choose:
+                if q.choices.indices.contains(cursor) { store.answer(key, q, q.choices[cursor]); cursor = 0 }
+            default: return false
+            }
+            return true
+        }
         guard draft.isEmpty, let (it, n) = pinnedChoices else { return false }
         switch k {
         case .up:
@@ -300,22 +322,49 @@ extension Store {
         tomlSetting("chat", "follow_up", in: try? String(contentsOfFile: configFile, encoding: .utf8))
     }
 
-    /// The Chat session in focus, drawn as a chat: what ⌘F finds in.
+    /// The agent in focus drawn as a chat: what ⌘F finds in.
     var focusedChat: AgentChatSession? {
-        guard let f = layout.focused, pane(f)?.chat == true, !chatTerminals.contains(f) else { return nil }
+        guard let f = layout.focused else { return nil }
+        if let pk = parseChatKey(f), readsAsChat(pk) { return agentChat(for: pk) }
+        guard showsChat(f) else { return nil }
         return agentChat(for: f)
     }
 
     /// Whether pane k shows its terminal rather than its chat (⌘⇧J).
     func showsChatTerminal(_ k: String) -> Bool { chatTerminals.contains(k) }
 
-    /// ⌘⇧J: a Chat session's chat or its terminal, for the pane in focus.
+    /// ⌘⇧J: the pane in focus as a chat or as its terminal — a Chat
+    /// session's or a Terminal session's alike.
     func flipChatTerminal() {
-        guard let f = layout.focused, pane(f)?.chat == true else {
-            say("⌘⇧J flips a Chat session between its chat and its terminal: focus one first", .err)
+        guard let f = layout.focused, pane(f)?.chat == true || readsAsChat(f) else {
+            say("⌘⇧J shows an agent as a chat or as its terminal: focus an agent first", .err)
             return
         }
-        if chatTerminals.contains(f) { chatTerminals.remove(f) } else { chatTerminals.insert(f) }
+        flipChat(f)
+    }
+
+    func flipChat(_ k: String) {
+        if pane(k)?.chat == true {
+            if chatTerminals.contains(k) { chatTerminals.remove(k) } else { chatTerminals.insert(k) }
+        } else {
+            if chatsShown.contains(k) { chatsShown.remove(k) } else { chatsShown.insert(k) }
+        }
+    }
+
+    /// Whether pane k draws its chat rather than its terminal: a Chat
+    /// session unless flipped to its terminal, a Terminal session only
+    /// when flipped to its chat.
+    func showsChat(_ k: String) -> Bool {
+        guard let p = pane(k) else { return false }
+        if p.chat == true { return !chatTerminals.contains(k) }
+        return chatsShown.contains(k) && readsAsChat(k)
+    }
+
+    /// Whether pane k is a Terminal session whose chat its server can
+    /// read: an agent, on a server with chat.v1.
+    func readsAsChat(_ k: String) -> Bool {
+        guard let p = pane(k), p.chat != true, p.agent != nil else { return false }
+        return conns[unkey(k).machine]?.hello?.capabilities?.contains(chatCapability) == true
     }
 
     /// A chat.batch event, for the session on screen.
@@ -684,7 +733,11 @@ struct AgentChatView: View {
 
     @ViewBuilder
     func pinned(_ st: ChatSessionState) -> some View {
-        if let it = model.t.waiting.first(where: { $0.kind != "plan" }) {
+        if let q = model.screenQuestion {
+            ScreenQuestionCard(question: q, model: model)
+                .background(RoundedRectangle(cornerRadius: 12).fill(Theme.spot.opacity(0.06)))
+                .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.spot.opacity(0.45)))
+        } else if let it = model.t.waiting.first(where: { $0.kind != "plan" }) {
             Group {
                 if it.kind == "question", let q = it.question {
                     QuestionPanel(item: it, ask: q, model: model)
@@ -808,11 +861,11 @@ struct AgentChatView: View {
                 if !model.note.isEmpty {
                     Text(model.note).font(.ui(size: 11)).foregroundStyle(Theme.text2).lineLimit(2)
                 } else {
-                    keyHint("⏎", st.busy ? (store.chatFollowUp == "steer" && st.caps?.steer == true ? "steer" : "queue") : "send")
+                    keyHint("⏎", model.terminal ? (st.busy ? "send when it is free" : "send") : st.busy ? (store.chatFollowUp == "steer" && st.caps?.steer == true ? "steer" : "queue") : "send")
                     if st.busy, st.caps?.steer == true { keyHint("⌘⏎", store.chatFollowUp == "steer" ? "queue" : "steer") }
                     keyHint("⇧⏎", "newline")
                     if st.busy { keyHint("esc", "stop") }
-                    keyHint("⌘⇧J", "terminal")
+                    keyHint("⌘⇧J", model.terminal ? "its terminal" : "terminal")
                 }
                 Spacer(minLength: 6)
                 Text(versionLine(st)).font(.ui(size: 11)).foregroundStyle(Theme.muted).lineLimit(1).truncationMode(.tail)
@@ -890,7 +943,19 @@ struct AgentChatView: View {
     /// colour, so what the agent may do unasked shows at a glance.
     @ViewBuilder
     func pills(_ st: ChatSessionState) -> some View {
-        if let perms = st.caps?.permissions, !perms.isEmpty {
+        if model.terminal {
+            // A Terminal session's model, plan mode and permissions are its
+            // own interface's: the way to them here is a Chat session.
+            if store.canContinueAsChat(model.key) {
+                Button { store.continueOtherKind(model.key) } label: {
+                    pill("Continue as Chat", icon: "message-square", menu: false)
+                }
+                .buttonStyle(.plain)
+                .help("The same conversation as a Chat session: steering, a queue, plan mode, approvals as cards. Its terminal closes")
+            } else {
+                Text("Typed into its terminal").font(.ui(size: 12)).foregroundStyle(Theme.muted)
+            }
+        } else if let perms = st.caps?.permissions, !perms.isEmpty {
             let current = st.permission ?? "ask"
             Menu {
                 Picker("Permissions", selection: Binding(get: { current }, set: { model.set(permission: $0) })) {
@@ -1094,6 +1159,88 @@ struct Pulse: ViewModifier {
     func start() {
         guard on else { dim = false; return }
         withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { dim = true }
+    }
+}
+
+// MARK: - a Terminal session
+
+/// A Terminal session's chat beside its terminal in a workbench: its
+/// header, then the chat.
+struct BenchAgentChat: View {
+    @ObservedObject var store: Store
+    let pane: String
+
+    var body: some View {
+        let p = store.pane(pane)
+        let focused = store.layout.focused == chatKey(pane)
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                if let a = p?.agent { Mark(agent: a.name) }
+                Text(p?.agent.map { agentDisplayName($0.name) } ?? "Agent").font(.ui(size: 12, weight: .semibold)).foregroundStyle(Theme.text)
+                if let b = p?.branch, !b.isEmpty {
+                    Text(b).font(.ui(size: 11, design: .monospaced)).foregroundStyle(Theme.text2).lineLimit(1)
+                        .padding(.horizontal, 6).padding(.vertical, 1).background(RoundedRectangle(cornerRadius: 5).fill(Theme.raise))
+                }
+                Spacer(minLength: 4)
+                Pill.state(p?.agent?.state)
+                if store.layout.current?.benchAgent == pane {
+                    ChatTerminalSwitch(store: store, chat: true)
+                }
+            }
+            .padding(.horizontal, 10).frame(height: 30)
+            .background(Theme.paneHeader)
+            .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
+            if p == nil {
+                Text("This agent has ended. Its conversation is saved: open it from Sessions to resume.")
+                    .font(.ui(size: 12)).foregroundStyle(Theme.muted).frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                AgentChatView(store: store, model: store.agentChat(for: pane))
+            }
+        }
+        .background(Theme.window)
+        .clipShape(RoundedRectangle(cornerRadius: CGFloat(Theme.style.corner)))
+        .modifier(CardFrame(focused: focused))
+        .contentShape(Rectangle())
+        .onTapGesture { store.focus(chatKey(pane)) }
+    }
+}
+
+/// What a Terminal session's agent asks on its screen, drawn as the
+/// chat's question: its choices answered with the agent's own keys.
+struct ScreenQuestionCard: View {
+    @Environment(\.conchTheme) private var look
+    let question: Question
+    @ObservedObject var model: AgentChatSession
+
+    var body: some View {
+        let _ = look
+        VStack(alignment: .leading, spacing: 0) {
+            Text(question.text.isEmpty ? "It asks" : question.text)
+                .font(.ui(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 14).padding(.vertical, 11)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Theme.accent.opacity(0.09))
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(Array(question.choices.enumerated()), id: \.offset) { j, c in
+                    Button { model.store.answer(model.key, question, c) } label: {
+                        HStack(spacing: 9) {
+                            Text(c.choice).font(.ui(size: 12, design: .monospaced)).foregroundStyle(Theme.muted).frame(minWidth: 14)
+                            Text(c.label).font(.ui(size: 13, weight: c.default == true ? .medium : .regular)).foregroundStyle(Theme.text)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 8).padding(.vertical, 6)
+                        .background(RoundedRectangle(cornerRadius: 7).fill(model.cursor == j ? Theme.raise : .clear))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(8)
+            Text("↑↓ choose · ⏎ pick — answered with its own keys, in its terminal")
+                .font(.ui(size: 11)).foregroundStyle(Theme.muted)
+                .padding(.horizontal, 14).padding(.bottom, 10)
+        }
     }
 }
 
