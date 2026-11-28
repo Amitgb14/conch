@@ -326,19 +326,20 @@ func TestClaudeSet(t *testing.T) {
 func startCodexFake(t *testing.T, o Options) (Session, string) {
 	t.Helper()
 	log := filepath.Join(t.TempDir(), "codex.log")
-	o.Argv = []string{fakes["codexfake"]}
+	o.Argv = append([]string{fakes["codexfake"]}, o.Argv...)
 	o.Env = append(o.Env, "CODEXFAKE_LOG="+log)
 	return startFake(t, "codex", o), log
 }
 
 func TestCodexStartsAThread(t *testing.T) {
-	s, log := startCodexFake(t, Options{Permission: proto.ChatPermAuto})
+	// conch's own flags for Codex go after the subcommand.
+	s, log := startCodexFake(t, Options{Permission: proto.ChatPermAuto, Argv: []string{"-c", "hooks={}"}})
 	info := s.Info()
 	if info.Session != "thr-1" || info.Model != "gpt-fake" || info.Effort != "medium" || !info.Caps.Steer || info.Caps.Plan || info.Caps.Why["plan"] == "" {
 		t.Fatalf("%+v", info)
 	}
 	l := readLog(t, log)
-	if !strings.Contains(l, `"method":"initialize"`) || !strings.Contains(l, `"approvalPolicy":"never"`) || strings.Contains(l, "jsonrpc") {
+	if !strings.Contains(l, "argv app-server -c hooks={}") || !strings.Contains(l, `"method":"initialize"`) || !strings.Contains(l, `"approvalPolicy":"never"`) || strings.Contains(l, "jsonrpc") {
 		t.Fatal(l)
 	}
 	if _, err := Start(context.Background(), "codex", Options{Argv: []string{fakes["codexfake"]}, Dir: t.TempDir(),

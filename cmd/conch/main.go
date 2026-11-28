@@ -100,6 +100,10 @@ Usage:
                                 -- --model NAME, and no CMD ([agents] unrestricted_launch lifts it);
                                 -account starts it on another of its accounts (default: the
                                 folder's pin, else its own; "default" is its own)
+  conch new -agent claude -chat [-permission ask|accept_edits|auto|full] [-resume SESSION]
+                                start it as a Chat session (Claude Code, Codex, ACP agents): its
+                                own protocol rather than its terminal, drawn as a chat in Conch.app;
+                                -resume continues that conversation as one
   conch account list | add AGENT NAME [-dir DIR] [-key-env VAR] | remove AGENT NAME
                                 an agent's other accounts (Claude Code, Codex): a work and a
                                 personal subscription, each a folder of its own to sign in to
@@ -937,11 +941,20 @@ func runNew(args []string) error {
 	name := fs.String("name", "", "pane name")
 	agent := fs.String("agent", "", "launch a known agent (claude); remaining args are passed to it")
 	account := fs.String("account", "", "the agent's account to start on (conch account list); default: the folder's pin, else its own")
+	chatSession := fs.Bool("chat", false, "start the agent as a Chat session, spoken to in its own protocol (Claude Code, Codex, ACP agents)")
+	permission := fs.String("permission", "", "a Chat session's permission: ask, accept_edits, auto or full")
+	resume := fs.String("resume", "", "continue this conversation as a Chat session")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *account != "" && *agent == "" {
 		return errors.New("-account is an agent's: give -agent too")
+	}
+	if (*chatSession || *permission != "" || *resume != "") && *agent == "" {
+		return errors.New("-chat is an agent's: give -agent too")
+	}
+	if (*permission != "" || *resume != "") && !*chatSession {
+		return errors.New("-permission and -resume are a Chat session's: give -chat too")
 	}
 	command := fs.Args()
 	agentArgs := ""
@@ -953,7 +966,8 @@ func runNew(args []string) error {
 	}
 	// No command is the server's login shell, which is also the only
 	// command an agent's pane may ask for (internal/server/launchrule.go).
-	params := proto.PaneCreateParams{Name: *name, Agent: *agent, Account: *account, AgentArgs: agentArgs, Command: command, Cwd: *cwd, Cols: 120, Rows: 40}
+	params := proto.PaneCreateParams{Name: *name, Agent: *agent, Account: *account, AgentArgs: agentArgs, Command: command, Cwd: *cwd, Cols: 120, Rows: 40,
+		Chat: *chatSession, ChatPermission: *permission, ChatResume: *resume}
 	switch {
 	case onRemoteMachine() && *cwd == "":
 		// The server starts it in that machine's home, as a machine-level
@@ -981,6 +995,11 @@ func runNew(args []string) error {
 	if *account != "" {
 		if err := needAccounts(c); err != nil {
 			return err
+		}
+	}
+	if *chatSession {
+		if miss := c.MissingCapabilities([]string{proto.CapChat}); len(miss) > 0 {
+			return fmt.Errorf("the conch server (pid %d) is from an older build without Chat sessions: upgrade it (conch machine upgrade, or reload it), or start the agent without -chat", c.Server.PID)
 		}
 	}
 	var info proto.PaneInfo

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -38,9 +39,11 @@ type Link interface {
 	// Send, Answer and Interrupt are the pane's own keys, put through the
 	// server like any client's: it decides what is queued and who
 	// answered first.
-	Send(ctx context.Context, text string) error
+	Send(ctx context.Context, text string) (proto.ChatSendResult, error)
 	Answer(ctx context.Context, item string, a proto.ChatAnswer) error
 	Interrupt(ctx context.Context, force bool) error
+	// Resume sends a paused queue on.
+	Resume(ctx context.Context) error
 }
 
 // HostOptions start a host.
@@ -83,6 +86,7 @@ type host struct {
 	stopAt  time.Time // when an interrupt was asked, zero when none
 	input   []rune
 	queued  []string // typed with no server to queue them
+	paused  bool     // the server said its queue is paused
 	midLine bool
 }
 
@@ -104,7 +108,11 @@ func RunHost(ctx context.Context, o HostOptions) error {
 	h := &host{o: o, app: appName(o.Agent), ids: newIDs(), open: map[string]proto.ChatItem{}, partial: map[string]proto.ChatItem{},
 		state: proto.ChatState{Agent: o.Agent, Label: label, Backend: o.Backend, State: proto.ChatStarting, Session: o.Start.Resume,
 			Model: o.Start.Model, Effort: o.Start.Effort, Permission: o.Start.Permission, Plan: o.Start.Plan}}
-	h.printf("\x1b[2m%s · Chat over %s · %s\x1b[0m\n", sanitize(label), o.Backend, sanitize(strings.Join(o.Start.Argv, " ")))
+	prog := ""
+	if len(o.Start.Argv) > 0 {
+		prog = " · " + filepath.Base(o.Start.Argv[0])
+	}
+	h.printf("\x1b[2m%s · Chat over %s%s\x1b[0m\n", sanitize(label), o.Backend, sanitize(prog))
 	h.status(pane.StatusWorking, "", "starting")
 
 	fresh := true
@@ -629,15 +637,38 @@ func (h *host) fail(err error) {
 // whether it is sent or queued, or straight to the agent with none.
 func (h *host) typed(ctx context.Context, text string) {
 	text = strings.TrimSpace(text)
-	if text == "" {
-		return
-	}
 	if h.o.Link != nil {
 		cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		if err := h.o.Link.Send(cctx, text); err == nil {
+		if text == "" {
+			// An empty line sends a paused queue on, the one way to from
+			// here.
+			if h.paused {
+				if err := h.o.Link.Resume(cctx); err == nil {
+					h.paused = false
+					h.printf("\x1b[2m(the queue goes on)\x1b[0m\n")
+				}
+			}
 			return
 		}
+		if r, err := h.o.Link.Send(cctx, text); err == nil {
+			if r.Done == "queued" {
+				// Said, or a line typed here would seem to vanish.
+				why := ""
+				if r.Why != "" {
+					why = " — " + r.Why
+				}
+				h.paused = strings.Contains(r.Why, "paused")
+				if h.paused {
+					why += "; Enter on an empty line sends it on"
+				}
+				h.printf("\x1b[2m› %s (queued%s)\x1b[0m\n", sanitize(text), sanitize(why))
+			}
+			return
+		}
+	}
+	if text == "" {
+		return
 	}
 	h.sendTurn(text, nil)
 }

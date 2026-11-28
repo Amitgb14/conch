@@ -188,7 +188,7 @@ func chatCall(t *testing.T, c *client.Client, method string, params, out any) er
 func TestChatSessionEndToEnd(t *testing.T) {
 	c, dir, cwd := chatServer(t)
 	var info proto.PaneInfo
-	if err := call(t, c, proto.MethodPaneCreate, proto.PaneCreateParams{Agent: "fake", Chat: true, Cwd: cwd, Cols: 100, Rows: 30}, &info); err != nil {
+	if err := chatCall(t, c, proto.MethodPaneCreate, proto.PaneCreateParams{Agent: "fake", Chat: true, Cwd: cwd, Cols: 100, Rows: 30}, &info); err != nil {
 		t.Fatal(err)
 	}
 	if !info.Chat || !strings.Contains(strings.Join(info.Command, " "), " chat -agent fake ") {
@@ -203,7 +203,7 @@ func TestChatSessionEndToEnd(t *testing.T) {
 
 	// A message, and its answer.
 	var sent proto.ChatSendResult
-	if err := call(t, c, proto.MethodChatSend, proto.ChatSendParams{ID: info.ID, Text: "hello"}, &sent); err != nil || sent.Done != "sent" {
+	if err := chatCall(t, c, proto.MethodChatSend, proto.ChatSendParams{ID: info.ID, Text: "hello"}, &sent); err != nil || sent.Done != "sent" {
 		t.Fatal(sent, err)
 	}
 	waitChat(t, "the turn's end", func() bool {
@@ -219,29 +219,29 @@ func TestChatSessionEndToEnd(t *testing.T) {
 	}
 
 	// Steering an agent that cannot be steered is refused, and says why.
-	err := call(t, c, proto.MethodChatSend, proto.ChatSendParams{ID: info.ID, Text: "x", Dispatch: proto.ChatDispatchSteer}, nil)
+	err := chatCall(t, c, proto.MethodChatSend, proto.ChatSendParams{ID: info.ID, Text: "x", Dispatch: proto.ChatDispatchSteer}, nil)
 	if err == nil || !strings.Contains(err.Error(), "running turn") {
 		t.Fatalf("steer: %v", err)
 	}
-	if err := call(t, c, proto.MethodChatSet, proto.ChatSetParams{ID: info.ID, Model: "m"}, nil); err == nil {
+	if err := chatCall(t, c, proto.MethodChatSet, proto.ChatSetParams{ID: info.ID, Model: "m"}, nil); err == nil {
 		t.Fatal("a model change taken by an agent that cannot")
 	}
 
 	// While it works a second message is queued; Stop pauses the queue;
 	// Resume sends it.
 	waitChat(t, "idle", func() bool { return v.st().State == proto.ChatIdle })
-	if err := call(t, c, proto.MethodChatSend, proto.ChatSendParams{ID: info.ID, Text: "slow"}, &sent); err != nil || sent.Done != "sent" {
+	if err := chatCall(t, c, proto.MethodChatSend, proto.ChatSendParams{ID: info.ID, Text: "slow"}, &sent); err != nil || sent.Done != "sent" {
 		t.Fatal(sent, err)
 	}
-	if err := call(t, c, proto.MethodChatSend, proto.ChatSendParams{ID: info.ID, Text: "after", By: "iPhone"}, &sent); err != nil || sent.Done != "queued" {
+	if err := chatCall(t, c, proto.MethodChatSend, proto.ChatSendParams{ID: info.ID, Text: "after", By: "iPhone"}, &sent); err != nil || sent.Done != "queued" {
 		t.Fatal(sent, err)
 	}
-	if err := call(t, c, proto.MethodChatSend, proto.ChatSendParams{ID: info.ID, Text: "x", Dispatch: proto.ChatDispatchNow}, nil); err == nil {
+	if err := chatCall(t, c, proto.MethodChatSend, proto.ChatSendParams{ID: info.ID, Text: "x", Dispatch: proto.ChatDispatchNow}, nil); err == nil {
 		t.Fatal("sent now while the agent works")
 	}
 	waitChat(t, "the queue", func() bool { q := v.q(); return len(q) == 1 && q[0].By == "iPhone" })
 	waitChat(t, "working", func() bool { return v.st().State == proto.ChatWorking })
-	if err := call(t, c, proto.MethodChatInterrupt, proto.ChatInterruptParams{ID: info.ID}, nil); err != nil {
+	if err := chatCall(t, c, proto.MethodChatInterrupt, proto.ChatInterruptParams{ID: info.ID}, nil); err != nil {
 		t.Fatal(err)
 	}
 	waitChat(t, "paused", func() bool { st := v.st(); return st.Paused && st.State == proto.ChatIdle })
@@ -250,7 +250,7 @@ func TestChatSessionEndToEnd(t *testing.T) {
 		t.Fatal("a paused queue was sent")
 	}
 	var q []proto.ChatQueued
-	if err := call(t, c, proto.MethodChatQueueResume, proto.ChatQueueParams{ID: info.ID}, &q); err != nil {
+	if err := chatCall(t, c, proto.MethodChatQueueResume, proto.ChatQueueParams{ID: info.ID}, &q); err != nil {
 		t.Fatal(err)
 	}
 	waitChat(t, "the queued message's answer", hasText(v, "you said: after"))
@@ -260,7 +260,7 @@ func TestChatSessionEndToEnd(t *testing.T) {
 
 	// An approval, answered from two clients at once: one wins.
 	waitChat(t, "idle", func() bool { return v.st().State == proto.ChatIdle })
-	call(t, c, proto.MethodChatSend, proto.ChatSendParams{ID: info.ID, Text: "perm"}, nil)
+	chatCall(t, c, proto.MethodChatSend, proto.ChatSendParams{ID: info.ID, Text: "perm"}, nil)
 	waitChat(t, "blocked", func() bool { return v.st().State == proto.ChatBlocked })
 	ask, _ := v.find(func(it proto.ChatItem) bool { return it.Kind == proto.ChatKindApproval })
 	other := dialAgain(t, dir)
@@ -270,7 +270,7 @@ func TestChatSessionEndToEnd(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			errs[i] = call(t, cl, proto.MethodChatAnswer, proto.ChatAnswerParams{ID: info.ID, Item: ask.ID, Ver: ask.Ver,
+			errs[i] = chatCall(t, cl, proto.MethodChatAnswer, proto.ChatAnswerParams{ID: info.ID, Item: ask.ID, Ver: ask.Ver,
 				Answer: proto.ChatAnswer{Option: "allow"}, By: fmt.Sprint("device ", i)}, nil)
 		}()
 	}
@@ -297,7 +297,7 @@ func TestChatSessionEndToEnd(t *testing.T) {
 	// Subscribing again from where a client was sends only what is new.
 	epoch, seq := v.epoch, v.seq
 	var again proto.ChatBatch
-	if err := call(t, other, proto.MethodChatSubscribe, proto.ChatSubscribeParams{ID: info.ID, Epoch: epoch, Seq: seq}, &again); err != nil {
+	if err := chatCall(t, other, proto.MethodChatSubscribe, proto.ChatSubscribeParams{ID: info.ID, Epoch: epoch, Seq: seq}, &again); err != nil {
 		t.Fatal(err)
 	}
 	if again.Reset || len(again.Items) != 0 {
@@ -305,10 +305,10 @@ func TestChatSessionEndToEnd(t *testing.T) {
 	}
 
 	// A client that is not the pane's program cannot speak for it.
-	if err := call(t, other, proto.MethodChatHostAttach, proto.ChatHostAttachParams{ID: info.ID}, nil); err == nil {
+	if err := chatCall(t, other, proto.MethodChatHostAttach, proto.ChatHostAttachParams{ID: info.ID}, nil); err == nil {
 		t.Fatal("a stranger attached as the host")
 	}
-	if err := call(t, other, proto.MethodChatHostEvent, proto.ChatHostEventParams{ID: info.ID, Items: []proto.ChatItem{{ID: "x", Kind: "note"}}}, nil); err == nil {
+	if err := chatCall(t, other, proto.MethodChatHostEvent, proto.ChatHostEventParams{ID: info.ID, Items: []proto.ChatItem{{ID: "x", Kind: "note"}}}, nil); err == nil {
 		t.Fatal("a stranger spoke for the chat")
 	}
 }
@@ -316,20 +316,20 @@ func TestChatSessionEndToEnd(t *testing.T) {
 func TestChatRefusals(t *testing.T) {
 	c, _, cwd := chatServer(t)
 	var shell proto.PaneInfo
-	if err := call(t, c, proto.MethodPaneCreate, proto.PaneCreateParams{Cwd: cwd, Command: []string{"/bin/sh"}}, &shell); err != nil {
+	if err := chatCall(t, c, proto.MethodPaneCreate, proto.PaneCreateParams{Cwd: cwd, Command: []string{"/bin/sh"}}, &shell); err != nil {
 		t.Fatal(err)
 	}
-	if err := call(t, c, proto.MethodChatSubscribe, proto.ChatSubscribeParams{ID: shell.ID}, nil); err == nil || !strings.Contains(err.Error(), "not a Chat session") {
+	if err := chatCall(t, c, proto.MethodChatSubscribe, proto.ChatSubscribeParams{ID: shell.ID}, nil); err == nil || !strings.Contains(err.Error(), "not a Chat session") {
 		t.Fatal(err)
 	}
-	if err := call(t, c, proto.MethodChatSend, proto.ChatSendParams{ID: "p999", Text: "x"}, nil); err == nil {
+	if err := chatCall(t, c, proto.MethodChatSend, proto.ChatSendParams{ID: "p999", Text: "x"}, nil); err == nil {
 		t.Fatal("sent to no pane")
 	}
-	if err := call(t, c, proto.MethodChatSend, proto.ChatSendParams{ID: shell.ID, Text: "  "}, nil); err == nil {
+	if err := chatCall(t, c, proto.MethodChatSend, proto.ChatSendParams{ID: shell.ID, Text: "  "}, nil); err == nil {
 		t.Fatal("sent nothing")
 	}
 	// An agent with no protocol conch speaks cannot open as Chat.
-	err := call(t, c, proto.MethodPaneCreate, proto.PaneCreateParams{Agent: "gemini", Chat: true, Cwd: cwd}, nil)
+	err := chatCall(t, c, proto.MethodPaneCreate, proto.PaneCreateParams{Agent: "gemini", Chat: true, Cwd: cwd}, nil)
 	if err == nil {
 		t.Fatal("gemini opened as Chat")
 	}
@@ -347,7 +347,7 @@ func TestChatClaudeEndToEnd(t *testing.T) {
 	os.WriteFile(filepath.Join(bin, "claude"), b, 0o700)
 	log := filepath.Join(t.TempDir(), "claude.log")
 	var info proto.PaneInfo
-	if err := call(t, c, proto.MethodPaneCreate, proto.PaneCreateParams{Agent: "claude", Chat: true, Cwd: cwd,
+	if err := chatCall(t, c, proto.MethodPaneCreate, proto.PaneCreateParams{Agent: "claude", Chat: true, Cwd: cwd,
 		Env: []string{"CLAUDEFAKE_LOG=" + log}, ChatPermission: proto.ChatPermAcceptEdits}, &info); err != nil {
 		t.Fatal(err)
 	}
@@ -357,34 +357,34 @@ func TestChatClaudeEndToEnd(t *testing.T) {
 	if st.Backend != "claude" || !st.Caps.Steer || st.Permission != proto.ChatPermAcceptEdits {
 		t.Fatalf("%+v", st)
 	}
-	call(t, c, proto.MethodChatSend, proto.ChatSendParams{ID: info.ID, Text: "bash"}, nil)
+	chatCall(t, c, proto.MethodChatSend, proto.ChatSendParams{ID: info.ID, Text: "bash"}, nil)
 	waitChat(t, "the approval", func() bool { return v.st().State == proto.ChatBlocked })
 	ask, _ := v.find(func(it proto.ChatItem) bool { return it.Kind == proto.ChatKindApproval })
 	if ask.Approval.Options[1].Rule != "Bash(go test:*)" {
 		t.Fatal(ask.Approval)
 	}
-	if err := call(t, c, proto.MethodChatAnswer, proto.ChatAnswerParams{ID: info.ID, Item: ask.ID, Answer: proto.ChatAnswer{Option: "nope"}}, nil); err == nil {
+	if err := chatCall(t, c, proto.MethodChatAnswer, proto.ChatAnswerParams{ID: info.ID, Item: ask.ID, Answer: proto.ChatAnswer{Option: "nope"}}, nil); err == nil {
 		t.Fatal("an option the approval does not have")
 	}
-	if err := call(t, c, proto.MethodChatAnswer, proto.ChatAnswerParams{ID: info.ID, Item: ask.ID, Ver: ask.Ver, Answer: proto.ChatAnswer{Option: "always"}}, nil); err != nil {
+	if err := chatCall(t, c, proto.MethodChatAnswer, proto.ChatAnswerParams{ID: info.ID, Item: ask.ID, Ver: ask.Ver, Answer: proto.ChatAnswer{Option: "always"}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	waitChat(t, "the answer", hasText(v, "ran it (always=true)"))
 	// Steering while it works goes into the turn.
 	waitChat(t, "idle", func() bool { return v.st().State == proto.ChatIdle })
-	call(t, c, proto.MethodChatSend, proto.ChatSendParams{ID: info.ID, Text: "slow"}, nil)
+	chatCall(t, c, proto.MethodChatSend, proto.ChatSendParams{ID: info.ID, Text: "slow"}, nil)
 	waitChat(t, "working", func() bool { return v.st().State == proto.ChatWorking })
 	var sent proto.ChatSendResult
-	if err := call(t, c, proto.MethodChatSend, proto.ChatSendParams{ID: info.ID, Text: "b.go", Dispatch: proto.ChatDispatchSteer}, &sent); err != nil || sent.Done != "steered" {
+	if err := chatCall(t, c, proto.MethodChatSend, proto.ChatSendParams{ID: info.ID, Text: "b.go", Dispatch: proto.ChatDispatchSteer}, &sent); err != nil || sent.Done != "steered" {
 		t.Fatal(sent, err)
 	}
 	waitChat(t, "the steer heard", hasText(v, "heard: b.go"))
 	session := v.st().Session
-	call(t, c, proto.MethodPaneClose, proto.PaneRef{ID: info.ID}, nil)
+	chatCall(t, c, proto.MethodPaneClose, proto.PaneRef{ID: info.ID}, nil)
 
 	// Continue as Chat: the same session, and the journal it had.
 	var again proto.PaneInfo
-	if err := call(t, c, proto.MethodPaneCreate, proto.PaneCreateParams{Agent: "claude", Chat: true, Cwd: cwd, ChatResume: session,
+	if err := chatCall(t, c, proto.MethodPaneCreate, proto.PaneCreateParams{Agent: "claude", Chat: true, Cwd: cwd, ChatResume: session,
 		Env: []string{"CLAUDEFAKE_LOG=" + log}}, &again); err != nil {
 		t.Fatal(err)
 	}

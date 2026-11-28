@@ -25,6 +25,9 @@ type fakeLink struct {
 	partials int
 	cmds     chan proto.ChatHostCommand
 	sends    []string
+	// queueWhy makes Send queue, saying why; resumes counts Resume.
+	queueWhy string
+	resumes  int
 }
 
 func newFakeLink() *fakeLink {
@@ -58,11 +61,22 @@ func (l *fakeLink) Event(p proto.ChatHostEventParams) {
 func (l *fakeLink) Commands() <-chan proto.ChatHostCommand { return l.cmds }
 
 // Send is the server sending what was typed straight on.
-func (l *fakeLink) Send(_ context.Context, text string) error {
+func (l *fakeLink) Send(_ context.Context, text string) (proto.ChatSendResult, error) {
 	l.mu.Lock()
 	l.sends = append(l.sends, text)
+	queue := l.queueWhy
 	l.mu.Unlock()
+	if queue != "" {
+		return proto.ChatSendResult{Done: "queued", Why: queue}, nil
+	}
 	l.cmds <- proto.ChatHostCommand{Op: proto.ChatCmdSend, Text: text}
+	return proto.ChatSendResult{Done: "sent"}, nil
+}
+
+func (l *fakeLink) Resume(context.Context) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.resumes++
 	return nil
 }
 
@@ -430,5 +444,26 @@ func TestNextKeyAndSanitize(t *testing.T) {
 	}
 	if appName("claude code!") != "claudecode" || appName("") != "chat" {
 		t.Error(appName("claude code!"))
+	}
+}
+
+func TestHostSaysATypedLineWasQueuedAndEnterResumes(t *testing.T) {
+	l := newFakeLink()
+	l.queueWhy = "the queue is paused: stopped"
+	r := runHost(t, "claude", "claudefake", HostOptions{Link: l})
+	r.link.waitState(t, proto.ChatIdle)
+	r.keys.Write([]byte("later\r"))
+	waitFor(t, "queued said", func() bool {
+		return strings.Contains(r.out.String(), "later (queued — the queue is paused: stopped; Enter on an empty line")
+	})
+	r.keys.Write([]byte("\r"))
+	waitFor(t, "resumed", func() bool { l.mu.Lock(); defer l.mu.Unlock(); return l.resumes == 1 })
+	// Nothing paused: an empty line does nothing.
+	r.keys.Write([]byte("\r"))
+	time.Sleep(100 * time.Millisecond)
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.resumes != 1 {
+		t.Fatal(l.resumes)
 	}
 }

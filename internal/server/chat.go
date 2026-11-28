@@ -112,8 +112,6 @@ func (h *chatHub) forget(c *client) {
 	}
 }
 
-func (h *chatHub) has(pane string) bool { return h.room(pane, false) != nil }
-
 // ---- the room ----
 
 func (r *chatRoom) epochSeq() (string, int64) {

@@ -79,6 +79,7 @@ func main() {
 	}
 	if p := os.Getenv("CODEXFAKE_LOG"); p != "" {
 		log, _ = os.OpenFile(p, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		log.WriteString("argv " + strings.Join(os.Args[1:], " ") + "\n")
 	}
 	sc := bufio.NewScanner(os.Stdin)
 	sc.Buffer(make([]byte, 1<<20), 64<<20)

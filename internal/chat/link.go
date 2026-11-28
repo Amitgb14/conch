@@ -305,8 +305,15 @@ func (l *ServerLink) pane() string {
 }
 
 // Send implements Link.
-func (l *ServerLink) Send(ctx context.Context, text string) error {
-	return l.call(ctx, proto.MethodChatSend, proto.ChatSendParams{ID: l.pane(), Text: text, By: "its terminal"}, nil)
+func (l *ServerLink) Send(ctx context.Context, text string) (proto.ChatSendResult, error) {
+	var r proto.ChatSendResult
+	err := l.call(ctx, proto.MethodChatSend, proto.ChatSendParams{ID: l.pane(), Text: text, By: "its terminal"}, &r)
+	return r, err
+}
+
+// Resume implements Link.
+func (l *ServerLink) Resume(ctx context.Context) error {
+	return l.call(ctx, proto.MethodChatQueueResume, proto.ChatQueueParams{ID: l.pane()}, nil)
 }
 
 // Answer implements Link.

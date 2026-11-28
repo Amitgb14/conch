@@ -80,6 +80,10 @@ func agentLaunch(cp proto.PaneCreateParams) (string, string) {
 		return "", fmt.Sprintf("start a pane running %q", strings.Join(cp.Command, " "))
 	case len(cp.Env) > 0:
 		return "", "set a pane's environment"
+	case cp.ChatPermission != "" && cp.ChatPermission != proto.ChatPermAsk:
+		// A Chat session told to ask nobody is the helper this rule is
+		// about, by another door.
+		return "", fmt.Sprintf("start a Chat session with %s permission", cp.ChatPermission)
 	}
 	model, ok := onlyModel(cp.AgentArgs)
 	if !ok {

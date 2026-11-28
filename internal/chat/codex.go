@@ -77,7 +77,10 @@ func startCodex(ctx context.Context, o Options) (Session, error) {
 	if version == "" || !versionOK(version, CodexMinVersion) {
 		return nil, &ErrTooOld{Agent: "Codex", Have: version, Want: CodexMinVersion}
 	}
-	argv := append(append([]string{}, o.Argv...), "app-server")
+	// The subcommand straight after the program: conch's own flags for
+	// Codex (its hooks, -c ...) are app-server's options too, and go
+	// after it, as `codex app-server --help` has them.
+	argv := append([]string{o.Argv[0], "app-server"}, o.Argv[1:]...)
 	p, err := startProc(argv, o.Env, o.Dir)
 	if err != nil {
 		return nil, err
