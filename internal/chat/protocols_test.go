@@ -335,7 +335,7 @@ func TestCodexStartsAThread(t *testing.T) {
 	// conch's own flags for Codex go after the subcommand.
 	s, log := startCodexFake(t, Options{Permission: proto.ChatPermAuto, Argv: []string{"-c", "hooks={}"}})
 	info := s.Info()
-	if info.Session != "thr-1" || info.Model != "gpt-fake" || info.Effort != "medium" || !info.Caps.Steer || info.Caps.Plan || info.Caps.Why["plan"] == "" {
+	if !strings.HasPrefix(info.Session, "thr-") || info.Model != "gpt-fake" || info.Effort != "medium" || !info.Caps.Steer || info.Caps.Plan || info.Caps.Why["plan"] == "" {
 		t.Fatalf("%+v", info)
 	}
 	l := readLog(t, log)

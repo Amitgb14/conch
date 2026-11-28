@@ -15,6 +15,7 @@
 //	fail    ends the turn failed
 //	*       "you said: ..."
 //
+// thread/start's thread is thr-PID;
 // thread/resume of "missing" fails; of anything else it has one turn of
 // history. thread/fork names its new thread THREAD-fork[-TURN];
 // thread/revert answers and changes nothing. CODEXFAKE_LOG names a file each line read is written to.
@@ -40,7 +41,8 @@ type msg struct {
 var (
 	wmu     sync.Mutex
 	log     *os.File
-	thread  = "thr-1"
+	// thread is new for each run, as a Codex thread's id is.
+	thread  = fmt.Sprintf("thr-%d", os.Getpid())
 	turnN   int
 	current string // the running turn
 	curMu   sync.Mutex

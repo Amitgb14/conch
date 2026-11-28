@@ -612,7 +612,7 @@ func TestChatCodexRewindAndFork(t *testing.T) {
 		t.Fatalf("%s in %s", cmd, fork.Cwd)
 	}
 	fv := subscribeChat(t, dialAgain(t, dir), fork.ID)
-	waitChat(t, "the forked thread", func() bool { return fv.st().Session == "thr-1-fork-turn-1" })
+	waitChat(t, "the forked thread", func() bool { return fv.st().Session == v.st().Session+"-fork-turn-1" })
 	// The fork starts with the chat as it was through turn 1, and no more.
 	waitChat(t, "the fork's history", hasText(fv, "Hello"))
 	if _, ok := fv.find(func(it proto.ChatItem) bool { return it.Text == "again" }); ok {
