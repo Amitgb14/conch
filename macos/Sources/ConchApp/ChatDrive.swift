@@ -19,6 +19,8 @@ import ConchKit
 //	set KEY VALUE       permission/plan/model
 //	key K               up/down/left/right/choose/submit, as the empty composer passes them
 //	find TEXT           Find in chat; findnext [back] steps
+//	restore|rewind|rewindfiles TURN   what Edit from here's buttons call
+//	fork TURN           what Fork from here calls; note says what came of either
 //	size W H            the window's size
 @MainActor
 enum ChatDrive {
@@ -98,6 +100,17 @@ enum ChatDrive {
         case "findnext":
             chat?.findNext(back: arg == "back")
             return "at \(chat?.findAt ?? -1)"
+        case "restore", "rewind", "rewindfiles":
+            // TURN — what Edit from here's buttons call
+            guard let chat, let n = Int(arg), let it = chat.t.list.first(where: { $0.kind == "user" && $0.turn == n }) else { return "no turn \(arg)" }
+            chat.edit(it, rewind: parts[0] != "restore", files: parts[0] != "rewind")
+            return "\(parts[0]) \(n)"
+        case "fork":
+            guard let chat, let n = Int(arg) else { return "fork TURN" }
+            chat.fork(n)
+            return "fork \(n)"
+        case "note":
+            return "note: \(chat?.note ?? "")"
         case "size":
             let wh = arg.split(separator: " ").compactMap { Double($0) }
             if wh.count == 2, let w = NSApp.windows.first(where: { $0.isVisible && $0.title == "conch" }) {

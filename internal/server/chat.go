@@ -32,6 +32,9 @@ import (
 
 type chatHub struct {
 	dir string
+	// seeds are forks waiting for their host: the chat they were forked
+	// from and through which turn, by the new pane (chatrewind.go).
+	seeds map[string]forkSeed
 
 	mu    sync.Mutex
 	rooms map[string]*chatRoom // by pane
@@ -64,7 +67,7 @@ type chatRoom struct {
 }
 
 func newChatHub(configDir string) *chatHub {
-	return &chatHub{dir: filepath.Join(configDir, "chats"), rooms: map[string]*chatRoom{}}
+	return &chatHub{dir: filepath.Join(configDir, "chats"), rooms: map[string]*chatRoom{}, seeds: map[string]forkSeed{}}
 }
 
 // room is pane's chat, made when make is set.
@@ -294,7 +297,9 @@ func (s *Server) chatHostAttach(c *client, p proto.ChatHostAttachParams) (proto.
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	key := p.State.Agent + "-" + p.State.Session
+	switched := false
 	if p.State.Session != "" && key != r.key {
+		switched = true
 		if r.j != nil {
 			r.j.Close()
 			r.j = nil
@@ -305,10 +310,13 @@ func (s *Server) chatHostAttach(c *client, p proto.ChatHostAttachParams) (proto.
 		}
 		r.j, r.key, r.dir = j, key, s.chats.dir
 		if items, _ := j.Since("", 0); len(items) == 0 {
-			// Continued from its terminal: the conversation so far, from
-			// what the agent saved (chatterm.go), since its protocol may
-			// not replay it.
-			s.importTranscript(j, e, p.State.Agent, p.State.Session)
+			// A fork starts with the chat it came from, through its turn;
+			// a conversation continued from its terminal with what the
+			// agent saved (chatterm.go), since its protocol may not
+			// replay it.
+			if !s.chats.plant(p.ID, j) {
+				s.importTranscript(j, e, p.State.Agent, p.State.Session)
+			}
 		}
 		var q savedQueue
 		if b, err := os.ReadFile(r.queuePath()); err == nil && json.Unmarshal(b, &q) == nil {
@@ -316,7 +324,7 @@ func (s *Server) chatHostAttach(c *client, p proto.ChatHostAttachParams) (proto.
 			r.state.Paused, r.state.PausedWhy = q.Paused, q.PausedWhy
 		}
 	}
-	opened := r.j != nil && r.key == key && p.State.Session != "" && r.host == nil
+	opened := r.j != nil && r.key == key && p.State.Session != "" && (r.host == nil || switched)
 	paused, why := r.state.Paused, r.state.PausedWhy
 	r.state = p.State
 	r.state.Attached, r.state.Paused, r.state.PausedWhy = true, paused, why

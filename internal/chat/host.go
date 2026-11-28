@@ -120,8 +120,10 @@ func RunHost(ctx context.Context, o HostOptions) error {
 	h.status(pane.StatusWorking, "", "starting")
 
 	fresh := true
-	if o.Start.Resume != "" && o.Link != nil {
-		// The journal says whether the conversation is here already.
+	if o.Start.Resume != "" && !o.Start.Fork && o.Link != nil {
+		// The journal says whether the conversation is here already. A
+		// fork's is not: its session is the agent's to name, and the one
+		// it forks from is another chat's.
 		if r, err := o.Link.Attach(ctx, proto.ChatHostAttachParams{ID: o.Pane, State: h.state, Fresh: true}); err == nil {
 			h.turn = r.Turn
 			fresh = false

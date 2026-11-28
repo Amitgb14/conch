@@ -296,6 +296,47 @@ final class AgentChatSession: ObservableObject {
         run("The queue was not changed") { c in try await c.chatCall(method, p) }
     }
 
+    // MARK: rewind and fork
+
+    struct TurnP: Encodable { var id: String; var turn: Int; var files: Bool? }
+    struct Restored: Decodable { var stash: String? }
+
+    /// Edit from here: the conversation taken back to before turn (where
+    /// the agent can) and, with files, the files too; or the files alone.
+    /// The message goes back into the composer, to be changed and sent.
+    func edit(_ it: ChatItem, rewind: Bool, files: Bool) {
+        guard let c = conn else { return }
+        let p = TurnP(id: pane, turn: it.turn, files: files ? true : nil)
+        Task {
+            do {
+                let r = try await c.chatCall(rewind ? "chat.rewind" : "chat.restore", p, as: Restored.self)
+                draft = it.text ?? ""
+                var said = rewind ? (files ? "Rewound, and the files put back" : "Rewound; your files are as they are") : "The files are as they were before this message"
+                if let s = r.stash, !s.isEmpty { said += " · what was there is saved at \(s)" }
+                note = said + ". Change the message and send it."
+            } catch {
+                note = "Not done: \(error)"
+            }
+        }
+    }
+
+    /// Fork from here: a new Chat session on a new branch, opened.
+    func fork(_ turn: Int) {
+        guard let c = conn else { return }
+        let m = machine
+        Task {
+            do {
+                let p = try await c.chatCall("chat.fork", TurnP(id: pane, turn: turn, files: nil), as: PaneInfo.self)
+                store.snapshots[m, default: Snapshot()].upsert(p)
+                store.joinWorkspace(machine: m, pane: p)
+                store.layout.open(ConchKit.key(m, p.id))
+                store.say("Forked onto \(p.branch ?? "a new branch")")
+            } catch {
+                note = "Not forked: \(error)"
+            }
+        }
+    }
+
     func fetchOutput(_ it: ChatItem) {
         struct P: Encodable { var id: String; var item: String }
         let p = P(id: pane, item: it.id)
@@ -447,6 +488,8 @@ struct AgentChatView: View {
                         VStack(alignment: .leading, spacing: 14) {
                             if r.id == marker { NewDivider() }
                             row(r).modifier(FoundMark(state: model.findHits.contains(r.id) ? (model.findCurrent == r.id ? 2 : 1) : 0))
+                                // A turn rewound past stays, dimmed.
+                                .opacity(chatRowRewound(r) ? 0.45 : 1)
                         }
                         .id(r.id)
                     }
@@ -499,9 +542,13 @@ struct AgentChatView: View {
     func row(_ r: ChatRow) -> some View {
         switch r {
         case .user(let it):
-            UserBubble(item: it, squared: squared, clock: clock(_:), copy: copy(_:))
+            UserBubble(item: it, squared: squared, clock: clock(_:), copy: copy(_:),
+                       edit: model.terminal || it.turn < 1 ? nil : { editFromHere(it) })
         case .assistant(let it):
-            ReplyText(item: it, latest: it.id == model.t.list.last(where: { $0.kind == "assistant" })?.id, copy: copy(_:))
+            let latest = it.id == model.t.list.last(where: { $0.kind == "assistant" })?.id
+            ReplyText(item: it, latest: latest, copy: copy(_:),
+                      fork: model.terminal || it.turn < 1 ? nil : { forkFromHere(it.turn) },
+                      forkWhy: chatForkWhy(turn: it.turn, latest: model.state.turn ?? 0, busy: model.state.busy, caps: model.state.caps))
         case .work(let w):
             work(w)
         case .diff(let it):
@@ -524,6 +571,50 @@ struct AgentChatView: View {
                 Spacer()
             }
         }
+    }
+
+    /// Edit from here, asked in plain words: what can be undone for this
+    /// turn, and why not the rest.
+    func editFromHere(_ it: ChatItem) {
+        let choice = chatEditChoice(turn: it.turn, items: model.t.list, caps: model.state.caps)
+        guard choice.rewind || choice.files else {
+            model.note = "Nothing to undo here: \(choice.why ?? "no checkpoint was saved before this message")"
+            return
+        }
+        if model.state.busy {
+            model.note = "Stop the agent first: it is working"
+            return
+        }
+        let a = NSAlert()
+        a.messageText = "Edit from this message?"
+        var text = "Later turns stay in the chat, dimmed. Uncommitted work is saved under refs/conch/stash before any file is put back."
+        if !choice.rewind, let why = choice.why { text = "The conversation stays as it is: \(why). " + text }
+        a.informativeText = text
+        var actions: [() -> Void] = []
+        if choice.rewind {
+            a.addButton(withTitle: "Rewind, Keep My Files")
+            actions.append { model.edit(it, rewind: true, files: false) }
+            if choice.files {
+                a.addButton(withTitle: "Rewind and Restore Files")
+                actions.append { model.edit(it, rewind: true, files: true) }
+            }
+        } else if choice.files {
+            a.addButton(withTitle: "Restore Files")
+            actions.append { model.edit(it, rewind: false, files: true) }
+        }
+        a.addButton(withTitle: "Cancel")
+        let r = a.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+        if r >= 0, r < actions.count { actions[r]() }
+    }
+
+    /// Fork from here, after saying what it makes.
+    func forkFromHere(_ turn: Int) {
+        let a = NSAlert()
+        a.messageText = "Fork from this reply?"
+        a.informativeText = "A new Chat session on a new branch, in a worktree of its own: the conversation up to here, and the files as this turn left them. This one carries on as it is."
+        a.addButton(withTitle: "Fork")
+        a.addButton(withTitle: "Cancel")
+        if a.runModal() == .alertFirstButtonReturn { model.fork(turn) }
     }
 
     func clock(_ d: Date) -> String {
@@ -559,6 +650,10 @@ struct AgentChatView: View {
                     HStack(spacing: 4) {
                         Text(chatTurnLine(e)).font(.ui(size: 12)).foregroundStyle(bad ? Theme.err : Theme.muted)
                             .lineLimit(2).multilineTextAlignment(.leading)
+                        if !(e.checkpoint ?? "").isEmpty {
+                            Text("· ◆ checkpoint").font(.ui(size: 12)).foregroundStyle(Theme.muted)
+                                .help("The files before this turn are saved (\(e.checkpoint ?? "")): Edit from here on its message can put them back")
+                        }
                         if hasWork { LucideIcon(folded ? "chevron-right" : "chevron-down", color: Theme.muted, size: 10) }
                     }
                     .contentShape(Rectangle())
@@ -1055,6 +1150,8 @@ struct UserBubble: View {
     let squared: Bool
     let clock: (Date) -> String
     let copy: (String) -> Void
+    /// Edit from here; nil where the session cannot (a Terminal session).
+    var edit: (() -> Void)?
     @State private var hover = false
 
     var body: some View {
@@ -1080,6 +1177,7 @@ struct UserBubble: View {
                         Text("steered into the turn").font(.ui(size: 11)).foregroundStyle(Theme.muted)
                     }
                     if let t = item.time { Text(clock(t)).font(.ui(size: 11).monospacedDigit()).foregroundStyle(Theme.muted) }
+                    if let edit { HoverButton(icon: "pencil", label: "Edit from here", help: "Take it back to this message, and change it") { edit() } }
                     HoverButton(icon: "copy", label: nil, help: "Copy") { copy(item.text ?? "") }
                 }
                 .frame(height: 18)
@@ -1100,6 +1198,9 @@ struct ReplyText: View {
     let item: ChatItem
     let latest: Bool
     let copy: (String) -> Void
+    /// Fork from here, and why it cannot be where it cannot.
+    var fork: (() -> Void)?
+    var forkWhy: String?
     @State private var hover = false
 
     var body: some View {
@@ -1108,7 +1209,13 @@ struct ReplyText: View {
             MarkdownView(text: item.text ?? "").frame(maxWidth: .infinity, alignment: .leading)
                 .opacity(item.partial == true ? 0.85 : 1)
             if item.partial != true {
-                HStack { HoverButton(icon: "copy", label: nil, help: "Copy") { copy(item.text ?? "") } }
+                HStack(spacing: 2) {
+                    HoverButton(icon: "copy", label: nil, help: "Copy") { copy(item.text ?? "") }
+                    if let fork {
+                        HoverButton(icon: "git-fork", label: "Fork from here", help: forkWhy.map { "Cannot fork here: \($0)" } ?? "A new Chat session on a new branch, from this reply") { fork() }
+                            .disabled(forkWhy != nil).opacity(forkWhy == nil ? 1 : 0.45)
+                    }
+                }
                     .frame(height: 20)
                     .opacity(latest || hover ? 1 : 0)
             }

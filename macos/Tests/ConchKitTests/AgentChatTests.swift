@@ -202,3 +202,50 @@ struct AgentChatTests {
     #expect(chatNewMarker(before: ["a", "b"], now: ["a", "b"]) == nil)
     #expect(chatNewMarker(before: [], now: ["a"]) == "a")
 }
+
+@Test func chatEditAndForkChoices() {
+    var end = ChatTurnEnd(stop: "done")
+    end.checkpoint = "refs/conch/checkpoints/k/2"
+    end.ref = "turn-2"
+    let items = [ChatItem(id: "e2", turn: 2, kind: "turn", end: end), ChatItem(id: "e3", turn: 3, kind: "turn", end: ChatTurnEnd(stop: "done"))]
+    let codex = ChatCaps(), claude = ChatCaps(why: ["rewind": "Claude cannot", "fork_latest": "latest only"])
+    var cx = codex
+    cx.rewind = true
+    cx.fork = true
+    #expect(chatEditChoice(turn: 2, items: items, caps: cx) == ChatEditChoice(rewind: true, files: true, why: nil))
+    // A turn with no checkpoint and no name.
+    let three = chatEditChoice(turn: 3, items: items, caps: cx)
+    #expect(!three.rewind && !three.files && three.why != nil)
+    // Claude: the files only, and why.
+    let cl = chatEditChoice(turn: 2, items: items, caps: claude)
+    #expect(!cl.rewind && cl.files && cl.why == "Claude cannot")
+    var clf = claude
+    clf.fork = true
+    clf.forkLatest = true
+    #expect(chatForkWhy(turn: 2, latest: 3, busy: false, caps: clf) == "latest only")
+    #expect(chatForkWhy(turn: 3, latest: 3, busy: false, caps: clf) == nil)
+    #expect(chatForkWhy(turn: 3, latest: 3, busy: true, caps: clf) != nil)
+    #expect(chatForkWhy(turn: 1, latest: 3, busy: true, caps: cx) == nil)
+    #expect(chatForkWhy(turn: 1, latest: 3, busy: false, caps: ChatCaps()) != nil)
+}
+
+@Test func chatTurnEndDecodesItsRefAndCheckpoint() throws {
+    let json = #"{"duration_ms":5,"checkpoint":"refs/conch/checkpoints/k/1","ref":"turn-1"}"#
+    let e = try chatDecoder().decode(ChatTurnEnd.self, from: Data(json.utf8))
+    #expect(e.ref == "turn-1" && e.checkpoint == "refs/conch/checkpoints/k/1")
+    let caps = try chatDecoder().decode(ChatCaps.self, from: Data(#"{"fork":true,"fork_latest":true}"#.utf8))
+    #expect(caps.forkLatest == true)
+}
+
+@Test func chatRowRewoundCoversEveryKind() {
+    var a = ChatItem(id: "a", turn: 2, kind: "tool")
+    a.meta = ["rewound": "true"]
+    var b = ChatItem(id: "b", turn: 2, kind: "tool")
+    #expect(!chatRowRewound(.work(ChatWork(id: "a", items: [a, b]))))
+    b.meta = ["rewound": "true"]
+    #expect(chatRowRewound(.work(ChatWork(id: "a", items: [a, b]))))
+    var e = ChatItem(id: "e", turn: 2, kind: "turn")
+    #expect(!chatRowRewound(.end(e)))
+    e.meta = ["rewound": "true"]
+    #expect(chatRowRewound(.end(e)))
+}

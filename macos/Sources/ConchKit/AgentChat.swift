@@ -168,7 +168,10 @@ public struct ChatTurnEnd: Codable, Equatable, Sendable {
     /// done, interrupted, failed, agent_ended.
     public var stop: String?
     public var error: String?
+    /// The ref the turn's checkpoint — the files before it — is kept under.
     public var checkpoint: String?
+    /// The agent's own name for the turn, which rewinding and forking use.
+    public var ref: String?
 
     public init(durationMs: Int64? = nil, cost: Double? = nil, files: Int? = nil, stop: String? = nil, error: String? = nil) {
         self.durationMs = durationMs
@@ -242,6 +245,8 @@ public struct ChatCaps: Codable, Equatable, Sendable {
     public var plan: Bool?
     public var images: Bool?
     public var compact: Bool?
+    /// A fork only from the newest turn (Claude Code's whole conversation).
+    public var forkLatest: Bool?
     public var subagents: Bool?
     public var setModel: Bool?
     public var models: [String]?
@@ -712,4 +717,49 @@ public func chatFind(_ rows: [ChatRow], _ query: String) -> [String] {
 public func chatNewMarker(before: [String], now: [String]) -> String? {
     let seen = Set(before)
     return now.first { !seen.contains($0) }
+}
+
+
+// MARK: - rewind and fork
+
+/// What Edit from here can do with a turn: take the conversation back
+/// (where the agent can), restore the files (where the turn has a
+/// checkpoint), and why not each.
+public struct ChatEditChoice: Equatable, Sendable {
+    public var rewind: Bool
+    public var files: Bool
+    public var why: String?
+}
+
+public func chatEditChoice(turn: Int, items: [ChatItem], caps: ChatCaps?) -> ChatEditChoice {
+    let checkpoint = items.contains { $0.kind == "turn" && $0.turn == turn && !($0.end?.checkpoint ?? "").isEmpty }
+    let named = items.contains { $0.kind == "turn" && $0.turn == turn && !($0.end?.ref ?? "").isEmpty }
+    let rewind = caps?.rewind == true && named
+    var why: String?
+    if caps?.rewind != true {
+        why = caps?.why?["rewind"] ?? "this agent cannot take its conversation back"
+    } else if !named {
+        why = "the agent did not name this turn, so it cannot be rewound to"
+    }
+    return ChatEditChoice(rewind: rewind, files: checkpoint, why: why)
+}
+
+/// Whether Fork from here is offered on turn's reply, or why not.
+public func chatForkWhy(turn: Int, latest: Int, busy: Bool, caps: ChatCaps?) -> String? {
+    guard caps?.fork == true else { return caps?.why?["fork"] ?? "this agent cannot fork its conversation" }
+    if caps?.forkLatest == true, turn != latest {
+        return caps?.why?["fork_latest"] ?? "only from the latest turn"
+    }
+    if busy, turn == latest { return "it is still working on this turn" }
+    return nil
+}
+
+/// Whether a row is of a turn the conversation was rewound past: every
+/// item of it marked so by the server.
+public func chatRowRewound(_ r: ChatRow) -> Bool {
+    switch r {
+    case .work(let w): return !w.items.isEmpty && w.items.allSatisfy { $0.meta?["rewound"] == "true" }
+    case .user(let i), .assistant(let i), .diff(let i), .todos(let i), .ask(let i), .plan(let i), .end(let i), .note(let i):
+        return i.meta?["rewound"] == "true"
+    }
 }

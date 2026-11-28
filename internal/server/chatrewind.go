@@ -263,6 +263,7 @@ func (s *Server) chatFork(p proto.ChatTurnParams) (proto.PaneInfo, *proto.Error)
 		return proto.PaneInfo{}, proto.Errorf(proto.ErrInternal, "the fork's files: %v", err)
 	}
 	cp := proto.PaneCreateParams{Agent: st.Agent, Chat: true, Cwd: path, ChatPermission: st.Permission, Name: e.info().Name + " · fork"}
+	seed := forkSeed{from: chat.Path(s.chats.dir, key), turn: p.Turn}
 	switch st.Backend {
 	case "claude":
 		id, err := s.copyClaudeSession(e, st.Session, path)
@@ -273,7 +274,49 @@ func (s *Server) chatFork(p proto.ChatTurnParams) (proto.PaneInfo, *proto.Error)
 	default:
 		cp.ChatResume, cp.ChatFork, cp.ChatForkAt = st.Session, true, forkAt
 	}
-	return s.create(cp)
+	info, perr := s.create(cp)
+	if perr == nil {
+		s.chats.mu.Lock()
+		s.chats.seeds[info.ID] = seed
+		s.chats.mu.Unlock()
+	}
+	return info, perr
+}
+
+// forkSeed is what a fork's chat starts with: the journal it was forked
+// from, through turn.
+type forkSeed struct {
+	from string
+	turn int
+}
+
+// plant writes pane's fork seed — the items of the chat it came from
+// through its turn, less what was rewound — into its new journal, once.
+// False when pane is no fork.
+func (h *chatHub) plant(pane string, j *chat.Journal) bool {
+	h.mu.Lock()
+	seed, ok := h.seeds[pane]
+	delete(h.seeds, pane)
+	h.mu.Unlock()
+	if !ok {
+		return false
+	}
+	src, err := chat.Open(seed.from)
+	if err != nil {
+		return true
+	}
+	defer src.Close()
+	items, _ := src.Since("", 0)
+	for _, it := range items {
+		if it.Turn > seed.turn || it.Meta["rewound"] != "" || it.Partial {
+			continue
+		}
+		it.Ver = 0
+		if _, err := j.Put(it); err != nil {
+			return true
+		}
+	}
+	return true
 }
 
 // copyClaudeSession copies a Claude Code conversation under a new id into
