@@ -626,4 +626,8 @@ func TestChatCodexRewindAndFork(t *testing.T) {
 	if fv.st().Turn != 1 {
 		t.Fatalf("the fork counts from turn %d", fv.st().Turn)
 	}
+	// The turn it brought along names no checkpoint: it is the other chat's.
+	if end, _ := fv.find(func(it proto.ChatItem) bool { return it.Kind == proto.ChatKindTurn && it.Turn == 1 }); end.End == nil || end.End.Checkpoint != "" {
+		t.Fatalf("%+v", end.End)
+	}
 }

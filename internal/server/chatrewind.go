@@ -312,6 +312,13 @@ func (h *chatHub) plant(pane string, j *chat.Journal) bool {
 			continue
 		}
 		it.Ver = 0
+		if it.End != nil && it.End.Checkpoint != "" {
+			// That checkpoint is the other chat's: this one cannot
+			// restore or fork from it, so its line does not say it has one.
+			e := *it.End
+			e.Checkpoint = ""
+			it.End = &e
+		}
 		if _, err := j.Put(it); err != nil {
 			return true
 		}
