@@ -39,8 +39,8 @@ type msg struct {
 }
 
 var (
-	wmu     sync.Mutex
-	log     *os.File
+	wmu sync.Mutex
+	log *os.File
 	// thread is new for each run, as a Codex thread's id is.
 	thread  = fmt.Sprintf("thr-%d", os.Getpid())
 	turnN   int
