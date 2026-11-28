@@ -1,0 +1,66 @@
+export const metadata = { title: "Mac app: settings", description: "Conch.app's Settings step by step: agents and ACP agents, skills, accounts and plan limits, teams, machines, sandboxes and pairing a phone." }
+
+# Mac app: settings
+
+Where conch is set up in [Conch.app](/docs/mac-app): Settings, accounts, teams and machines. Everything saved here goes to the same `config.toml` the TUI reads.
+
+## Settings
+
+1. Press ⌘, or click **⚙ Settings** in the status bar.
+2. Pick a section on the left, or type in **Search settings**: "merge" finds Git, for instance.
+3. Change a setting; an open TUI takes in what you save.
+
+The sections are grouped **General** (Appearance, Mac App, Browser, Keys, Notifications, Updates), **Agents** (Agents, Skills & MCP Servers, Teams, Permission Rules, Brain), **Workspace** (Git, Terminals, Mobile Preview, Actions) and **Machines** (Remote Machines, Sandboxes, Phone).
+
+**View → Theme** and **View → Style** change the look; **Settings → Mac App → Background** sets a scene, or [your own](/docs/configuration#scenes-of-your-own).
+
+<Shot name="desktop-settings" alt="Conch.app's Settings panel with its sections down the left" caption="Settings, in the app." />
+
+## Installing an agent
+
+1. **Settings → Agents**, the **Installed agents** card.
+2. Pick the machine, then **Install** beside the agent. Its own installer runs in a terminal, which opens if it fails.
+
+**An ACP agent** (one that speaks the Agent Client Protocol): **Agents over ACP → + Add an ACP Agent…**, then **Check Again** to see it start. See [Agents](/docs/agents).
+
+## Skills and MCP servers
+
+1. **Settings → Skills & MCP Servers**, or right-click a machine → **Skills & MCP Servers…**.
+2. On the **conch's skills** card, click **Install all…** (or **Install** beside one) and confirm.
+3. **MCP servers** and **Your skills** hold the library every agent follows.
+
+What each skill does: [Skills](/docs/skills).
+
+<Shot name="desktop-skills" alt="Skills & MCP Servers in Conch.app's Settings" caption="Skills and MCP servers for every agent." />
+
+## Accounts and plan limits
+
+1. **Settings → Agents → Agent accounts → Add Account…**, then **Sign In** on the new one.
+2. **Pin a Folder…** makes agents started in that folder use that account.
+3. Click the plan in the status bar for every account's plan windows; **Usage** beside it shows tokens by model.
+
+See [Several accounts](/docs/agents#several-accounts).
+
+<Shot name="desktop-limits" alt="Conch.app's plan windows" caption="Plan windows and tokens used." />
+
+## Teams
+
+1. Right-click an agent → **Team** → **New Team…**, or a team already there. Dragging an agent onto a team works too.
+2. On the team's row: **Show Side by Side**, **Start an Agent in This Team**, **Broadcast to This Team…**.
+3. **Settings → Teams** sets rules that place new agents by project or branch. See [Teams](/docs/configuration#teams).
+
+## Machines and sandboxes
+
+1. Press ⇧⌘M (**File → Add Machine…**), type the **SSH target** and an optional **Label**, and click **Add**. A terminal shows conch installing itself there.
+2. **File → New Sandbox…** makes a machine in the cloud; **Browse Sandboxes…** in it installs a provider. See [Sandboxes](/docs/sandboxes).
+3. Right-click a project → **Move to Another Machine…**, check what will move, then **Move**.
+
+Right-click a machine for **Reconnect**, **Upgrade conch There** and **Remove Machine…**. **Settings → Remote Machines** lists them all. See [Remote machines](/docs/remote-machines).
+
+## Pairing a phone
+
+1. **Settings → Phone**: set the address phones open, then **Start** on the **conch web** card.
+2. **Pair a Phone…**, choose what it may do (Full, Reply or View), and scan the code.
+3. **Paired phones** lists each one, to rename or revoke.
+
+See [Phone](/docs/phone).

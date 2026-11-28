@@ -1,0 +1,54 @@
+export const metadata = { title: "Mac app: browser and workbench", description: "Conch.app's browser tabs, the Artifacts tab, the Develop menu, the workbench and the scratch layer, step by step." }
+
+# Mac app: browser and workbench
+
+Web pages, Claude's artifacts and an agent's whole workspace in a tab of [Conch.app](/docs/mac-app), beside the agents.
+
+## Browser tabs
+
+1. Press ⇧⌘B (**File → New Browser Tab**), or ⌥⌘D for one in a split beside the pane.
+2. Or click an agent's `:3000 ↗` when it has a dev server running: its page opens.
+3. Type an address at the top. ⌘/ lists the browser's keys; right-click a tab for more.
+
+**Memory:** hover a tab, or ⋯ → **Browser Memory** for every tab's.
+
+<Shot
+  name="desktop-browser"
+  alt="Conch.app with a browser tab on a dev server"
+  caption="A dev server beside its agents."
+/>
+
+## Artifacts
+
+The claude.ai artifacts Claude Code published, read from its transcripts, so a link that scrolled away is still there.
+
+1. Press ⌥⌘A (**File → Show Artifacts**), or click **Artifacts N** over an agent that published some. A new one also offers **Open** or **Later**.
+2. The first time, **Sign In Here** signs this tab in to claude.ai; choose **Continue with email**, since passkeys cannot be used here.
+3. Right-click an artifact for **Open in Browser** or **Copy Link**. One WebKit cannot show opens in your browser.
+
+## Develop
+
+⋯ → **Develop**, or the menu bar's **Develop**: view source ⌥⌘U, hard reload ⇧⌘R, phone sizes ⌃⌘R, cache, JavaScript or images off, screenshots. **About Browser…** shows versions and the certificate.
+
+⚠ counts the page's errors; **Send Errors to Agent** pastes them into the agent's prompt, unsent.
+
+## Privacy and security
+
+Sign-ins stay in WebKit's store; a private tab (⇧⌘N in a browser) keeps nothing. Pages cannot reach conch; the error watcher only listens, never in private tabs. A file:// page reads only itself; pop-ups need a click. A bad certificate stops until **Visit Anyway**. **Settings → Browser** clears data and permissions.
+
+## Workbench
+
+An agent's files, a terminal, its chat and a browser (🌐) in one tab.
+
+1. Right-click an agent → **Open Workbench**, or select it and press ⌥⌘B.
+2. ⌥⌘1–⌥⌘5 pick a layout (**View → Workbench**): IDE, Chat First, Agent, JetBrains or Mobile.
+3. Type to the agent in the chat; ⇧⌘A attaches files.
+
+The chat is off with `[app] chat = false`. **Mobile** puts the app on a phone simulator beside it: see [Mobile preview](/docs/mobile-preview).
+
+## The scratch layer
+
+A shell floating over the splits, for a quick command.
+
+1. ⌥Space shows or hides it.
+2. ⌥⌘↩ docks it as a split; ⌥⌘T makes it a tab.
