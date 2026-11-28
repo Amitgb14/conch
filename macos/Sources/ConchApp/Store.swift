@@ -3096,7 +3096,8 @@ final class Store: ObservableObject {
                            canGroupTask: conns[m]?.hello?.capabilities?.contains("group.task.v1") == true,
                            offerCloud: offersCloud, mobile: m == "local" ? mobileProjectIDs : [],
                            teams: teams, canTeam: conns[m]?.hello?.capabilities?.contains("pane.team.v1") == true,
-                           integrations: conns[m]?.hello?.capabilities?.contains("integration.detect.v1") == true)
+                           integrations: conns[m]?.hello?.capabilities?.contains("integration.detect.v1") == true,
+                           in: ws)
         // An agent's Switch Account ▸, where its server can move it.
         if case .agent(let k) = node.kind, let p = pane(k), p.agent?.name == "claude", p.running, canMoveAgents(on: m) {
             let ranks = accountRanks[m + "|claude"] ?? []

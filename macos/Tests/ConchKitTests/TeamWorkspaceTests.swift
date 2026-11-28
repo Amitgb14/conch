@@ -1,4 +1,4 @@
-import ConchKit
+@testable import ConchKit
 import Foundation
 import Testing
 
@@ -65,5 +65,38 @@ import Testing
         // A team in no list: the workspaces' lists as they were.
         let same = Workspace.load(uiJSON: try changingInSpaces("teams", "Nobody", to: "X", in: Data(ui.utf8)))
         #expect(same.map(\.teams) == Workspace.load(uiJSON: Data(ui.utf8)).map(\.teams))
+    }
+
+    // An agent's Team ▸ in a workspace lists that workspace's teams only:
+    // made there, or with its agents in them, and the agent's own.
+    @Test func theTeamMenuListsThisWorkspacesTeams() throws {
+        let spaces = Workspace.load(uiJSON: Data(#"""
+        {"first_space":{"projects":["r1"]},
+         "spaces":[{"id":"s2","projects":["r2"],"teams":["Docs"]}]}
+        """#.utf8))
+        func agent(_ id: String, _ project: String, team: String? = nil) -> PaneInfo {
+            var p = PaneInfo(id: id, name: id, agent: AgentStatus(name: "claude", state: .idle), projectID: project, branch: "b")
+            p.team = team
+            return p
+        }
+        let s = Snapshot(panes: [agent("p1", "r1", team: "Backend"), agent("p2", "r2"), agent("p3", "r2", team: "Shared")],
+                         projects: [ProjectInfo(id: "r1", name: "api", path: "/a"), ProjectInfo(id: "r2", name: "web", path: "/w")])
+        let teams = [AgentTeam(name: "Backend"), AgentTeam(name: "Docs"), AgentTeam(name: "Old")]
+        func menu(_ pane: String, _ ws: Workspace?) -> [String] {
+            let node = TreeNode(id: "pane:\(pane)", kind: .agent("local|\(pane)"), title: pane)
+            let items: [RowMenuItem] = s.menu(for: node, machine: "local", teams: teams, canTeam: true, in: ws)
+            let team: RowMenuItem? = items.first { $0.title == "Team" }
+            let titles: [String] = (team?.children ?? []).map { $0.title }
+            return titles.filter { !$0.isEmpty }
+        }
+        // Workspace 2: its own Docs, and Shared (one of its agents is in it); not Backend or Old.
+        #expect(menu("p2", spaces[1]) == ["Docs", "Shared", "New Team…"])
+        // An agent here already in a team of the other workspace keeps seeing it, ticked.
+        #expect(menu("p3", spaces[1]).contains("✓ Shared"))
+        // Workspace 1: Backend (its agent), Old (no workspace claims it); not Docs.
+        let one = menu("p1", spaces[0])
+        #expect(one.contains("✓ Backend") && one.contains("Old") && !one.contains("Docs"))
+        // No workspace given: every team, as before.
+        #expect(menu("p2", nil).filter { $0 != "New Team…" && $0 != "No Team" && $0 != "By Rule" }.sorted() == ["Backend", "Docs", "Old", "Shared"])
     }
 }
