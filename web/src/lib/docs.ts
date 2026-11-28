@@ -32,6 +32,7 @@ export const docs: DocSection[] = [
       { title: "Mac app: settings", href: "/docs/mac-app-settings", description: "Settings, agents, skills, accounts, teams, machines and pairing a phone, in Conch.app." },
       { title: "Mac app: reviewing work", href: "/docs/mac-app-review", description: "A branch's changes, the commit graph, files and sessions, in Conch.app." },
       { title: "Mac app: browser and workbench", href: "/docs/mac-app-browser", description: "Browser tabs, artifacts, the workbench and the scratch layer, in Conch.app." },
+      { title: "Agent Chat", href: "/docs/agent-chat", description: "Claude Code, Codex or an ACP agent as a chat in Conch.app: approvals, plans, a queue, rewind and fork." },
       { title: "Mobile preview", href: "/docs/mobile-preview", description: "Your app on a real iOS simulator in Conch.app, beside the agent writing it." },
       { title: "Phone", href: "/docs/phone", description: "See your agents from your phone, reply to one and answer what it asks." },
       { title: "iPhone app", href: "/docs/iphone", description: "Set up Conch for iPhone: pairing, permissions, attachments and review." },

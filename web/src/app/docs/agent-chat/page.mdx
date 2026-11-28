@@ -1,0 +1,50 @@
+export const metadata = { title: "Agent Chat", description: "Claude Code, Codex or an ACP agent as a chat in Conch.app: approvals, plans, a queue, rewind and fork." }
+
+# Agent Chat
+
+In Conch.app an agent session opens as a **Terminal**, the agent's own interface, or as a **Chat**: conch speaks the agent's protocol and draws the conversation itself. It is the same agent, with its hooks, accounts and usage; closing the window stops nothing.
+
+<Callout type="note">Chat needs Claude Code 2.1.332 or newer, Codex 0.171.0 or newer, or an agent that speaks [ACP](/docs/cli#agents-over-acp). Other agents run in their terminal, and the menu says why.</Callout>
+
+## Start one
+
+**How:** hold ⌥ on the agent menu → **New Chat Session**, or `conch new -agent claude -chat`. The tree marks a Chat session with 💬.
+
+**Always:** **Settings → Agents → Opens as**, or `[agents.opens_as]` in [config.toml](/docs/configuration#agent-chat).
+
+**Switch:** ⌘⇧J flips between a session's chat and its terminal. A Terminal session's chat is read from what the agent saved; **Continue as Chat** carries the conversation on as a Chat session.
+
+## A turn
+
+Your message, the answer as it streams, a line per tool, a diff card per edited file, the to-do list, and **Worked for 1m 12s · $0.04** at the end. ⌘F finds; a **New** line marks what came while you were away.
+
+**Approvals:** **Allow**, **Always** or **Deny** on the card. The first answer wins, from the app, the phone or the TUI.
+
+**Plans:** turn **Plan** on and the plan comes as a card to approve or send back.
+
+**Permission:** the pill under the box: **Ask**, **Accept Edits**, **Auto** or **Full Access**. An agent's own pane may start a Chat session only on Ask.
+
+## While it works
+
+⏎ queues a message for the turn's end; ⌘⏎ steers, read mid-turn. `[chat] follow_up = "steer"` swaps them. A stopped or failed turn pauses the queue; ⏎ on an empty box sends it on.
+
+## The composer
+
+| Type | Opens |
+| --- | --- |
+| `/` | the agent's commands, and `/model`, `/plan`, `/permission` |
+| `@` | files, and other sessions: one mentioned sends its last answer along |
+| `$` | the skills the agent loads here |
+| `#` | the project's pull requests |
+
+↑↓ move, ⏎ chooses, esc closes. A paste past 32 KB, or a picture, goes on the message as a file in `.conch/attachments`, kept out of git; **As Text** puts a paste back.
+
+## Rewind and fork
+
+Before each turn conch saves the worktree under `refs/conch/checkpoints/`, never touching your index, branch or stash. A turn that has one says **◆ checkpoint**.
+
+- **Restore files:** the worktree as before that turn. What was there goes to `refs/conch/stash/` first.
+- **Edit from here:** files back, and the conversation rewound. Claude Code cannot forget turns, so they stay, marked.
+- **Fork from here:** a branch `NAME-fork-N` in its own worktree, its files as that turn left them, and a Chat session carrying the conversation. Claude Code forks only from its latest turn.
+
+Checkpoints last a day; `[chat] no_checkpoints = true` turns them off.

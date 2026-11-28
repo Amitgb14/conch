@@ -124,6 +124,15 @@ switch_at_limit = ""         # out of plan on every account: "" offers another a
 # claude_idle_compaction = false  # Claude panes conch starts don't compact while idle; unset is Claude's default, ~/.claude/settings.json is untouched
 # antigravity_api_key_env = "GEMINI_API_KEY"  # Antigravity CLI uses the Gemini API key in this variable, not your Google sign-in
 
+[chat]  # Agent Chat in Conch.app
+permission = "ask"     # what a new Chat session may do unasked: ask, accept_edits, auto or full
+follow_up = "queue"    # ⏎ while the agent works: queue (for when the turn ends) or steer; ⌘⏎ does the other
+no_checkpoints = false # true stops saving the worktree before each turn (Restore files, Edit and Fork from here)
+
+[agents.opens_as]  # how a new session of each agent opens in Conch.app: "chat" or "terminal" (the default)
+# claude = "chat"
+# codex = "chat"
+
 [brain]
 provider = "claude"  # claude, anthropic or openai
 model = ""
@@ -289,6 +298,10 @@ boat.dev's machines come in named sizes (`small`, `default`, `large`); a size na
 The Settings screen rewrites `config.toml`, so comments in a hand-edited file are not preserved.
 
 </Callout>
+
+## Agent Chat
+
+`[chat]` and `[agents.opens_as]` set how Conch.app's [Agent Chat](/docs/agent-chat) starts a session: what it may do unasked, what ⏎ does while the agent works, whether a checkpoint is saved before each turn, and whether a new session of each agent opens as a chat or in its terminal. **Settings → Agents** changes the same keys.
 
 ## Themes of your own
 
