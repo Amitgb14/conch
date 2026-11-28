@@ -467,3 +467,8 @@ type ChatHostCommand struct {
 	Answer *ChatAnswer    `json:"answer,omitempty"`
 	Set    *ChatSetParams `json:"set,omitempty"`
 }
+
+// ErrChatAnswered is chat.answer losing: the item was answered already
+// (by whom is in the error's message and the item), it ended, or it
+// changed since the version the client had.
+const ErrChatAnswered = "chat_answered"

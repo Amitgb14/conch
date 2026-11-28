@@ -113,6 +113,13 @@ var scoped = map[string]scopeKind{
 	// session files in the person's own agents' folders.
 	proto.MethodAgentSwitch: scopePane, proto.MethodAgentSwitchCancel: scopePane, proto.MethodAgentSwitchUndo: scopeHome,
 	proto.MethodAgentInterrupt: scopePane, proto.MethodAgentAttach: scopePane,
+	// A Chat session's messages, answers and settings are its pane's;
+	// reading it (chat.subscribe, chat.output, the queue's list) is left
+	// open as reading a screen is. The host's own channel is further held
+	// to the pane's own program by the methods themselves.
+	proto.MethodChatSend: scopePane, proto.MethodChatAnswer: scopePane, proto.MethodChatInterrupt: scopePane, proto.MethodChatSet: scopePane,
+	proto.MethodChatQueueEdit: scopePane, proto.MethodChatQueueMove: scopePane, proto.MethodChatQueueDrop: scopePane, proto.MethodChatQueueResume: scopePane,
+	proto.MethodChatHostAttach: scopePane, proto.MethodChatHostEvent: scopePane,
 	// Ending what an agent left running is changing that pane.
 	proto.MethodAgentBackgroundStop: scopePane,
 	// An agent's hook asks for its own pane, and only its own.
@@ -467,6 +474,9 @@ var verbs = map[string]string{
 	proto.MethodPaneSendMouse: "click in", proto.MethodPaneResize: "resize", proto.MethodPaneRename: "rename", proto.MethodPaneTeam: "put in a team",
 	proto.MethodPaneMarkSeen: "mark as seen", proto.MethodPaneMonitor: "set monitoring on",
 	proto.MethodAgentReport: "report the state of", proto.MethodAgentPrompt: "prompt", proto.MethodAgentMove: "move to another account", proto.MethodAgentMoveCancel: "call off the move of", proto.MethodAgentSwitch: "switch to another agent", proto.MethodAgentSwitchCancel: "call off the switch of", proto.MethodAgentSwitchUndo: "undo a switch", proto.MethodAgentBackgroundStop: "stop a background job of", proto.MethodAgentInterrupt: "stop", proto.MethodAgentAttach: "attach files to",
+	proto.MethodChatSend: "send a message to", proto.MethodChatAnswer: "answer for", proto.MethodChatInterrupt: "stop", proto.MethodChatSet: "change the settings of",
+	proto.MethodChatQueueEdit: "change the queue of", proto.MethodChatQueueMove: "change the queue of", proto.MethodChatQueueDrop: "change the queue of", proto.MethodChatQueueResume: "resume the queue of",
+	proto.MethodChatHostAttach: "speak for", proto.MethodChatHostEvent: "speak for",
 	proto.MethodAgentBroadcast: "send a message to", proto.MethodMailSend: "send mail to", proto.MethodViewShow: "put on screen", proto.MethodSessionShare: "hand a session to",
 	proto.MethodAgentPermission:  "answer a permission request for",
 	proto.MethodPaneEndedDismiss: "dismiss an ended agent", proto.MethodPaneEndedResume: "resume an ended agent",

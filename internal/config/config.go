@@ -22,6 +22,7 @@ type Config struct {
 	UI      UICfg      `toml:"ui"`
 	Shell   ShellCfg   `toml:"shell"`
 	Agents  AgentsCfg  `toml:"agents"`
+	Chat    ChatCfg    `toml:"chat"`
 	Brain   BrainCfg   `toml:"brain"`
 	Update  UpdateCfg  `toml:"update"`
 	Remote  RemoteCfg  `toml:"remote"`
@@ -612,6 +613,11 @@ type BrainCfg struct {
 type AgentsCfg struct {
 	// Default is the agent c starts: claude, codex, gemini or opencode.
 	Default string `toml:"default"`
+	// OpensAs is how a new session of each agent opens in Conch.app, by
+	// the agent's name: "terminal" (the default) or "chat" — a Chat
+	// session spoken to in the agent's own protocol (#428). The TUI and
+	// the phone open terminals either way.
+	OpensAs map[string]string `toml:"opens_as,omitempty"`
 	// PermissionMode is how [[permissions]] rules are used: "on" (the
 	// default) answers by them, "dry-run" only records what they would
 	// have answered, "off" ignores them.
@@ -708,6 +714,20 @@ type UICfg struct {
 	// keep their sections either way, so nothing is hidden by being closed.
 	TreeGroups string `toml:"tree_groups,omitempty"`
 }
+
+// ChatCfg is what a new Chat session starts with (#428).
+type ChatCfg struct {
+	// Permission is what the agent may do unasked: "ask" (the default),
+	// "accept_edits", "auto" or "full" — never more than the agent itself
+	// enforces.
+	Permission string `toml:"permission,omitempty"`
+	// FollowUp is what Enter does with a message while the agent works:
+	// "queue" (the default) or "steer"; the other key does the other.
+	FollowUp string `toml:"follow_up,omitempty"`
+}
+
+// OpensAsChat says a new session of agent opens as a Chat session.
+func (c AgentsCfg) OpensAsChat(agent string) bool { return c.OpensAs[agent] == "chat" }
 
 // NotifyCfg controls how the TUI tells you an agent needs attention while
 // you are looking at a different pane.

@@ -109,7 +109,15 @@ func New(exe, dir string) (Registry, error) {
 	for _, err := range append(errs, shipErrs...) {
 		ManifestProblem(err)
 	}
+	for _, a := range r {
+		if ca, ok := a.(*cliAgent); ok {
+			ca.exe = exe
+		}
+	}
 	for _, a := range append(append([]Adapter{}, mine...), shipped...) {
+		if ca, ok := a.(*cliAgent); ok {
+			ca.exe = exe
+		}
 		if ca, ok := a.(*cliAgent); ok && ca.name == "antigravity" {
 			ca.launch = antigravityLaunch(exe, dir)
 		}
@@ -156,6 +164,8 @@ type cliAgent struct {
 	// and the flags that follow the binary: a setting read then, rather
 	// than when the server started.
 	launch func() (before, flags string)
+	// exe is the conch a Chat session of this agent runs as its host.
+	exe string
 }
 
 // Ensure writes this agent's integration files again, if it has any.

@@ -185,6 +185,11 @@ Usage:
   conch acp [-agent NAME] [-prompt TEXT] [-load SESSION] -- COMMAND [ARGS...]
                                 run an ACP agent in this terminal as its client (what an ACP
                                 agent's pane runs); escape stops a turn, ctrl+d leaves
+  conch chat -backend claude|codex|acp [-agent NAME] [-prompt TEXT] [-resume SESSION]
+             [-model M] [-permission ask|accept_edits|auto|full] [-plan] -- COMMAND [ARGS...]
+                                run an agent as a Chat session in this terminal: what a Chat
+                                session's pane runs, speaking the agent's own protocol and
+                                drawing a plain log; Conch.app draws the chat itself
   conch agent status | install claude
                                 check or install Claude Code (use -m for a machine)
   conch agent setup [-agent NAME] [-copy] [DIR]
@@ -602,6 +607,8 @@ func main() {
 		err = runAttach(args)
 	case "acp":
 		err = runACP(args)
+	case "chat":
+		err = runChat(args)
 	case "commit-message":
 		err = runCommitMessage(args)
 	case "preview":

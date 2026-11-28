@@ -125,6 +125,7 @@ type Server struct {
 
 	watcher *worktreeWatcher // nil when the machine gives no watches
 	views   *viewBook        // what each TUI says it is showing (view.go)
+	chats   *chatHub         // Chat sessions' journals, queues and hosts (chat.go)
 	stars   *starBook        // the sessions somebody means to come back to (star.go)
 	tokens  *tokenBook       // access tokens, the panes' own among them (tokens.go)
 
@@ -195,6 +196,7 @@ func New(sockPath, configDir string) *Server {
 		system:    sysstat.New(systemSource()),
 		sockPath:  sockPath,
 		configDir: configDir,
+		chats:     newChatHub(configDir),
 		started:   now,
 		loaded:    now,
 		panes:     map[string]*entry{},
@@ -480,6 +482,7 @@ func (s *Server) serve(nc net.Conn) {
 		delete(s.clients, c)
 		s.mu.Unlock()
 		s.views.forget(c) // a layout nobody is looking at is not an answer
+		s.chats.forget(c)
 		s.cloud.forget(c)
 		s.unsubscribeAll(c) // each pane it showed goes back to whoever else does
 		s.handBack(s.sizes.forget(c))
@@ -632,6 +635,11 @@ func (s *Server) dispatch(c *client, msg proto.Message) (any, *proto.Error) {
 	}
 	if perr := s.inScope(c, msg); perr != nil {
 		return nil, perr
+	}
+	if strings.HasPrefix(msg.Method, "chat.") {
+		if r, perr, ok := s.chatDispatch(c, msg); ok {
+			return r, perr
+		}
 	}
 	switch msg.Method {
 	case proto.MethodHello:
@@ -2141,11 +2149,20 @@ func (s *Server) start(cp proto.PaneCreateParams, old *entry, prep func(*entry))
 						"Start it and type, or add a prompt line to %s.toml", ad.Label(), ad.Name())
 			}
 		}
-		args := cp.AgentArgs
-		if p := ad.PromptArgs(cp.Prompt); p != "" {
-			args = strings.TrimSpace(args + " " + p)
+		if cp.Chat {
+			cmd, err := adapter.ChatCommand(ad, config.DefaultShell(), adapter.ChatLaunch{Args: cp.AgentArgs, Prompt: cp.Prompt,
+				Resume: cp.ChatResume, Permission: s.chatPermission(cp.ChatPermission)})
+			if err != nil {
+				return proto.PaneInfo{}, proto.Errorf(proto.ErrBadRequest, "%v", err)
+			}
+			cp.Command = cmd
+		} else {
+			args := cp.AgentArgs
+			if p := ad.PromptArgs(cp.Prompt); p != "" {
+				args = strings.TrimSpace(args + " " + p)
+			}
+			cp.Command = ad.Command(config.DefaultShell(), args)
 		}
-		cp.Command = ad.Command(config.DefaultShell(), args)
 		cp.Env = append(cp.Env, ad.Env()...)
 		if cp.Name == "" {
 			cp.Name = cp.Agent
@@ -2224,6 +2241,10 @@ func (s *Server) start(cp proto.PaneCreateParams, old *entry, prep func(*entry))
 	}
 	e := newEntry(p, dir, detect.NewTracker(s.agentManifests(), cp.Agent), proj)
 	e.launched = cp.Agent
+	if cp.Chat && cp.Agent != "" {
+		e.chat = true
+		s.chats.room(id, true)
+	}
 	e.account = acct.Account
 	if prep != nil {
 		prep(e)
@@ -2368,6 +2389,7 @@ func (s *Server) close(id string) *proto.Error {
 		return proto.Errorf(proto.ErrNotFound, "no pane %q", id)
 	}
 	s.tokens.dropPane(id) // its token ends with it
+	s.chats.drop(id)
 	for _, c := range clients {
 		s.unsubscribe(c, id)
 	}

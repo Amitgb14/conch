@@ -4051,6 +4051,11 @@ type PaneCreateParams struct {
 	// pane, speaking the agent's own protocol, rather than its terminal
 	// interface. Refused for an agent with no protocol conch speaks.
 	Chat bool `json:"chat,omitempty"`
+	// ChatResume continues that conversation as a Chat session — Claude
+	// Code's session, Codex's thread, an ACP agent's session/load — and
+	// ChatPermission is what it starts with ("" is [chat] permission).
+	ChatResume     string `json:"chat_resume,omitempty"`
+	ChatPermission string `json:"chat_permission,omitempty"`
 }
 
 // ShellThemes describes the prompt themes available on a machine.

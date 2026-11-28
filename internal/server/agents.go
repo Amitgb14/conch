@@ -44,6 +44,10 @@ type entry struct {
 	// look found them (background.go).
 	jobs    []proto.BackgroundJob
 	project *project // nil when the pane is outside any project
+	// chat says the pane is a Chat session: its program is conch chat
+	// (chat.go). Set when it starts so and when its host attaches, which
+	// is how a reload learns it again.
+	chat bool
 
 	screen        []string // cached plain screen
 	screenVersion uint64
@@ -137,6 +141,7 @@ func (e *entry) info() proto.PaneInfo {
 	info.LastActive = e.lastActive
 	info.Account = e.account
 	info.Team = e.team
+	info.Chat = e.chat
 	info.MovedFrom, info.Replaces = e.movedFrom, e.replaces
 	if e.switchedFrom != nil {
 		sf := *e.switchedFrom
