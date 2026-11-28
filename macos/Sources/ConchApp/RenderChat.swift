@@ -97,9 +97,9 @@ enum RenderChat {
         let s = AgentChatSession(key: "local|p1", store: store)
         s.offline = true
         s.apply(ChatBatch(id: "p1", epoch: "e", seq: Int64(items.count), reset: true, items: items, state: state, queue: queue, queueSet: true))
-        let view = AgentChatView(store: store, model: s).frame(width: 560, height: 860).environment(\.conchTheme, store.theme.id)
+        let view = AgentChatView(store: store, model: s).frame(width: 1000, height: 860).environment(\.conchTheme, store.theme.id)
         let host = NSHostingView(rootView: view.noFocusRings())
-        host.frame = NSRect(x: 0, y: 0, width: 560, height: 860)
+        host.frame = NSRect(x: 0, y: 0, width: 1000, height: 860)
         let w = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         w.contentView = host
         w.appearance = NSAppearance(named: store.theme.light ? .aqua : .darkAqua)

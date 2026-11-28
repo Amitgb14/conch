@@ -76,6 +76,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ note: Notification) {
         NSApp.setActivationPolicy(.regular)
+        #if DEBUG
+        ChatDrive.start(store)
+        #endif
         NSApp.appearance = NSAppearance(named: store.theme.light ? .aqua : .darkAqua)
         buildMenu()
 

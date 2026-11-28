@@ -1,0 +1,97 @@
+#if DEBUG
+import AppKit
+import ConchKit
+
+// CONCH_CHAT_DRIVE=DIR (debug builds only): a running app driven from a
+// file, for trying a Chat session live from a session with no
+// Accessibility to press its buttons. Each line of DIR/cmd is done once
+// and the file emptied; what happened goes to DIR/done. The commands call
+// what the chat's buttons call:
+//
+//	open KEY            show pane KEY (machine|pane)
+//	flip                ⌘⇧J on the pane in focus
+//	send TEXT           the composer's text, sent with Enter
+//	steer TEXT          … with ⌘Enter
+//	answer OPTION [WHY] the first waiting approval or plan, by option id
+//	reply A|B|…         the first waiting question, a choice per question
+//	stop                Stop (Force stop once the server says so)
+//	resume              the paused queue sent on
+//	set KEY VALUE       permission/plan/model
+//	size W H            the window's size
+@MainActor
+enum ChatDrive {
+    static func start(_ store: Store) {
+        guard let dir = ProcessInfo.processInfo.environment["CONCH_CHAT_DRIVE"], !dir.isEmpty else { return }
+        let cmd = (dir as NSString).appendingPathComponent("cmd")
+        let done = (dir as NSString).appendingPathComponent("done")
+        Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                guard let text = try? String(contentsOfFile: cmd, encoding: .utf8), !text.isEmpty else { return }
+                try? "".write(toFile: cmd, atomically: true, encoding: .utf8)
+                var out = ""
+                for line in text.split(separator: "\n") { out += run(store, String(line)) + "\n" }
+                if let h = FileHandle(forWritingAtPath: done) {
+                    h.seekToEndOfFile()
+                    h.write(out.data(using: .utf8)!)
+                    h.closeFile()
+                } else {
+                    try? out.write(toFile: done, atomically: true, encoding: .utf8)
+                }
+            }
+        }
+    }
+
+    static func run(_ store: Store, _ line: String) -> String {
+        let parts = line.split(separator: " ", maxSplits: 1).map(String.init)
+        let arg = parts.count > 1 ? parts[1] : ""
+        let chat = store.layout.focused.flatMap { store.pane($0)?.chat == true ? store.agentChat(for: $0) : nil }
+        switch parts.first ?? "" {
+        case "open":
+            store.open(arg)
+            return "opened \(arg)"
+        case "flip":
+            store.flipChatTerminal()
+            return "flipped"
+        case "send", "steer":
+            guard let chat else { return "no chat in focus" }
+            chat.draft = arg
+            chat.send(command: parts[0] == "steer")
+            return "\(parts[0]) \(arg)"
+        case "answer":
+            guard let chat, let it = chat.t.waiting.first(where: { $0.approval != nil }) else { return "nothing to answer" }
+            let w = arg.split(separator: " ", maxSplits: 1).map(String.init)
+            chat.answer(it, ChatAnswer(option: w[0], reason: w.count > 1 ? w[1] : nil))
+            return "answered \(it.id) \(w[0])"
+        case "reply":
+            guard let chat, let it = chat.t.waiting.first(where: { $0.kind == "question" }) else { return "no question" }
+            let answers = arg.split(separator: "|").map { ChatAskAnswer(choices: $0.split(separator: ",").map(String.init)) }
+            chat.answer(it, ChatAnswer(answers: answers))
+            return "replied \(it.id)"
+        case "stop":
+            chat?.stop()
+            return "stop"
+        case "resume":
+            chat?.queue("chat.queue.resume")
+            return "resume"
+        case "set":
+            let kv = arg.split(separator: " ").map(String.init)
+            guard let chat, kv.count == 2 else { return "set KEY VALUE" }
+            switch kv[0] {
+            case "permission": chat.set(permission: kv[1])
+            case "plan": chat.set(plan: kv[1] == "on")
+            case "model": chat.set(model: kv[1])
+            default: return "no \(kv[0])"
+            }
+            return "set \(arg)"
+        case "size":
+            let wh = arg.split(separator: " ").compactMap { Double($0) }
+            if wh.count == 2, let w = NSApp.windows.first(where: { $0.isVisible && $0.title == "conch" }) {
+                w.setContentSize(NSSize(width: wh[0], height: wh[1]))
+            }
+            return "size \(arg)"
+        default:
+            return "? \(line)"
+        }
+    }
+}
+#endif
