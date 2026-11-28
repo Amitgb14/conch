@@ -222,12 +222,12 @@ func turn(id, text string) {
 	word, _, _ := strings.Cut(text, " ")
 	switch word {
 	case "hello":
-		notify("item/started", map[string]any{"threadId": thread, "turnId": id, "item": map[string]any{"type": "agentMessage", "id": "m1", "text": ""}})
+		notify("item/started", map[string]any{"threadId": thread, "turnId": id, "item": map[string]any{"type": "agentMessage", "id": id + "-m1", "text": ""}})
 		for _, d := range []string{"Hel", "lo"} {
-			notify("item/agentMessage/delta", map[string]any{"threadId": thread, "turnId": id, "itemId": "m1", "delta": d})
+			notify("item/agentMessage/delta", map[string]any{"threadId": thread, "turnId": id, "itemId": id + "-m1", "delta": d})
 			time.Sleep(5 * time.Millisecond)
 		}
-		notify("item/completed", map[string]any{"threadId": thread, "turnId": id, "item": map[string]any{"type": "agentMessage", "id": "m1", "text": "Hello"}})
+		notify("item/completed", map[string]any{"threadId": thread, "turnId": id, "item": map[string]any{"type": "agentMessage", "id": id + "-m1", "text": "Hello"}})
 		done(id, "completed", "")
 	case "cmd":
 		item := map[string]any{"type": "commandExecution", "id": "c1", "command": "go test ./...", "cwd": "/", "status": "inProgress", "commandActions": []any{}}
@@ -240,7 +240,7 @@ func turn(id, text string) {
 			item["status"] = "declined"
 		}
 		notify("item/completed", map[string]any{"threadId": thread, "turnId": id, "item": item})
-		message(id, "m2", fmt.Sprintf("decision=%v", r["decision"]))
+		message(id, id+"-m2", fmt.Sprintf("decision=%v", r["decision"]))
 		done(id, "completed", "")
 	case "ask":
 		r := ask("item/tool/requestUserInput", map[string]any{"threadId": thread, "turnId": id, "itemId": "q1", "isBlocking": true, "questions": []any{
@@ -249,7 +249,7 @@ func turn(id, text string) {
 			map[string]any{"id": "name", "header": "Name", "question": "What name?", "isOther": true, "isSecret": false, "options": nil},
 		}})
 		b, _ := json.Marshal(r["answers"])
-		message(id, "m3", "answers "+string(b))
+		message(id, id+"-m3", "answers "+string(b))
 		done(id, "completed", "")
 	case "edit":
 		diff := "--- a/a.go\n+++ b/a.go\n@@ -1,2 +1,3 @@\n package a\n-x := 1\n+x := 2\n+y := 3\n"
@@ -259,17 +259,17 @@ func turn(id, text string) {
 		notify("item/completed", map[string]any{"threadId": thread, "turnId": id, "item": fc})
 		notify("turn/plan/updated", map[string]any{"threadId": thread, "turnId": id, "plan": []any{
 			map[string]any{"step": "Write the test", "status": "completed"}, map[string]any{"step": "Fix it", "status": "inProgress"}}})
-		message(id, "m4", "edited")
+		message(id, id+"-m4", "edited")
 		done(id, "completed", "")
 	case "slow":
-		notify("item/started", map[string]any{"threadId": thread, "turnId": id, "item": map[string]any{"type": "agentMessage", "id": "m5", "text": ""}})
-		notify("item/agentMessage/delta", map[string]any{"threadId": thread, "turnId": id, "itemId": "m5", "delta": "working"})
+		notify("item/started", map[string]any{"threadId": thread, "turnId": id, "item": map[string]any{"type": "agentMessage", "id": id + "-m5", "text": ""}})
+		notify("item/agentMessage/delta", map[string]any{"threadId": thread, "turnId": id, "itemId": id + "-m5", "delta": "working"})
 		s := <-stop
 		if s == "interrupt" {
 			done(id, "interrupted", "")
 			return
 		}
-		message(id, "m6", "heard: "+strings.TrimPrefix(s, "steer:"))
+		message(id, id+"-m6", "heard: "+strings.TrimPrefix(s, "steer:"))
 		done(id, "completed", "")
 	case "exit":
 		fmt.Fprintln(os.Stderr, "boom: the fake fell over")
@@ -277,7 +277,7 @@ func turn(id, text string) {
 	case "fail":
 		done(id, "failed", "the model refused")
 	default:
-		message(id, "m0", "you said: "+text)
+		message(id, id+"-m0", "you said: "+text)
 		done(id, "completed", "")
 	}
 }
