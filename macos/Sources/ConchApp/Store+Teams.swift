@@ -23,7 +23,14 @@ extension Store {
                 // it refused, too long, would have been a team with nobody.
                 // Only for this computer's panes: config.toml is this Mac's.
                 if let kept = teamKeptInConfig(machine: m, asked: team, answered: p.team) {
+                    // A team new to config.toml is this workspace's: with
+                    // nobody in it, it is offered here and not in the others.
+                    let isNew = !self.teams.contains { $0.name == kept } && !self.workspaces.contains { $0.teams.contains(kept) }
                     self.changeConfig("the team") { addTeamTOML($0, name: kept) }
+                    if isNew {
+                        let w = self.homeWs?.id ?? "first"
+                        _ = self.editUI("keep the team in this workspace") { try joiningTeam(kept, workspace: w, in: $0) }
+                    }
                 }
             } catch { self.error = "\(error)" }
         }
@@ -68,6 +75,8 @@ extension Store {
             return
         }
         guard to != name else { return }
+        // The same workspace's under its new name, before its agents move to it.
+        _ = editUI("rename the team in its workspace") { try changingInSpaces("teams", name, to: to, in: $0) }
         if teams.contains(where: { $0.name == name }) {
             changeConfig("the team") { renameTeamTOML($0, from: name, to: to) }
         }
@@ -110,6 +119,7 @@ extension Store {
         if teams.contains(where: { $0.name == name }) {
             changeConfig("the team") { removeTeamTOML($0, name: name) }
         }
+        _ = editUI("take the team out of its workspace") { try changingInSpaces("teams", name, to: nil, in: $0) }
     }
 
     /// Ends a pane without asking: the question was asked for all of them.

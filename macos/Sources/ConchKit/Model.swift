@@ -281,6 +281,11 @@ public struct Workspace: Equatable, Sendable {
     /// list between them.
     public var machines: Set<String> = []
     public var claimedMachines: Set<String> = []
+    /// The agent teams made in it: a team with nobody in it yet is offered
+    /// only in its own workspace, as a host saved there is. For the first,
+    /// those the later ones list between them.
+    public var teams: Set<String> = []
+    public var claimedTeams: Set<String> = []
 
     public init(id: String = "first", name: String, projects: Set<String> = [], panes: Set<String> = [], first: Bool = false) {
         self.id = id
@@ -303,6 +308,13 @@ public struct Workspace: Equatable, Sendable {
         hosts.contains(h) || first && !claimedHosts.contains(h)
     }
 
+    /// Whether it offers team t with nobody in it: one made in it, or —
+    /// for the first — one no other workspace made (a team from before
+    /// teams were kept per workspace, or made in Settings).
+    public func shows(team t: String) -> Bool {
+        teams.contains(t) || first && !claimedTeams.contains(t)
+    }
+
     public func shows(_ p: ProjectInfo, machine: String = "local") -> Bool {
         let k = Self.projectKey(machine, p.id)
         return projects.contains(k) || first && !claimedProjects.contains(k)
@@ -320,6 +332,7 @@ public struct Workspace: Equatable, Sendable {
             var folders: [String]?
             var hosts: [String]?
             var machines: [String]?
+            var teams: [String]?
         }
         struct UI: Decodable {
             var spaces: [Saved]?
@@ -332,6 +345,7 @@ public struct Workspace: Equatable, Sendable {
             w.folders = Set(s.folders ?? [])
             w.hosts = Set(s.hosts ?? [])
             w.machines = Set(s.machines ?? [])
+            w.teams = Set(s.teams ?? [])
             return w
         }
         var first = Workspace(name: ui?.first_space?.name ?? "", first: true)
@@ -341,12 +355,14 @@ public struct Workspace: Equatable, Sendable {
             first.panes = Set(f.panes ?? [])
             first.hosts = Set(f.hosts ?? [])
             first.machines = Set(f.machines ?? [])
+            first.teams = Set(f.teams ?? [])
         }
         first.claimedProjects = later.reduce(into: []) { $0.formUnion($1.projects) }
         first.claimedPanes = later.reduce(into: []) { $0.formUnion($1.panes) }
         first.claimedFolders = later.reduce(into: []) { $0.formUnion($1.folders) }
         first.claimedHosts = later.reduce(into: []) { $0.formUnion($1.hosts) }
         first.claimedMachines = later.reduce(into: []) { $0.formUnion($1.machines) }
+        first.claimedTeams = later.reduce(into: []) { $0.formUnion($1.teams) }
         return [first] + later
     }
 
@@ -638,7 +654,7 @@ extension Snapshot {
                 // Every agent, helpers nested under theirs included, as the TUI counts.
                 sections.append(TreeNode(id: "s:\(pk):agents", kind: .section("Agents"), title: "Agents", badge: "\(agentPanes.count)",
                                          children: byTeam(agents, panes: agentPanes, machine: machine, project: pk, name: pr.name,
-                                                          teams: teams, fold: tui + "/agents"),
+                                                          teams: teams, fold: tui + "/agents", in: ws),
                                          fold: tui + "/agents"))
             }
             if !branches.isEmpty {
@@ -857,7 +873,7 @@ extension Snapshot {
     /// when none of them is in a team, so a project nobody sorted looks
     /// as it always did. Helpers stay under the agent that started them.
     func byTeam(_ roots: [TreeNode], panes: [PaneInfo], machine: String, project pk: String, name: String,
-                teams: [AgentTeam], fold: String) -> [TreeNode] {
+                teams: [AgentTeam], fold: String, in ws: Workspace? = nil) -> [TreeNode] {
         let byKey = Dictionary(panes.map { (key(machine, $0.id), $0) }, uniquingKeysWith: { a, _ in a })
         func team(_ n: TreeNode) -> String? {
             guard case .agent(let k) = n.kind, let p = byKey[k] else { return nil }
@@ -871,8 +887,11 @@ extension Snapshot {
             return c + (n.children ?? []).reduce(0) { $0 + count($1) }
         }
         // A team in config.toml with nobody here yet is shown too, so an
-        // agent can be started in it — unless its rules name other projects.
+        // agent can be started in it — unless its rules name other projects,
+        // or it was made in another workspace: teams are config.toml's, for
+        // every workspace, and one made in workspace 2 was offered in 1.
         func belongs(_ t: String) -> Bool {
+            if let ws, !ws.shows(team: t) { return false }
             guard let rule = teams.first(where: { $0.name == t }) else { return false }
             return rule.projects.isEmpty || rule.projects.contains { $0.caseInsensitiveCompare(name) == .orderedSame }
         }
