@@ -1,4 +1,4 @@
-VERSION ?= 0.2.3-dev
+VERSION ?= 0.2.4-dev
 MODULE  := github.com/Amitgb14/conch
 COMMIT  := $(shell git rev-parse HEAD 2>/dev/null)
 LDFLAGS := -X $(MODULE)/internal/proto.Version=$(VERSION) -X $(MODULE)/internal/buildinfo.Commit=$(COMMIT)
