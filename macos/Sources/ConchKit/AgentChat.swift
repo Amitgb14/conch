@@ -352,7 +352,8 @@ public struct ChatTranscript: Equatable, Sendable {
     public private(set) var epoch: String?
     public private(set) var seq: Int64 = 0
     public private(set) var items: [String: ChatItem] = [:]
-    /// Item IDs in the order each first appeared.
+    /// Item IDs in the order each first appeared, save one moved to
+    /// another turn, which goes to that turn's start.
     public private(set) var order: [String] = []
     public private(set) var state = ChatSessionState()
     public private(set) var queue: [ChatQueued] = []
@@ -378,6 +379,19 @@ public struct ChatTranscript: Equatable, Sendable {
         for it in b.items ?? [] {
             if let old = items[it.id] {
                 guard it.ver >= old.ver, it != old else { continue }
+                if old.turn != it.turn, let at = order.firstIndex(of: it.id) {
+                    // Moved to another turn (a steer the agent answered as
+                    // a turn of its own): drawn at that turn's start.
+                    order.remove(at: at)
+                    let to = order.firstIndex { (items[$0]?.turn ?? 0) >= it.turn } ?? order.count
+                    order.insert(it.id, at: to)
+                }
+            } else if b.reset == true, let last = order.last, (items[last]?.turn ?? 0) > it.turn {
+                // A whole load in the journal's order, where a moved item
+                // is where it was first written: into its turn, after
+                // what that turn has so far.
+                let to = order.firstIndex { (items[$0]?.turn ?? 0) > it.turn } ?? order.count
+                order.insert(it.id, at: to)
             } else {
                 order.append(it.id)
             }

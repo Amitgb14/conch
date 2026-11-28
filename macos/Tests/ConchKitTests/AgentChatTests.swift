@@ -344,3 +344,38 @@ struct AgentChatTests {
     #expect(chatTurnLine(ChatTurnEnd(durationMs: 6000, cost: 0.0043, stop: "done")).contains("<$0.01"))
     #expect(chatTurnLine(ChatTurnEnd(durationMs: 6000, cost: 0.25, stop: "done")).contains("$0.25"))
 }
+
+@Test func chatTranscriptMovesAnItemToItsNewTurn() {
+    // A steered message Claude Code answered as a turn of its own: the
+    // server moves it to that turn, and it is drawn at that turn's start.
+    var t = ChatTranscript()
+    t.apply(ChatBatch(id: "p", epoch: "e", seq: 4, items: [
+        ChatItem(id: "u1", turn: 1, kind: "user", text: "list"),
+        ChatItem(id: "u2", turn: 1, kind: "user", text: "then STEERED"),
+        ChatItem(id: "a1", turn: 1, kind: "assistant", text: "1. one"),
+        ChatItem(id: "t1", turn: 1, kind: "turn"),
+    ]))
+    t.apply(ChatBatch(id: "p", epoch: "e", seq: 7, items: [
+        ChatItem(id: "a2", turn: 2, kind: "assistant", text: "STEERED"),
+        ChatItem(id: "u2", turn: 2, kind: "user", ver: 2, text: "then STEERED"),
+        ChatItem(id: "t2", turn: 2, kind: "turn"),
+    ]))
+    #expect(t.order == ["u1", "a1", "t1", "u2", "a2", "t2"])
+    // Within its turn, an item changing keeps its place.
+    t.apply(ChatBatch(id: "p", epoch: "e", seq: 8, items: [ChatItem(id: "a1", turn: 1, kind: "assistant", ver: 2, text: "1. one, 2. two")]))
+    #expect(t.order == ["u1", "a1", "t1", "u2", "a2", "t2"])
+}
+
+@Test func chatTranscriptLoadsAMovedItemInItsTurn() {
+    // The journal keeps where an item was first written; a whole load
+    // still draws each in its turn.
+    var t = ChatTranscript()
+    t.apply(ChatBatch(id: "p", epoch: "e", seq: 9, reset: true, items: [
+        ChatItem(id: "u1", turn: 1, kind: "user", text: "list"),
+        ChatItem(id: "u2", turn: 2, kind: "user", ver: 2, text: "then STEERED"),
+        ChatItem(id: "a1", turn: 1, kind: "assistant", text: "1. one"),
+        ChatItem(id: "t1", turn: 1, kind: "turn"),
+        ChatItem(id: "a2", turn: 2, kind: "assistant", text: "STEERED"),
+    ]))
+    #expect(t.order == ["u1", "a1", "t1", "u2", "a2"])
+}
