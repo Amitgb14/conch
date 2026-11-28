@@ -56,6 +56,9 @@ type chatRoom struct {
 	// queued messages.
 	dir    string
 	queueN int
+	// term is set for a Terminal session's room: read from its transcript
+	// (chatterm.go), with no host.
+	term *termRoom
 }
 
 func newChatHub(configDir string) *chatHub {
@@ -86,6 +89,10 @@ func (h *chatHub) drop(pane string) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.term != nil {
+		close(r.term.stop)
+		r.term = nil
+	}
 	if r.j != nil {
 		r.j.Close()
 		r.j = nil
@@ -238,10 +245,29 @@ func (s *Server) chatRoomFor(id string) (*chatRoom, *proto.Error) {
 		return nil, perr
 	}
 	r := s.chats.room(id, false)
-	if r == nil {
+	if r == nil || r.term != nil {
+		if _, ok := s.termPane(id); ok {
+			return nil, proto.Errorf(proto.ErrBadRequest, "%s", termWhy)
+		}
 		return nil, proto.Errorf(proto.ErrBadRequest, "%s is not a Chat session", id)
 	}
 	return r, nil
+}
+
+// termPane is pane id when it is a Terminal session: an agent in its own
+// interface, whose chat is read from its transcript.
+func (s *Server) termPane(id string) (*entry, bool) {
+	e, perr := s.get(id)
+	if perr != nil {
+		return nil, false
+	}
+	e.mu.Lock()
+	chat := e.chat
+	e.mu.Unlock()
+	if chat || e.info().Agent == nil {
+		return nil, false
+	}
+	return e, true
 }
 
 // chatHostAttach is a host saying which chat it is: only the pane's own
@@ -349,6 +375,9 @@ func (s *Server) chatHostEvent(c *client, p proto.ChatHostEventParams) *proto.Er
 
 // chatSubscribe sends the chat so far and then each change.
 func (s *Server) chatSubscribe(c *client, p proto.ChatSubscribeParams) (proto.ChatBatch, *proto.Error) {
+	if e, ok := s.termPane(p.ID); ok {
+		return s.termSubscribe(c, e, p)
+	}
 	r, perr := s.chatRoomFor(p.ID)
 	if perr != nil {
 		return proto.ChatBatch{}, perr
@@ -381,6 +410,21 @@ func (s *Server) chatUnsubscribe(c *client, id string) {
 func (s *Server) chatSend(p proto.ChatSendParams) (proto.ChatSendResult, *proto.Error) {
 	if strings.TrimSpace(p.Text) == "" && len(p.Files) == 0 {
 		return proto.ChatSendResult{}, proto.Errorf(proto.ErrBadRequest, "nothing to send")
+	}
+	if _, ok := s.termPane(p.ID); ok {
+		// Typed into the agent, which takes it when it is free: steering
+		// is a Chat session's.
+		if p.Dispatch == proto.ChatDispatchSteer {
+			return proto.ChatSendResult{}, proto.Errorf(proto.ErrBadRequest, "steering is %s", termWhy)
+		}
+		text := p.Text
+		if len(p.Files) > 0 {
+			text += "\n\nAttached: " + strings.Join(p.Files, ", ")
+		}
+		if _, perr := s.promptAgent(proto.AgentPromptParams{ID: p.ID, Text: text}); perr != nil {
+			return proto.ChatSendResult{}, perr
+		}
+		return proto.ChatSendResult{Done: "sent"}, nil
 	}
 	r, perr := s.chatRoomFor(p.ID)
 	if perr != nil {
@@ -546,6 +590,11 @@ func (s *Server) chatAnswer(p proto.ChatAnswerParams) (proto.ChatItem, *proto.Er
 // chatInterrupt is the agent's own interrupt, or with Force the end of its
 // process; the queue waits after either.
 func (s *Server) chatInterrupt(p proto.ChatInterruptParams) *proto.Error {
+	if _, ok := s.termPane(p.ID); ok {
+		// The agent's own interrupt key; Force is ctrl+c.
+		_, perr := s.interruptAgent(proto.AgentInterruptParams{ID: p.ID, Hard: p.Force})
+		return perr
+	}
 	r, perr := s.chatRoomFor(p.ID)
 	if perr != nil {
 		return perr
