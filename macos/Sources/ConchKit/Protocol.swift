@@ -89,6 +89,14 @@ public struct AgentStatus: Decodable, Equatable, Sendable {
     /// an older server.
     public var background: Int?
     public var jobs: [BackgroundJob]?
+    /// The conversation it is in, once it has said: what Continue as Chat
+    /// and Continue in Terminal resume (#428).
+    public var sessionID: String?
+
+    enum CodingKeys: String, CodingKey {
+        case name, state, message, failed, since, tokens, subagents, background, jobs
+        case sessionID = "session_id"
+    }
 
     public init(name: String, state: AgentState, message: String? = nil, failed: Bool? = nil, since: Date? = nil,
                 tokens: Tokens? = nil) {
@@ -155,9 +163,12 @@ public struct PaneInfo: Decodable, Identifiable, Equatable, Sendable {
     /// The agent its conversation was switched from, and what crossed
     /// (agent.switch.v1), for the banner with Switch back.
     public var switchedFrom: SwitchOrigin?
+    /// A Chat session (chat.v1): its program is `conch chat`, and the app
+    /// draws it as a chat, its terminal a key away.
+    public var chat: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case id, name, cwd, cols, rows, state, agent, title, branch, alert, pid, command, created, monitor, listening, team, account, replaces
+        case id, name, cwd, cols, rows, state, agent, title, branch, alert, pid, command, created, monitor, listening, team, account, replaces, chat
         case movedFrom = "moved_from"
         case switchedFrom = "switched_from"
         case exitCode = "exit_code"

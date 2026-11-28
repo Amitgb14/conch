@@ -621,7 +621,10 @@ struct SectionForm: View {
                     }
                 }
             case "agents":
-                card(nil, fields)
+                card(nil, rest(["opens_as"]))
+                if let f = pick(["opens_as"]).first {
+                    OpensAsCard(model: model, section: section, field: f)
+                }
                 AgentAccountsCard(store: model.store)
                 InstalledAgentsCard(store: model.store)
                 ACPAgentsCard(store: model.store)

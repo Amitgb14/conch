@@ -142,6 +142,17 @@ public final class Connection: @unchecked Sendable {
         return try conchDecoder().decode(R.self, from: data.isEmpty ? Data("{}".utf8) : data)
     }
 
+    /// A call whose params and reply are snake_case, as chat.v1's are
+    /// (chatEncoder, chatDecoder).
+    public func chatCall<R: Decodable>(_ method: String, _ params: some Encodable, as: R.Type) async throws -> R {
+        let data = try await callRaw(method, try chatEncoder().encode(params))
+        return try chatDecoder().decode(R.self, from: data.isEmpty ? Data("{}".utf8) : data)
+    }
+
+    public func chatCall(_ method: String, _ params: some Encodable) async throws {
+        _ = try await callRaw(method, try chatEncoder().encode(params))
+    }
+
     private func callRaw(_ method: String, _ params: Data?) async throws -> Data {
         try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Data, Error>) in
             lock.lock()

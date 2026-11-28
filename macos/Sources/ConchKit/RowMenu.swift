@@ -24,9 +24,21 @@ public struct AgentAvailability: Decodable, Equatable, Sendable {
     /// (and so can be changed and removed); none from older servers.
     public var acp: ACPSpec?
     public var removable: Bool?
+    /// The protocol a Chat session of it speaks ("claude", "codex",
+    /// "acp"), or none and noChat says why; opensAs is "chat" where a new
+    /// session of it opens as one on that machine (chat.v1, #428). None
+    /// from older servers, whose agents open in their terminals.
+    public var chat: String?
+    public var noChat: String?
+    public var opensAs: String?
+
+    /// Whether a new session of it opens as a Chat session there.
+    public var opensAsChat: Bool { opensAs == "chat" && !(chat ?? "").isEmpty }
 
     enum CodingKeys: String, CodingKey {
-        case name, label, installed, tier, version, sessions, acp, removable
+        case name, label, installed, tier, version, sessions, acp, removable, chat
+        case noChat = "no_chat"
+        case opensAs = "opens_as"
         case noInstaller = "no_installer"
         case switchTo = "switch_to"
         case proto = "protocol"

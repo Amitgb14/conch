@@ -451,6 +451,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // layouts.
         let bench = NSMenu(title: "Workbench")
         bench.addItem(item("Open Workbench", "b", [.command, .option], "workbench"))
+        bench.addItem(item("Chat or Terminal", "j", [.command, .shift], "chatTerminal"))
         bench.addItem(.separator())
         for (n, l) in BenchLayout.allCases.enumerated() {
             let m = item(l.label + " Layout", "\(n + 1)", [.command, .option], "bench:" + l.rawValue)

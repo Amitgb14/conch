@@ -1226,7 +1226,7 @@ final class Store: ObservableObject {
             ?? (NSHomeDirectory() as NSString).appendingPathComponent(".config/conch")
     }
 
-    private var configFile: String { (conchDir as NSString).appendingPathComponent("config.toml") }
+    var configFile: String { (conchDir as NSString).appendingPathComponent("config.toml") }
 
     /// One [app] setting written to config.toml, the rest of the file kept,
     /// then read back so the window takes it — as the settings page would.
@@ -1546,6 +1546,7 @@ final class Store: ObservableObject {
             localRetries = 0
             settle(machine, alive: Set(panes.panes.filter(\.running).map { key(machine, $0.id) }))
             pushAutopilot(machine)
+            resubscribeChats(machine)
             updateBadge()
             if machine == "local" {
                 error = nil
@@ -1959,6 +1960,9 @@ final class Store: ObservableObject {
         let dec = conchDecoder()
         var snap = snapshots[machine] ?? Snapshot()
         switch name {
+        case "chat.batch":
+            chatBatch(machine, data)
+            return
         case "pane.created", "pane.updated", "pane.exited":
             guard let p = try? dec.decode(PaneInfo.self, from: data) else { return }
             let k = key(machine, p.id)
@@ -2488,6 +2492,13 @@ final class Store: ObservableObject {
     private(set) var fileViews: [String: FilesModel] = [:]
     /// Each workbench's chat, by its key.
     var chatViews: [String: ChatModel] = [:]
+    /// Each Chat session drawn as a chat (#428), by its pane's key.
+    var agentChats: [String: AgentChatSession] = [:]
+    /// The Chat sessions showing their terminal instead (⌘⇧J).
+    @Published var chatTerminals: Set<String> = []
+    /// The next agent started from a menu opens as the other kind than
+    /// its own setting — the menu was chosen with ⌥ held.
+    var otherKind = false
     /// Why a workbench's terminal did not start, by its agent.
     @Published var benchShellErrors: [String: String] = [:]
 
@@ -3030,6 +3041,7 @@ final class Store: ObservableObject {
         case "splitDownAgent": startAgentHere(split: .vertical)
         case "closeSplit": closeSplit()
         case "nextWaiting": nextWaiting()
+        case "chatTerminal": flipChatTerminal()
         case "find": if let f = focusedFiles { f.findInFile(replace: false) } else { openFind() }
         case "replaceInFile": if let f = focusedFiles { f.findInFile(replace: true) } else { NSSound.beep() }
         case "goToFile": if let f = focusedFiles { f.quickOpen = true } else { NSSound.beep() }
@@ -3675,14 +3687,18 @@ final class Store: ObservableObject {
             var no_project: Bool?
             var cols: Int?
             var rows: Int?
+            var chat: Bool?
         }
         let size = newPaneSize()
         let beside = layout.focused // asked from here, though an install may take a while
+        let flip = otherKind
+        otherKind = false
         Task {
             if let agent, !(await readyAgent(agent, on: machine)) { return }
+            let chat = agent.map { opensAsChat($0, on: machine, flip: flip) } ?? false
             do {
                 let p = try await c.call("pane.create", Create(agent: agent, prompt: prompt, cwd: cwd, no_project: inProject ? nil : true,
-                                                               cols: size?.cols, rows: size?.rows), as: PaneInfo.self)
+                                                               cols: size?.cols, rows: size?.rows, chat: chat ? true : nil), as: PaneInfo.self)
                 snapshots[machine, default: Snapshot()].upsert(p)
                 joinWorkspace(machine: machine, pane: p)
                 if let split { layout.split(split, with: key(machine, p.id), beside: beside) } else { layout.open(key(machine, p.id)) }
