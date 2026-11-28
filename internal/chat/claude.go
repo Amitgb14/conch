@@ -80,6 +80,7 @@ type claudeSession struct {
 	why      string
 	done     chan struct{}
 	steers   map[string]bool // uuids of steered messages not yet given back
+	onPlan   bool            // signed in to a plan, not an API key: a turn's cost is no money spent
 }
 
 type claudeAsk struct {
@@ -490,6 +491,8 @@ type claudeLine struct {
 	// init
 	Model          string `json:"model"`
 	PermissionMode string `json:"permissionMode"`
+	// "none" signed in to a plan; the key's source on an API key.
+	APIKeySource string `json:"apiKeySource"`
 	// a message given back (--replay-user-messages)
 	UUID     string `json:"uuid"`
 	IsReplay bool   `json:"isReplay"`
@@ -555,6 +558,9 @@ func (s *claudeSession) line(l claudeLine) {
 				info.Plan = &plan
 			}
 			s.mu.Lock()
+			if l.APIKeySource != "" {
+				s.onPlan = l.APIKeySource == "none"
+			}
 			if info.Session != "" {
 				s.info.Session = info.Session
 			}
@@ -877,6 +883,10 @@ func (s *claudeSession) result(l claudeLine) {
 		return
 	}
 	end := proto.ChatTurnEnd{DurationMS: l.DurationMS, Cost: l.Cost, Files: len(s.files), Stop: proto.ChatStopDone}
+	if s.onPlan {
+		// What it would cost at API prices: on a plan nobody pays it.
+		end.Cost = 0
+	}
 	if end.DurationMS == 0 {
 		end.DurationMS = time.Since(s.started).Milliseconds()
 	}

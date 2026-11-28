@@ -262,7 +262,13 @@ func turn(text string) {
 	modeMu.Lock()
 	m := mode
 	modeMu.Unlock()
-	send(map[string]any{"type": "system", "subtype": "init", "session_id": session, "model": "opus", "permissionMode": m})
+	// apiKeySource as Claude Code says it: "none" signed in to a plan,
+	// the key's source (ANTHROPIC_API_KEY…) on an API key.
+	src := os.Getenv("CLAUDEFAKE_KEY_SOURCE")
+	if src == "" {
+		src = "ANTHROPIC_API_KEY"
+	}
+	send(map[string]any{"type": "system", "subtype": "init", "session_id": session, "model": "opus", "permissionMode": m, "apiKeySource": src})
 	word, rest, _ := strings.Cut(text, " ")
 	switch word {
 	case "hello":

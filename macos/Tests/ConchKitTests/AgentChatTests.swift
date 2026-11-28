@@ -336,3 +336,11 @@ struct AgentChatTests {
     #expect(chatSize(10) == "1 KB")
     #expect(chatSize(1_258_291) == "1.2 MB")
 }
+
+@Test func chatTurnLineCostOnlyWhenThereIsOne() {
+    // On a plan the server sends no cost: none is said.
+    #expect(!chatTurnLine(ChatTurnEnd(durationMs: 6000, files: 1, stop: "done")).contains("$"))
+    // Under a cent on an API key is not $0.00.
+    #expect(chatTurnLine(ChatTurnEnd(durationMs: 6000, cost: 0.0043, stop: "done")).contains("<$0.01"))
+    #expect(chatTurnLine(ChatTurnEnd(durationMs: 6000, cost: 0.25, stop: "done")).contains("$0.25"))
+}

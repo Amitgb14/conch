@@ -547,7 +547,7 @@ public func chatTurnLine(_ e: ChatTurnEnd) -> String {
     default: head = took.isEmpty ? "Done" : "Worked for " + took
     }
     var parts = [head]
-    if let c = e.cost, c > 0 { parts.append(String(format: "$%.2f", c)) }
+    if let c = e.cost, c > 0 { parts.append(usd(c)) }
     if let f = e.files, f > 0 { parts.append(f == 1 ? "1 file" : "\(f) files") }
     var line = parts.joined(separator: " · ")
     if (e.stop == "failed" || e.stop == "agent_ended"), let err = e.error, !err.isEmpty { line += ": " + err }
@@ -567,7 +567,7 @@ public func chatDuration(_ s: TimeInterval) -> String {
 public func chatTurnFooter(_ e: ChatTurnEnd) -> String {
     var parts: [String] = []
     if let ms = e.durationMs, ms > 0 { parts.append(chatDuration(Double(ms) / 1000)) }
-    if let c = e.cost, c > 0 { parts.append(String(format: "$%.2f", c)) }
+    if let c = e.cost, c > 0 { parts.append(usd(c)) }
     if let f = e.files, f > 0 { parts.append(f == 1 ? "1 file" : "\(f) files") }
     switch e.stop {
     case "interrupted": parts.append("stopped")

@@ -120,6 +120,21 @@ func TestClaudeStreamsAndEnds(t *testing.T) {
 	}
 }
 
+// A turn's cost is what it would cost at API prices, which is money spent
+// only on an API key: signed in to a plan, Claude Code still reports it,
+// and the chat says nothing of it.
+func TestClaudeCostOnlyOnAnAPIKey(t *testing.T) {
+	for src, want := range map[string]float64{"ANTHROPIC_API_KEY": 0.0123, "none": 0} {
+		s, _ := startClaudeFake(t, Options{Env: []string{"CLAUDEFAKE_KEY_SOURCE=" + src}})
+		s.Send("hello", nil)
+		end := lastEnd(collect(t, s, ended))
+		if end.Stop != proto.ChatStopDone || end.Cost != want {
+			t.Errorf("%s: end %+v", src, end)
+		}
+		s.Close()
+	}
+}
+
 func TestClaudeApprovalAllowAlways(t *testing.T) {
 	s, log := startClaudeFake(t, Options{})
 	s.Send("bash", nil)
