@@ -23,6 +23,12 @@ func (s *Server) agentReply(ref proto.PaneRef) (proto.AgentReply, *proto.Error) 
 		return proto.AgentReply{}, perr
 	}
 	info := e.info()
+	// A Chat session's answers are in its journal, whatever the agent saves.
+	if r := s.chats.room(ref.ID, false); r != nil {
+		if reply, ok := r.lastAnswer(); ok {
+			return reply, nil
+		}
+	}
 	if info.Agent == nil {
 		return proto.AgentReply{}, proto.Errorf(proto.ErrBadRequest, "no agent is running in %s", ref.ID)
 	}

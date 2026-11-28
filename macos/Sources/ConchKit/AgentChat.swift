@@ -763,3 +763,164 @@ public func chatRowRewound(_ r: ChatRow) -> Bool {
         return i.meta?["rewound"] == "true"
     }
 }
+
+// MARK: - the composer's / and @ menus
+
+public enum ChatMenuKind: String, Equatable, Sendable {
+    case slash = "/"
+    case at = "@"
+}
+
+/// The menu word being typed: its kind, where it is (UTF-16, from the /
+/// or @ to the cursor) and what follows the mark.
+public struct ChatMenuToken: Equatable, Sendable {
+    public var kind: ChatMenuKind
+    public var location: Int
+    public var length: Int
+    public var query: String
+}
+
+/// The / or @ word the cursor is at the end of, if any. A / counts only
+/// as the first word of a line — "a/b" or a path mid-sentence is not a
+/// command — and an @ only at the start of a word.
+public func chatMenuToken(_ text: String, cursor: Int) -> ChatMenuToken? {
+    let u = Array(text.utf16)
+    guard cursor >= 1, cursor <= u.count else { return nil }
+    var start = cursor
+    while start > 0 {
+        let c = u[start - 1]
+        if c == 32 || c == 10 || c == 9 { break }
+        start -= 1
+    }
+    guard start < cursor else { return nil }
+    let word = String(utf16CodeUnits: Array(u[start..<cursor]), count: cursor - start)
+    guard let first = word.first else { return nil }
+    let query = String(word.dropFirst())
+    switch first {
+    case "@":
+        return ChatMenuToken(kind: .at, location: start, length: cursor - start, query: query)
+    case "/":
+        // The first word of its line.
+        var i = start
+        while i > 0, u[i - 1] == 32 || u[i - 1] == 9 { i -= 1 }
+        guard i == 0 || u[i - 1] == 10, !query.contains("/") else { return nil }
+        return ChatMenuToken(kind: .slash, location: start, length: cursor - start, query: query)
+    default:
+        return nil
+    }
+}
+
+/// One choice in a menu.
+public struct ChatMenuItem: Equatable, Sendable, Identifiable {
+    public enum Action: Equatable, Sendable {
+        /// Put this text in place of the word: an agent's command, a file.
+        case insert(String)
+        /// conch's own command, done at once and not sent.
+        case set(model: String?, plan: Bool?, permission: String?)
+        /// Mention another session: its last answer goes with the message.
+        case session(key: String, name: String)
+    }
+    public var id: String
+    public var title: String
+    public var detail: String
+    public var icon: String
+    public var action: Action
+
+    public init(id: String, title: String, detail: String, icon: String, action: Action) {
+        self.id = id
+        self.title = title
+        self.detail = detail
+        self.icon = icon
+        self.action = action
+    }
+}
+
+/// How well title matches query: its start best, then a word's start,
+/// then anywhere; nil for no match. An empty query matches everything.
+func chatMatch(_ title: String, _ query: String) -> Int? {
+    let t = title.lowercased(), q = query.lowercased()
+    if q.isEmpty { return 0 }
+    if t.hasPrefix(q) { return 0 }
+    if t.contains(" " + q) || t.contains("-" + q) || t.contains("/" + q) { return 1 }
+    if t.contains(q) { return 2 }
+    return nil
+}
+
+/// The / menu: the agent's own commands, typed for it to run, then
+/// conch's — the model, plan mode, the permission — which change what it
+/// runs with at once. Only what the agent can do is offered.
+public func chatSlashItems(caps: ChatCaps?, state: ChatSessionState, query: String) -> [ChatMenuItem] {
+    var items: [(Int, Int, ChatMenuItem)] = []
+    var order = 0
+    func add(_ it: ChatMenuItem, _ key: String) {
+        if let m = chatMatch(key, query) {
+            items.append((m, order, it))
+            order += 1
+        }
+    }
+    for c in caps?.commands ?? [] {
+        let name = c.hasPrefix("/") ? String(c.dropFirst()) : c
+        add(ChatMenuItem(id: "cmd:" + name, title: "/" + name, detail: "\(state.label ?? "the agent")'s command",
+                         icon: "terminal", action: .insert("/" + name + " ")), name)
+    }
+    if caps?.setModel == true {
+        for m in caps?.models ?? [] where m != state.model {
+            add(ChatMenuItem(id: "model:" + m, title: "/model " + m, detail: "use \(m) from the next turn", icon: "cpu",
+                             action: .set(model: m, plan: nil, permission: nil)), "model " + m)
+        }
+    }
+    if caps?.plan == true {
+        let on = state.plan != true
+        add(ChatMenuItem(id: "plan", title: "/plan " + (on ? "on" : "off"),
+                         detail: on ? "propose a plan before building" : "leave plan mode", icon: "map",
+                         action: .set(model: nil, plan: on, permission: nil)), "plan")
+    }
+    for p in chatPermissions where caps?.permissions?.contains(p.id) == true && p.id != (state.permission ?? "ask") {
+        add(ChatMenuItem(id: "perm:" + p.id, title: "/permission " + p.label.lowercased(),
+                         detail: chatPermissionDetail(p.id), icon: "shield",
+                         action: .set(model: nil, plan: nil, permission: p.id)), "permission " + p.label)
+    }
+    return items.sorted { ($0.0, $0.1) < ($1.0, $1.1) }.prefix(12).map(\.2)
+}
+
+/// The @ menu: the agent sessions named like the query, then files the
+/// checkout's search found.
+public func chatAtItems(files: [String], sessions: [(key: String, name: String, agent: String)], query: String) -> [ChatMenuItem] {
+    var out: [ChatMenuItem] = []
+    let ranked = sessions.compactMap { s in chatMatch(s.name, query).map { ($0, s) } }.sorted { $0.0 < $1.0 }
+    for (_, s) in ranked.prefix(4) {
+        out.append(ChatMenuItem(id: "session:" + s.key, title: "@" + s.name, detail: "\(s.agent) session · its last answer goes with the message",
+                                icon: "message-square", action: .session(key: s.key, name: s.name)))
+    }
+    for f in files.prefix(8) {
+        out.append(ChatMenuItem(id: "file:" + f, title: (f as NSString).lastPathComponent, detail: f, icon: "file-text", action: .insert("@" + f + " ")))
+    }
+    return out
+}
+
+/// The word in a mention of a session: its name with each run of
+/// anything but letters, digits, _ and . made one -, so it ends at the
+/// next space.
+public func chatMentionName(_ name: String) -> String {
+    var out = ""
+    for c in name {
+        if c.isLetter || c.isNumber || c == "_" || c == "." {
+            out.append(c)
+        } else if !out.hasSuffix("-") {
+            out.append("-")
+        }
+    }
+    let s = out.trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+    return s.isEmpty ? "session" : s
+}
+
+/// The sessions an @ can name, each by a word of its own: its name, and
+/// where two share one, the pane's id after it.
+public func chatMentionables(_ panes: [(key: String, id: String, name: String, agent: String)]) -> [(key: String, name: String, agent: String)] {
+    var count: [String: Int] = [:]
+    for p in panes { count[chatMentionName(p.name), default: 0] += 1 }
+    return panes.map { p in
+        let n = chatMentionName(p.name)
+        return (key: p.key, name: count[n, default: 0] > 1 ? n + "-" + p.id : n, agent: p.agent)
+    }
+}

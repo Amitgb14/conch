@@ -250,10 +250,11 @@ final class AgentChatSession: ObservableObject {
         files = []
         note = d.note ?? ""
         struct P: Encodable { var id: String; var text: String; var files: [String]?; var dispatch: String; var by: String }
-        let p = P(id: pane, text: text.isEmpty ? "See the attached files." : text, files: sent.isEmpty ? nil : sent, dispatch: d.dispatch, by: "Mac")
         guard let c = conn else { return }
         Task {
             do {
+                let extra = mentions.isEmpty ? "" : await mentioned(text)
+                let p = P(id: pane, text: (text.isEmpty ? "See the attached files." : text) + extra, files: sent.isEmpty ? nil : sent, dispatch: d.dispatch, by: "Mac")
                 let r = try await c.chatCall("chat.send", p, as: ChatSendResult.self)
                 if r.done == "queued" {
                     note = "Queued" + ((r.why ?? "").isEmpty ? "" : ": " + (r.why ?? ""))
@@ -294,6 +295,113 @@ final class AgentChatSession: ObservableObject {
         struct P: Encodable { var id: String; var item: String?; var text: String?; var delta: Int? }
         let p = P(id: pane, item: item, text: text, delta: delta)
         run("The queue was not changed") { c in try await c.chatCall(method, p) }
+    }
+
+    // MARK: the / and @ menus
+
+    struct Menu: Equatable {
+        var token: ChatMenuToken
+        var items: [ChatMenuItem]
+        var selected = 0
+        var note: String?
+    }
+    @Published var menu: Menu?
+    /// The composer's text view, to put the cursor after what a menu put in.
+    weak var input: NSTextView?
+    /// Sessions mentioned with @, by the word that names them: their last
+    /// answer goes with the message while the word is still in it.
+    var mentions: [String: String] = [:]
+    private var finds = 0
+
+    /// The text or the cursor moved: the menu for the word at the cursor,
+    /// or none.
+    func cursorMoved(_ text: String, _ at: Int) {
+        guard let tok = chatMenuToken(text, cursor: at) else {
+            menu = nil
+            return
+        }
+        switch tok.kind {
+        case .slash:
+            let items = chatSlashItems(caps: state.caps, state: state, query: tok.query)
+            menu = items.isEmpty ? nil : Menu(token: tok, items: items)
+        case .at:
+            let others = chatMentionables((store.snapshots[machine]?.panes ?? []).filter { $0.agent != nil && $0.id != pane && $0.running }
+                .map { (key: ConchKit.key(machine, $0.id), id: $0.id, name: $0.displayName, agent: agentDisplayName($0.agent?.name ?? "")) })
+            let was = menu?.token.kind == .at ? menu : nil
+            menu = Menu(token: tok, items: chatAtItems(files: [], sessions: others, query: tok.query), selected: 0, note: was?.note)
+            findFiles(tok.query, sessions: others)
+        }
+    }
+
+    private func findFiles(_ q: String, sessions: [(key: String, name: String, agent: String)]) {
+        guard let root = store.pane(key)?.cwd, let c = conn,
+              c.hello?.capabilities?.contains("fs.find.v1") == true else { return }
+        finds += 1
+        let n = finds
+        struct P: Encodable { var root: String; var query: String; var limit: Int }
+        Task {
+            let r = try? await c.call("fs.find", P(root: root, query: q, limit: 8), as: FindResult.self)
+            guard n == finds, var m = menu, m.token.kind == .at else { return }
+            m.items = chatAtItems(files: r?.paths ?? [], sessions: sessions, query: m.token.query)
+            m.selected = min(m.selected, max(m.items.count - 1, 0))
+            m.note = m.items.isEmpty ? "Nothing called that in \((root as NSString).lastPathComponent)" : nil
+            menu = m
+        }
+    }
+
+    /// The arrows, ⏎ and tab while a menu is open; false leaves the key.
+    func menuKey(_ k: ChatModel.PickerKey) -> Bool {
+        guard var m = menu, !m.items.isEmpty || k == .close else { return false }
+        switch k {
+        case .up: m.selected = (m.selected + m.items.count - 1) % m.items.count
+        case .down: m.selected = (m.selected + 1) % m.items.count
+        case .choose: choose(m.items[m.selected]); return true
+        case .close: menu = nil; return true
+        default: return false
+        }
+        menu = m
+        return true
+    }
+
+    /// A menu's choice: its text in place of the word, or conch's own
+    /// command done there and then.
+    func choose(_ item: ChatMenuItem) {
+        guard let m = menu else { return }
+        let ns = draft as NSString
+        let range = NSRange(location: m.token.location, length: min(m.token.length, ns.length - m.token.location))
+        var insert = ""
+        switch item.action {
+        case .insert(let s):
+            insert = s
+        case .session(let k, let name):
+            insert = "@" + name + " "
+            mentions[name] = k
+        case .set(let model, let plan, let permission):
+            set(permission: permission, plan: plan, model: model)
+            note = item.title + " — " + item.detail
+        }
+        draft = ns.replacingCharacters(in: range, with: insert)
+        menu = nil
+        if let tv = input {
+            tv.string = draft
+            tv.setSelectedRange(NSRange(location: range.location + (insert as NSString).length, length: 0))
+        }
+    }
+
+    /// What the mentioned sessions last answered, to go with a message
+    /// that still names them.
+    func mentioned(_ text: String) async -> String {
+        var out = ""
+        for (word, k) in mentions where text.contains("@" + word) {
+            let (m, id) = unkey(k)
+            guard let c = store.connection(m) else { continue }
+            struct P: Encodable { var id: String }
+            struct R: Decodable { var text: String? }
+            if let r = try? await c.call("agent.reply", P(id: id), as: R.self), let t = r.text, !t.isEmpty {
+                out += "\n\n— @\(word), another agent's session, last answered:\n" + t
+            }
+        }
+        return out
     }
 
     // MARK: rewind and fork
@@ -903,6 +1011,7 @@ struct AgentChatView: View {
     func composer(_ st: ChatSessionState) -> some View {
         let empty = model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && model.files.isEmpty
         return VStack(alignment: .leading, spacing: 5) {
+            if let m = model.menu { ChatMenuList(menu: m, model: model) }
             VStack(alignment: .leading, spacing: 8) {
                 if !model.files.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -924,12 +1033,15 @@ struct AgentChatView: View {
                 ChatInput(text: $model.draft, placeholder: placeholder(st),
                           onSend: { model.send(command: NSEvent.modifierFlags.contains(.command)) },
                           onEscape: {
+                              if model.menu != nil { model.menu = nil; return true }
                               guard st.busy else { return false }
                               model.stop()
                               return true
                           },
-                          onPicker: { model.pinnedKey($0) },
-                          onPasteFiles: { urls in model.files += urls.filter(\.isFileURL).map(\.path).filter { !model.files.contains($0) } })
+                          onCursor: { text, at in model.cursorMoved(text, at) },
+                          onPicker: { model.menuKey($0) || model.pinnedKey($0) },
+                          onPasteFiles: { urls in model.files += urls.filter(\.isFileURL).map(\.path).filter { !model.files.contains($0) } },
+                          onMake: { model.input = $0 })
                     .frame(minHeight: 36, maxHeight: 160).fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 4)
                 HStack(spacing: 6) {
@@ -1266,6 +1378,50 @@ struct Pulse: ViewModifier {
     func start() {
         guard on else { dim = false; return }
         withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { dim = true }
+    }
+}
+
+// MARK: - the / and @ menus
+
+/// The menu over the composer: each choice's icon, name and what it does,
+/// the one the arrows are on shaded; a click chooses it.
+struct ChatMenuList: View {
+    @Environment(\.conchTheme) private var look
+    let menu: AgentChatSession.Menu
+    @ObservedObject var model: AgentChatSession
+
+    var body: some View {
+        let _ = look
+        VStack(alignment: .leading, spacing: 1) {
+            Text(menu.token.kind == .slash ? "COMMANDS" : "FILES AND SESSIONS")
+                .font(.ui(size: 10, weight: .semibold)).tracking(0.6).foregroundStyle(Theme.muted)
+                .padding(.horizontal, 10).padding(.top, 7).padding(.bottom, 3)
+            ForEach(Array(menu.items.enumerated()), id: \.element.id) { i, it in
+                Button { model.choose(it) } label: {
+                    HStack(spacing: 9) {
+                        LucideIcon(it.icon, color: Theme.muted, size: 13).frame(width: 16)
+                        Text(it.title).font(.ui(size: 13, weight: i == menu.selected ? .medium : .regular)).foregroundStyle(Theme.text).lineLimit(1)
+                        Text(it.detail).font(.ui(size: 12)).foregroundStyle(Theme.muted).lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 0)
+                        if i == menu.selected { Text("⏎").font(.ui(size: 11)).foregroundStyle(Theme.muted) }
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(i == menu.selected ? Theme.raise : .clear))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            if let note = menu.note, menu.items.isEmpty {
+                Text(note).font(.ui(size: 12)).foregroundStyle(Theme.muted).padding(.horizontal, 10).padding(.vertical, 6)
+            } else if menu.items.isEmpty {
+                Text("Looking…").font(.ui(size: 12)).foregroundStyle(Theme.muted).padding(.horizontal, 10).padding(.vertical, 6)
+            }
+        }
+        .padding(.bottom, 5)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.window))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line2))
+        .shadow(color: .black.opacity(0.08), radius: 8, y: 3)
     }
 }
 

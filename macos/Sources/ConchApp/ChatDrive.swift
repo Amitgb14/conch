@@ -17,7 +17,8 @@ import ConchKit
 //	stop                Stop (Force stop once the server says so)
 //	resume              the paused queue sent on
 //	set KEY VALUE       permission/plan/model
-//	key K               up/down/left/right/choose/submit, as the empty composer passes them
+//	key K               up/down/left/right/choose/submit, as the composer passes them
+//	type TEXT           the composer's text, as typed (opens the / and @ menus)
 //	find TEXT           Find in chat; findnext [back] steps
 //	restore|rewind|rewindfiles TURN   what Edit from here's buttons call
 //	fork TURN           what Fork from here calls; note says what came of either
@@ -91,7 +92,16 @@ enum ChatDrive {
             // up, down, left, right, choose, submit — as the empty composer passes them
             let k: ChatModel.PickerKey? = ["up": .up, "down": .down, "left": .left, "right": .right, "choose": .choose, "submit": .submit][arg]
             guard let chat, let k else { return "key up|down|left|right|choose|submit" }
-            return "key \(arg) taken=\(chat.pinnedKey(k)) cursor=\(chat.cursor) tab=\(chat.tab)"
+            let taken = chat.menuKey(k) || chat.pinnedKey(k)
+            return "key \(arg) taken=\(taken) cursor=\(chat.cursor) tab=\(chat.tab) menu=\(chat.menu?.items.map(\.title) ?? []) draft=\(chat.draft)"
+        case "type":
+            // The composer's whole text, as typed, the cursor at its end.
+            guard let chat else { return "no chat" }
+            chat.draft = arg
+            chat.input?.string = arg
+            chat.input?.setSelectedRange(NSRange(location: (arg as NSString).length, length: 0))
+            chat.cursorMoved(arg, (arg as NSString).length)
+            return "typed \(arg): menu \(chat.menu?.items.map(\.title) ?? [])"
         case "find":
             guard let chat else { return "no chat" }
             chat.findOpen = true

@@ -294,6 +294,13 @@ func TestChatSessionEndToEnd(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 
+	// Another agent asking what this one last said is told from the
+	// journal (an @ mention in a chat sends it along).
+	var last proto.AgentReply
+	if err := chatCall(t, c, proto.MethodAgentReply, proto.PaneRef{ID: info.ID}, &last); err != nil || last.Text != "chose:allow" {
+		t.Fatalf("last answer %q %v", last.Text, err)
+	}
+
 	// Subscribing again from where a client was sends only what is new.
 	epoch, seq := v.epoch, v.seq
 	var again proto.ChatBatch

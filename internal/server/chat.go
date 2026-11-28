@@ -156,6 +156,22 @@ func (r *chatRoom) broadcastLocked(items []proto.ChatItem, state, queue bool) {
 	}
 }
 
+// lastAnswer is the newest thing the agent said in the chat's journal.
+func (r *chatRoom) lastAnswer() (proto.AgentReply, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.j == nil {
+		return proto.AgentReply{}, false
+	}
+	items, _ := r.j.Since("", 0)
+	for i := len(items) - 1; i >= 0; i-- {
+		if it := items[i]; it.Kind == proto.ChatKindAssistant && !it.Partial && strings.TrimSpace(it.Text) != "" {
+			return proto.AgentReply{Agent: r.state.Agent, Text: it.Text, Time: it.Time}, true
+		}
+	}
+	return proto.AgentReply{}, false
+}
+
 // resetLocked sends every subscriber the whole chat.
 func (r *chatRoom) resetLocked() {
 	if len(r.subs) == 0 || r.j == nil {

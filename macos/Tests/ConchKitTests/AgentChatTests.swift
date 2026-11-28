@@ -249,3 +249,52 @@ struct AgentChatTests {
     e.meta = ["rewound": "true"]
     #expect(chatRowRewound(.end(e)))
 }
+
+@Test func chatMenuTokenFindsTheWordAtTheCursor() {
+    #expect(chatMenuToken("/com", cursor: 4) == ChatMenuToken(kind: .slash, location: 0, length: 4, query: "com"))
+    #expect(chatMenuToken("/", cursor: 1)?.query == "")
+    #expect(chatMenuToken("fix it\n  /rev", cursor: 13) == ChatMenuToken(kind: .slash, location: 9, length: 4, query: "rev"))
+    // A / mid-sentence or in a path is no command.
+    #expect(chatMenuToken("read a/b", cursor: 8) == nil)
+    #expect(chatMenuToken("see /etc", cursor: 8) == nil)
+    #expect(chatMenuToken("/usr/bin", cursor: 8) == nil)
+    #expect(chatMenuToken("look at @src/ma", cursor: 15) == ChatMenuToken(kind: .at, location: 8, length: 7, query: "src/ma"))
+    #expect(chatMenuToken("mail a@b", cursor: 8) == nil)
+    // The word must end at the cursor.
+    #expect(chatMenuToken("@a b", cursor: 4) == nil)
+    #expect(chatMenuToken("", cursor: 0) == nil)
+    #expect(chatMenuToken("x", cursor: 5) == nil)
+    // UTF-16: an emoji before counts two.
+    #expect(chatMenuToken("😀 @f", cursor: 5)?.location == 3)
+}
+
+@Test func chatSlashItemsOfferWhatTheAgentCan() {
+    var st = ChatSessionState(state: "idle")
+    st.model = "opus"
+    st.permission = "ask"
+    st.label = "Claude Code"
+    var caps = ChatCaps(plan: true, setModel: true, models: ["opus", "sonnet"], permissions: ["ask", "auto"])
+    caps.commands = ["compact", "review"]
+    let all = chatSlashItems(caps: caps, state: st, query: "").map(\.title)
+    #expect(all == ["/compact", "/review", "/model sonnet", "/plan on", "/permission auto"])
+    #expect(chatSlashItems(caps: caps, state: st, query: "re").map(\.title) == ["/review"])
+    #expect(chatSlashItems(caps: caps, state: st, query: "mo").first?.action == .set(model: "sonnet", plan: nil, permission: nil))
+    #expect(chatSlashItems(caps: caps, state: st, query: "comp").first?.action == .insert("/compact "))
+    // An agent with none of it offers nothing of it.
+    #expect(chatSlashItems(caps: ChatCaps(), state: st, query: "").isEmpty)
+    #expect(chatSlashItems(caps: caps, state: st, query: "zzz").isEmpty)
+}
+
+@Test func chatAtItemsPutSessionsFirst() {
+    let items = chatAtItems(files: ["src/main.go", "README.md"], sessions: [(key: "local|p2", name: "review-bot", agent: "codex"), (key: "local|p3", name: "docs", agent: "claude")], query: "re")
+    #expect(items.map(\.title) == ["@review-bot", "main.go", "README.md"])
+    #expect(items[1].action == .insert("@src/main.go "))
+    #expect(items[0].action == .session(key: "local|p2", name: "review-bot"))
+    #expect(chatMentionName("fix the login!") == "fix-the-login")
+    #expect(chatMentionName("codex · fork") == "codex-fork")
+    #expect(chatMentionName("") == "session")
+    #expect(chatMentionName("···") == "session")
+    let m = chatMentionables([(key: "l|p6", id: "p6", name: "codex", agent: "Codex"), (key: "l|p9", id: "p9", name: "codex", agent: "Codex"),
+                              (key: "l|p2", id: "p2", name: "docs", agent: "Claude Code")])
+    #expect(m.map(\.name) == ["codex-p6", "codex-p9", "docs"])
+}
