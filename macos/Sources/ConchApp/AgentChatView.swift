@@ -33,6 +33,8 @@ final class AgentChatSession: ObservableObject {
     @Published var other: [Int: String] = [:]
     @Published var tab = 0
     private var subscribed = false
+    /// Drawn from fixtures (--render-chat): no server to ask.
+    var offline = false
 
     init(key: String, store: Store) {
         self.key = key
@@ -51,6 +53,7 @@ final class AgentChatSession: ObservableObject {
     /// Subscribes, or asks again for what changed since what this window
     /// has — after a reconnect, the server's reply is only what is new.
     func subscribe() {
+        guard !offline else { return }
         guard let c = conn else {
             error = "Not connected to \(store.label(machine))"
             return

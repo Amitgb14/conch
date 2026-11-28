@@ -665,6 +665,11 @@ signal(SIGPIPE, SIG_IGN)
 forgetLaunchingPane()
 
 let app = NSApplication.shared
+#if DEBUG
+if let i = CommandLine.arguments.firstIndex(of: "--render-chat"), i + 1 < CommandLine.arguments.count {
+    MainActor.assumeIsolated { RenderChat.run(CommandLine.arguments[i + 1]) }
+}
+#endif
 let delegate = MainActor.assumeIsolated { AppDelegate() }
 app.delegate = delegate
 app.run()
