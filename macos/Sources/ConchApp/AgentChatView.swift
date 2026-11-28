@@ -647,12 +647,40 @@ struct AgentChatView: View {
     }
 
     /// Model, effort, plan and permission: each set where the agent can
-    /// change it, and left off where it cannot — never faked.
+    /// change it, and left off where it cannot — never faked. Each menu
+    /// ticks what is chosen now, and the permission pill takes the mode's
+    /// colour, so what the agent may do unasked shows at a glance.
     @ViewBuilder
     func pills(_ st: ChatSessionState) -> some View {
+        if let perms = st.caps?.permissions, !perms.isEmpty {
+            let current = st.permission ?? "ask"
+            Menu {
+                Picker("Permissions", selection: Binding(get: { current }, set: { model.set(permission: $0) })) {
+                    ForEach(chatPermissions.filter { perms.contains($0.id) }, id: \.id) { p in
+                        Text(p.label + " — " + chatPermissionDetail(p.id)).tag(p.id)
+                    }
+                }
+                .pickerStyle(.inline).labelsHidden()
+            } label: {
+                let tone = permissionTone(current)
+                pill(chatPermissionLabel(current), icon: current == "ask" ? "shield-check" : current == "full" ? "shield-alert" : "shield",
+                     tint: tone, menu: true)
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .help("What the agent may do without asking: \(chatPermissionDetail(current))")
+        }
+        if st.caps?.plan == true {
+            Button { model.set(plan: !(st.plan ?? false)) } label: {
+                pill("Plan", icon: "map", tint: st.plan == true ? Theme.accent : nil, filled: st.plan == true)
+            }
+            .buttonStyle(.plain).help(st.plan == true ? "In plan mode: it proposes before it builds" : "Plan mode: it proposes a plan before building")
+        }
         if let models = st.caps?.models, !models.isEmpty, st.caps?.setModel == true {
             Menu {
-                ForEach(models, id: \.self) { m in Button(m) { model.set(model: m) } }
+                Picker("Model", selection: Binding(get: { st.model ?? "" }, set: { model.set(model: $0) })) {
+                    ForEach(models, id: \.self) { m in Text(m).tag(m) }
+                }
+                .pickerStyle(.inline).labelsHidden()
             } label: { pill(st.model ?? "Model", menu: true) }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             .help("The model, for the next turn")
@@ -661,36 +689,35 @@ struct AgentChatView: View {
         }
         if let efforts = st.caps?.efforts, !efforts.isEmpty {
             Menu {
-                ForEach(efforts, id: \.self) { e in Button(e) { model.set(effort: e) } }
+                Picker("Effort", selection: Binding(get: { st.effort ?? "" }, set: { model.set(effort: $0) })) {
+                    ForEach(efforts, id: \.self) { e in Text(e).tag(e) }
+                }
+                .pickerStyle(.inline).labelsHidden()
             } label: { pill("effort " + (st.effort ?? "default"), menu: true) }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
         }
-        if st.caps?.plan == true {
-            Button { model.set(plan: !(st.plan ?? false)) } label: {
-                pill("Plan", icon: "map", on: st.plan == true)
-            }
-            .buttonStyle(.plain).help(st.plan == true ? "In plan mode: it proposes before it builds" : "Plan mode: it proposes a plan before building")
-        }
-        if let perms = st.caps?.permissions, !perms.isEmpty {
-            Menu {
-                ForEach(chatPermissions.filter { perms.contains($0.id) }, id: \.id) { p in
-                    Button(p.label) { model.set(permission: p.id) }
-                }
-            } label: { pill(chatPermissionLabel(st.permission), icon: "shield", menu: true) }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-            .help("What the agent may do without asking")
+    }
+
+    /// The permission pill's colour: the more the agent may do unasked,
+    /// the warmer.
+    func permissionTone(_ p: String) -> Color? {
+        switch p {
+        case "accept_edits": return Theme.accent
+        case "auto": return Theme.warn
+        case "full": return Theme.err
+        default: return Theme.ok
         }
     }
 
-    func pill(_ s: String, icon: String? = nil, on: Bool = false, menu: Bool = false) -> some View {
+    func pill(_ s: String, icon: String? = nil, tint: Color? = nil, filled: Bool = false, menu: Bool = false) -> some View {
         HStack(spacing: 4) {
-            if let icon { LucideIcon(icon, color: on ? Theme.accent : Theme.text2, size: 11) }
-            Text(s).font(.ui(size: 12, weight: on ? .semibold : .regular)).foregroundStyle(on ? Theme.accent : Theme.text)
+            if let icon { LucideIcon(icon, color: tint ?? Theme.text2, size: 11) }
+            Text(s).font(.ui(size: 12, weight: tint != nil ? .medium : .regular)).foregroundStyle(tint ?? Theme.text)
             if menu { LucideIcon("chevron-down", color: Theme.muted, size: 9) }
         }
         .padding(.horizontal, 8).padding(.vertical, 3)
-        .background(RoundedRectangle(cornerRadius: 6).fill(on ? Theme.accent.opacity(0.1) : Theme.window))
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(on ? Theme.accent.opacity(0.5) : Theme.line))
+        .background(RoundedRectangle(cornerRadius: 6).fill(filled ? (tint ?? Theme.accent).opacity(0.12) : Theme.window))
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(tint.map { $0.opacity(filled ? 0.55 : 0.35) } ?? Theme.line))
     }
 
     func placeholder(_ st: ChatSessionState) -> String {

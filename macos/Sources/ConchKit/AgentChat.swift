@@ -602,6 +602,16 @@ public let chatPermissions: [(id: String, label: String)] = [
     ("ask", "Ask"), ("accept_edits", "Accept edits"), ("auto", "Auto"), ("full", "Full access"),
 ]
 
+/// What each permission lets the agent do unasked, as the menu says it.
+public func chatPermissionDetail(_ id: String?) -> String {
+    switch id {
+    case "accept_edits": return "edits files, asks before commands"
+    case "auto": return "decides for itself what to ask"
+    case "full": return "asks nothing"
+    default: return "asks before edits and commands"
+    }
+}
+
 public func chatPermissionLabel(_ id: String?) -> String {
     chatPermissions.first { $0.id == id }?.label ?? "Ask"
 }

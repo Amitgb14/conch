@@ -43,6 +43,10 @@ var (
 	steered     = make(chan string, 4)
 	busy        bool
 	busyMu      sync.Mutex
+	// mode is the permission mode it was started in or last set to, said
+	// at each turn's start as the real one does.
+	mode   = "manual"
+	modeMu sync.Mutex
 )
 
 func send(v any) {
@@ -76,6 +80,9 @@ func main() {
 	for i, a := range os.Args {
 		if (a == "--session-id" || a == "--resume") && i+1 < len(os.Args) {
 			session = os.Args[i+1]
+		}
+		if a == "--permission-mode" && i+1 < len(os.Args) {
+			mode = os.Args[i+1]
 		}
 	}
 	sc := bufio.NewScanner(os.Stdin)
@@ -148,7 +155,12 @@ func control(m map[string]any) {
 		case interrupted <- struct{}{}:
 		default:
 		}
-	case "set_permission_mode", "set_model":
+	case "set_permission_mode":
+		modeMu.Lock()
+		mode, _ = req["mode"].(string)
+		modeMu.Unlock()
+		ok(map[string]any{})
+	case "set_model":
 		ok(map[string]any{})
 	default:
 		send(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "error", "request_id": id, "error": "unknown"}})
@@ -204,7 +216,10 @@ func stream(index int, kind string, pieces ...string) {
 }
 
 func turn(text string) {
-	send(map[string]any{"type": "system", "subtype": "init", "session_id": session, "model": "opus", "permissionMode": "manual"})
+	modeMu.Lock()
+	m := mode
+	modeMu.Unlock()
+	send(map[string]any{"type": "system", "subtype": "init", "session_id": session, "model": "opus", "permissionMode": m})
 	word, rest, _ := strings.Cut(text, " ")
 	switch word {
 	case "hello":
