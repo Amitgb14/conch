@@ -729,6 +729,7 @@ func (m Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if mach.paneIndex(msg.info.ID) < 0 {
 			mach.panes = append(mach.panes, msg.info)
 		}
+		m.joinSpace(msg.machine, msg.info.ProjectID, msg.info.ID)
 		m.revealPane(msg.machine, msg.info)
 		var done tea.Cmd
 		if p := mach.pane(msg.info.ID); p != nil && p.State == proto.PaneExited {

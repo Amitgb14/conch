@@ -99,7 +99,10 @@ func (m Model) broadcastScope(every bool) (label string, targets []broadcastTarg
 		if mach.c == nil {
 			continue
 		}
-		for _, p := range mach.panes {
+		// Only the workspace on screen's: a broadcast must never type into
+		// panes another workspace holds.
+		_, panes := m.shown(mach)
+		for _, p := range panes {
 			shell := p.Agent == nil
 			if p.State != proto.PaneRunning || (shell && !wantShells) || (!shell && !wantAgents) || !in(mach, p) {
 				continue
