@@ -235,7 +235,7 @@ func TestClaudeEditTodosAndFiles(t *testing.T) {
 	s.Send("edit", nil)
 	evs := collect(t, s, ended)
 	d := firstItem(evs, proto.ChatKindDiff)
-	if d == nil || d.Diff.Path != "a.go" || d.Diff.Added != 2 || d.Diff.Removed != 1 || d.Parent != "toolu_e" {
+	if d == nil || d.Diff.Path != "a.go" || d.Diff.Added != 2 || d.Diff.Removed != 1 || !strings.HasPrefix(d.Parent, "toolu_e") {
 		t.Fatalf("%s", dump(evs))
 	}
 	td := firstItem(evs, proto.ChatKindTodos)

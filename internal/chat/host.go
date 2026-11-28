@@ -83,11 +83,15 @@ type host struct {
 	asks    []string                  // approvals and questions waiting, oldest first
 	partial map[string]proto.ChatItem
 	pbytes  int
-	stopAt  time.Time // when an interrupt was asked, zero when none
-	input   []rune
-	queued  []string // typed with no server to queue them
-	paused  bool     // the server said its queue is paused
-	midLine bool
+	// streaming is each item whose text is still coming, as it stands: a
+	// turn's end makes it final, or a reply cut short by Stop would stay
+	// streaming for ever.
+	streaming map[string]proto.ChatItem
+	stopAt    time.Time // when an interrupt was asked, zero when none
+	input     []rune
+	queued    []string // typed with no server to queue them
+	paused    bool     // the server said its queue is paused
+	midLine   bool
 }
 
 // RunHost runs a host until ctx ends or the person leaves.
@@ -105,7 +109,7 @@ func RunHost(ctx context.Context, o HostOptions) error {
 	if label == "" {
 		label = o.Agent
 	}
-	h := &host{o: o, app: appName(o.Agent), ids: newIDs(), open: map[string]proto.ChatItem{}, partial: map[string]proto.ChatItem{},
+	h := &host{o: o, app: appName(o.Agent), ids: newIDs(), open: map[string]proto.ChatItem{}, partial: map[string]proto.ChatItem{}, streaming: map[string]proto.ChatItem{},
 		state: proto.ChatState{Agent: o.Agent, Label: label, Backend: o.Backend, State: proto.ChatStarting, Session: o.Start.Resume,
 			Model: o.Start.Model, Effort: o.Start.Effort, Permission: o.Start.Permission, Plan: o.Start.Plan}}
 	prog := ""
@@ -306,6 +310,7 @@ func (h *host) item(it proto.ChatItem) {
 		it.Time = time.Now()
 	}
 	if it.Partial {
+		h.streaming[it.ID] = it
 		prev := h.partial[it.ID]
 		h.pbytes += len(it.Text) - len(prev.Text)
 		h.partial[it.ID] = it
@@ -315,6 +320,7 @@ func (h *host) item(it proto.ChatItem) {
 		return
 	}
 	delete(h.partial, it.ID)
+	delete(h.streaming, it.ID)
 	if opens(it) {
 		_, was := h.open[it.ID]
 		h.open[it.ID] = it
@@ -418,6 +424,10 @@ func (h *host) settleAll(how string) {
 
 func (h *host) turnEnded(end proto.ChatTurnEnd) {
 	h.flush()
+	for _, it := range h.streaming {
+		it.Partial = false
+		h.item(it)
+	}
 	how := proto.ChatEndedTurn
 	switch end.Stop {
 	case proto.ChatStopInterrupted:

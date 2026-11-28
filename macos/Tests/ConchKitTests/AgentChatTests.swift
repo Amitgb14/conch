@@ -90,7 +90,7 @@ struct AgentChatTests {
         let rows = chatRows(items)
         #expect(rows.map(\.id) == ["u1", "work:r1", "d1", "work:t4", "a1", "e1"])
         guard case .work(let w) = rows[1] else { Issue.record("not work"); return }
-        #expect(w.summary() == "Worked 3m 12s · 2 files read · ran 1 command · 1 subagent · thought once")
+        #expect(w.summary() == "Worked for 3m 12s · read 2 files · ran 1 command · ran 1 agent · thought once")
         #expect(chatRows([]) == [])
     }
 
@@ -98,7 +98,7 @@ struct AgentChatTests {
         let now = Date(timeIntervalSince1970: 2000)
         let w = ChatWork(id: "t", items: [item("t", "tool", tool: ChatToolCall(kind: "execute", status: "running", started: now - 42))])
         #expect(w.running)
-        #expect(w.summary(now: now) == "Working 42s · ran 1 command")
+        #expect(w.summary(now: now) == "Working for 42s · ran 1 command")
         var settled = w.items[0]
         settled.endedAs = "agent_ended"
         #expect(!(ChatWork(id: "t", items: [settled]).running), "an ended call is not left spinning")
@@ -153,6 +153,21 @@ struct AgentChatTests {
         #expect(chatStopLabel(s) == "Stop")
         s.unresponsive = true
         #expect(chatStopLabel(s) == "Force stop")
+    }
+
+    @Test func testToolLineAndTurnLine() {
+        let bash = ChatItem(id: "t", kind: "tool", tool: ChatToolCall(name: "Bash", title: "Bash go test ./...", kind: "execute"))
+        #expect(chatToolLine(bash).verb == "Ran" && chatToolLine(bash).target == "go test ./...")
+        let shell = ChatItem(id: "t", kind: "tool", tool: ChatToolCall(name: "shell", title: "go vet ./...", kind: "execute"))
+        #expect(chatToolLine(shell).target == "go vet ./...")
+        let mcp = ChatItem(id: "t", kind: "tool", tool: ChatToolCall(name: "linear.get", title: "linear.get", kind: "other"))
+        #expect(chatToolLine(mcp).verb == "linear.get" && chatToolLine(mcp).target == "")
+        #expect(chatToolLine(ChatItem(id: "r", kind: "reasoning")).verb == "Thought")
+        #expect(chatTurnLine(ChatTurnEnd(durationMs: 204_000, cost: 0.38, files: 2, stop: "done")) == "Worked for 3m 24s · $0.38 · 2 files")
+        #expect(chatTurnLine(ChatTurnEnd(durationMs: 12_000, stop: "interrupted")) == "Interrupted after 12s")
+        #expect(chatTurnLine(ChatTurnEnd(durationMs: 4_000, stop: "failed", error: "boom")) == "Failed after 4s: boom")
+        #expect(chatTurnLine(ChatTurnEnd()) == "Done")
+        #expect(chatPermissionTitle("auto") == "Approve for me" && chatPermissionTitle(nil) == "Ask for approval")
     }
 
     @Test func testFooterAndDuration() {

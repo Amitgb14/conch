@@ -412,8 +412,9 @@ public struct ChatWork: Equatable, Sendable {
     public var id: String
     public var items: [ChatItem]
 
-    /// "Worked 3m 12s · read 6 files · ran 4 commands · 1 subagent", or
-    /// "Working…" while a call runs.
+    /// "Worked for 3m 12s · read 6 files · ran 4 commands · 1 subagent", or
+    /// "Working for 42s · …" while a call runs: Orca's wording, the
+    /// verbs in the order the work usually goes.
     public func summary(now: Date = Date()) -> String {
         var parts: [String] = []
         let tools = items.compactMap(\.tool)
@@ -422,22 +423,22 @@ public struct ChatWork: Equatable, Sendable {
         let running = items.contains(where: \.running)
         if let first = starts.min() {
             let last = running ? now : (ends.max() ?? first)
-            parts.append((running ? "Working " : "Worked ") + chatDuration(last.timeIntervalSince(first)))
+            parts.append((running ? "Working for " : "Worked for ") + chatDuration(last.timeIntervalSince(first)))
         } else {
             parts.append(running ? "Working" : "Worked")
         }
-        func count(_ n: Int, _ one: String, _ many: String) {
-            if n > 0 { parts.append(n == 1 ? one : "\(n) \(many)") }
+        func count(_ n: Int, _ one: String, _ many: (Int) -> String) {
+            if n > 0 { parts.append(n == 1 ? one : many(n)) }
         }
         let kinds = items.filter { $0.kind == "tool" }.map { $0.tool?.kind ?? "other" }
-        count(kinds.filter { $0 == "read" }.count, "read 1 file", "files read")
-        count(kinds.filter { $0 == "edit" }.count, "1 edit", "edits")
-        count(kinds.filter { $0 == "execute" }.count, "ran 1 command", "commands run")
-        count(kinds.filter { $0 == "search" }.count, "1 search", "searches")
-        count(kinds.filter { $0 == "fetch" }.count, "1 fetch", "fetches")
-        count(kinds.filter { !["read", "edit", "execute", "search", "fetch"].contains($0) }.count, "1 other call", "other calls")
-        count(items.filter { $0.kind == "subagent" }.count, "1 subagent", "subagents")
-        count(items.filter { $0.kind == "reasoning" }.count, "thought once", "thoughts")
+        count(kinds.filter { $0 == "read" }.count, "read 1 file") { "read \($0) files" }
+        count(kinds.filter { $0 == "search" }.count, "searched once") { "searched \($0) times" }
+        count(kinds.filter { $0 == "edit" }.count, "edited once") { "edited \($0) times" }
+        count(kinds.filter { $0 == "execute" }.count, "ran 1 command") { "ran \($0) commands" }
+        count(kinds.filter { $0 == "fetch" }.count, "fetched 1 page") { "fetched \($0) pages" }
+        count(kinds.filter { !["read", "edit", "execute", "search", "fetch"].contains($0) }.count, "1 other call") { "\($0) other calls" }
+        count(items.filter { $0.kind == "subagent" }.count, "ran 1 agent") { "ran \($0) agents" }
+        count(items.filter { $0.kind == "reasoning" }.count, "thought once") { "thought \($0) times" }
         return parts.joined(separator: " · ")
     }
 
@@ -502,6 +503,50 @@ public func chatRows(_ items: [ChatItem]) -> [ChatRow] {
     }
     flush()
     return rows
+}
+
+/// A tool call as its row says it: a verb, drawn faint, and what it acted
+/// on — "Ran" "go test ./...", "Read" "internal/auth/retry.go".
+public func chatToolLine(_ it: ChatItem) -> (verb: String, target: String) {
+    if it.kind == "reasoning" { return ("Thought", "") }
+    let t = it.tool
+    let title = (t?.title ?? "").trimmingCharacters(in: .whitespaces)
+    let name = t?.name ?? ""
+    // The title often starts with the tool's own name: "Bash go test".
+    var target = title
+    if !name.isEmpty, title.hasPrefix(name + " ") { target = String(title.dropFirst(name.count + 1)) }
+    else if !name.isEmpty, title == name { target = "" }
+    let verb: String
+    switch t?.kind {
+    case "read": verb = "Read"
+    case "execute": verb = "Ran"
+    case "search": verb = "Searched"
+    case "edit": verb = "Edited"
+    case "fetch": verb = "Fetched"
+    case "subagent": verb = "Agent"
+    default: verb = name.isEmpty ? "Called" : name
+    }
+    if target.isEmpty, verb == name { return (name, "") }
+    return (verb, target)
+}
+
+/// A turn's line under its reply: "Worked for 3m 24s · $0.38 · 2 files",
+/// "Interrupted after 12s", "Failed after 4s: why".
+public func chatTurnLine(_ e: ChatTurnEnd) -> String {
+    let took = (e.durationMs ?? 0) > 0 ? chatDuration(Double(e.durationMs ?? 0) / 1000) : ""
+    var head: String
+    switch e.stop {
+    case "interrupted": head = took.isEmpty ? "Interrupted" : "Interrupted after " + took
+    case "failed": head = took.isEmpty ? "Failed" : "Failed after " + took
+    case "agent_ended": head = "The agent ended" + (took.isEmpty ? "" : " after " + took)
+    default: head = took.isEmpty ? "Done" : "Worked for " + took
+    }
+    var parts = [head]
+    if let c = e.cost, c > 0 { parts.append(String(format: "$%.2f", c)) }
+    if let f = e.files, f > 0 { parts.append(f == 1 ? "1 file" : "\(f) files") }
+    var line = parts.joined(separator: " · ")
+    if (e.stop == "failed" || e.stop == "agent_ended"), let err = e.error, !err.isEmpty { line += ": " + err }
+    return line
 }
 
 /// A duration as a chat says it: 42s, 3m 12s, 1h 4m.
@@ -601,6 +646,16 @@ public func chatStopLabel(_ s: ChatSessionState) -> String? {
 public let chatPermissions: [(id: String, label: String)] = [
     ("ask", "Ask"), ("accept_edits", "Accept edits"), ("auto", "Auto"), ("full", "Full access"),
 ]
+
+/// What the permission menu calls each, at more length than the pill.
+public func chatPermissionTitle(_ id: String?) -> String {
+    switch id {
+    case "accept_edits": return "Accept edits"
+    case "auto": return "Approve for me"
+    case "full": return "Full access"
+    default: return "Ask for approval"
+    }
+}
 
 /// What each permission lets the agent do unasked, as the menu says it.
 public func chatPermissionDetail(_ id: String?) -> String {

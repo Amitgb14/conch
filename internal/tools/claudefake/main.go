@@ -28,6 +28,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -47,6 +48,7 @@ var (
 	// at each turn's start as the real one does.
 	mode   = "manual"
 	modeMu sync.Mutex
+	edits  atomic.Int32
 )
 
 func send(v any) {
@@ -254,12 +256,16 @@ func turn(text string) {
 		say(fmt.Sprintf("plan %v %v", r["behavior"], r["message"]))
 		result("success", false, "")
 	case "edit":
-		toolUse("toolu_e", "Edit", map[string]any{"file_path": "a.go", "old_string": "x := 1\n", "new_string": "x := 2\ny := 3\n"})
-		toolResult("toolu_e", "edited", false)
-		toolUse("toolu_t", "TodoWrite", map[string]any{"todos": []any{
+		// Ids of their own each time, as Claude Code's are: the same id
+		// twice would be one item updated, drawn where it first was.
+		n := edits.Add(1)
+		e, td := fmt.Sprintf("toolu_e%d", n), fmt.Sprintf("toolu_t%d", n)
+		toolUse(e, "Edit", map[string]any{"file_path": "a.go", "old_string": "x := 1\n", "new_string": "x := 2\ny := 3\n"})
+		toolResult(e, "edited", false)
+		toolUse(td, "TodoWrite", map[string]any{"todos": []any{
 			map[string]any{"content": "Write the test", "status": "completed"},
 			map[string]any{"content": "Fix it", "status": "in_progress"}}})
-		toolResult("toolu_t", "ok", false)
+		toolResult(td, "ok", false)
 		say("edited")
 		result("success", false, "")
 	case "slow":

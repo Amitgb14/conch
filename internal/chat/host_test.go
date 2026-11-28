@@ -467,3 +467,18 @@ func TestHostSaysATypedLineWasQueuedAndEnterResumes(t *testing.T) {
 		t.Fatal(l.resumes)
 	}
 }
+
+// A reply cut short by Stop was left streaming for ever: the turn's end
+// makes what streamed final.
+func TestHostTurnEndSettlesStreamingText(t *testing.T) {
+	r := runHost(t, "claude", "claudefake", HostOptions{Flush: 2 * time.Millisecond})
+	r.link.waitState(t, proto.ChatIdle)
+	r.send("slow")
+	waitFor(t, "work", func() bool { return r.link.count() > 0 })
+	r.link.cmds <- proto.ChatHostCommand{Op: proto.ChatCmdInterrupt}
+	r.link.waitState(t, proto.ChatIdle)
+	a, ok := r.link.find(kindIs(proto.ChatKindAssistant))
+	if !ok || a.Partial || a.Text != "working" {
+		t.Fatalf("%+v", a)
+	}
+}

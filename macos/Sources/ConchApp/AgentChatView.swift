@@ -23,6 +23,10 @@ final class AgentChatSession: ObservableObject {
     @Published var note = ""
     /// Work folds opened by hand, by their row's id.
     @Published var opened: Set<String> = []
+    /// Turns whose work is folded away under their footer.
+    @Published var folded: Set<Int> = []
+    /// Files on the message being written: absolute paths on this Mac.
+    @Published var files: [String] = []
     /// Whole outputs fetched with chat.output, by item.
     @Published var outputs: [String: String] = [:]
     /// A queued card being edited, and its text.
@@ -104,12 +108,14 @@ final class AgentChatSession: ObservableObject {
     /// The draft sent: Enter's way or ⌘Enter's (chatDispatch).
     func send(command: Bool) {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+        let sent = files
+        guard !text.isEmpty || !sent.isEmpty else { return }
         let d = chatDispatch(followUp: store.chatFollowUp, command: command, state: state)
         draft = ""
+        files = []
         note = d.note ?? ""
-        struct P: Encodable { var id: String; var text: String; var dispatch: String; var by: String }
-        let p = P(id: pane, text: text, dispatch: d.dispatch, by: "Mac")
+        struct P: Encodable { var id: String; var text: String; var files: [String]?; var dispatch: String; var by: String }
+        let p = P(id: pane, text: text.isEmpty ? "See the attached files." : text, files: sent.isEmpty ? nil : sent, dispatch: d.dispatch, by: "Mac")
         guard let c = conn else { return }
         Task {
             do {
@@ -119,6 +125,7 @@ final class AgentChatSession: ObservableObject {
                 }
             } catch {
                 draft = text // not lost
+                files = sent
                 note = "Not sent: \(error)"
             }
         }
@@ -234,6 +241,19 @@ struct AgentChatView: View {
 
     var squared: Bool { Theme.style == .jetbrains }
 
+    /// The rows, without the work of turns folded under their footer: what
+    /// was said stays.
+    var shownRows: [ChatRow] {
+        guard !model.folded.isEmpty else { return model.rows }
+        return model.rows.filter { r in
+            switch r {
+            case .work(let w): return !model.folded.contains(w.items.first?.turn ?? -1)
+            case .diff(let it), .todos(let it), .ask(let it): return !model.folded.contains(it.turn)
+            default: return true
+            }
+        }
+    }
+
     func messages(_ st: ChatSessionState) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -251,7 +271,7 @@ struct AgentChatView: View {
                         }
                         .frame(maxWidth: .infinity).padding(.top, 60)
                     }
-                    ForEach(model.rows) { r in row(r).id(r.id) }
+                    ForEach(shownRows) { r in row(r).id(r.id) }
                     if st.busy, !model.rows.contains(where: { if case .work(let w) = $0 { return w.running } else { return false } }) {
                         HStack(spacing: 6) {
                             ProgressView().controlSize(.mini)
@@ -280,27 +300,9 @@ struct AgentChatView: View {
     func row(_ r: ChatRow) -> some View {
         switch r {
         case .user(let it):
-            HStack {
-                Spacer(minLength: 60)
-                VStack(alignment: .trailing, spacing: 4) {
-                    Text(it.text ?? "").font(.ui(size: 13)).foregroundStyle(Theme.text).textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 6) {
-                        if it.meta?["steer"] == "true" {
-                            Text("steered into the turn").font(.ui(size: 11)).foregroundStyle(Theme.muted)
-                        }
-                        if let t = it.time { Text(clock(t)).font(.ui(size: 11)).foregroundStyle(Theme.muted) }
-                    }
-                }
-                .padding(.horizontal, 14).padding(.top, 10).padding(.bottom, 8)
-                .background(RoundedRectangle(cornerRadius: squared ? 6 : 12).fill(Theme.raise))
-                .frame(maxWidth: 580, alignment: .trailing)
-                .contextMenu { copyButton(it.text ?? "") }
-            }
+            UserBubble(item: it, squared: squared, clock: clock(_:), copy: copy(_:))
         case .assistant(let it):
-            MarkdownView(text: it.text ?? "").frame(maxWidth: .infinity, alignment: .leading)
-                .opacity(it.partial == true ? 0.85 : 1)
-                .contextMenu { copyButton(it.text ?? "") }
+            ReplyText(item: it, latest: it.id == model.t.list.last(where: { $0.kind == "assistant" })?.id, copy: copy(_:))
         case .work(let w):
             work(w)
         case .diff(let it):
@@ -340,23 +342,31 @@ struct AgentChatView: View {
         NSPasteboard.general.setString(s, forType: .string)
     }
 
-    /// A turn's footer: time, cost, files, then what can be done with it,
-    /// and a dashed rule before the next turn.
+    /// A turn's line under its reply — "Worked for 3m 24s · $0.38 · 2
+    /// files" — which folds the turn's work away and back, and a dashed
+    /// rule before the next turn. Copy is the reply's own.
     func footer(_ it: ChatItem, _ e: ChatTurnEnd) -> some View {
-        let said = model.t.list.filter { $0.turn == it.turn && $0.kind == "assistant" }.compactMap(\.text).joined(separator: "\n\n")
         let bad = e.stop == "failed" || e.stop == "agent_ended"
+        let folded = model.folded.contains(it.turn)
+        let hasWork = model.rows.contains { r in
+            if case .work(let w) = r { return w.items.first?.turn == it.turn }
+            return false
+        }
         return VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Text(chatTurnFooter(e)).font(.ui(size: 11.5)).foregroundStyle(bad ? Theme.err : Theme.muted)
-                    .lineLimit(2).textSelection(.enabled)
-                Spacer(minLength: 8)
-                if !said.isEmpty {
-                    Button { copy(said) } label: {
-                        HStack(spacing: 3) { LucideIcon("copy", color: Theme.muted, size: 10); Text("Copy") }
+            HStack(spacing: 6) {
+                Button {
+                    if folded { model.folded.remove(it.turn) } else { model.folded.insert(it.turn) }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(chatTurnLine(e)).font(.ui(size: 12)).foregroundStyle(bad ? Theme.err : Theme.muted)
+                            .lineLimit(2).multilineTextAlignment(.leading)
+                        if hasWork { LucideIcon(folded ? "chevron-right" : "chevron-down", color: Theme.muted, size: 10) }
                     }
-                    .buttonStyle(.plain).font(.ui(size: 11.5)).foregroundStyle(Theme.muted)
-                    .help("Copy what it said this turn")
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain).disabled(!hasWork)
+                .help(hasWork ? (folded ? "Show this turn's work" : "Fold this turn's work away") : "")
+                Spacer(minLength: 8)
             }
             Line().stroke(Theme.line, style: StrokeStyle(lineWidth: 1, dash: [4, 3])).frame(height: 1)
         }
@@ -372,88 +382,114 @@ struct AgentChatView: View {
         }
     }
 
-    /// A run of work as one boxed line — "Worked 3m 12s · read 6 files …"
-    /// — opening to each call.
+    /// A run of work as one faint line — "Worked for 3m 12s · read 6
+    /// files · ran 4 commands" — that pulses while a call runs, is ticked
+    /// when it is done, and opens to a line for each call.
     func work(_ w: ChatWork) -> some View {
         let id = "work:" + w.id
         let open = model.opened.contains(id) || w.running
-        return VStack(alignment: .leading, spacing: 0) {
+        return VStack(alignment: .leading, spacing: 2) {
             Button {
                 if model.opened.contains(id) { model.opened.remove(id) } else { model.opened.insert(id) }
             } label: {
-                HStack(spacing: 7) {
-                    if w.running {
-                        ProgressView().controlSize(.mini)
-                    } else {
-                        LucideIcon(open ? "chevron-down" : "chevron-right", color: Theme.muted, size: 10)
-                    }
+                HStack(spacing: 5) {
                     TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                        let s = w.summary(now: ctx.date)
-                        let head = s.components(separatedBy: " · ").first ?? s
-                        let rest = s.dropFirst(head.count)
-                        (Text(head).font(.ui(size: 12.5, weight: .semibold)).foregroundStyle(Theme.text)
-                            + Text(rest).font(.ui(size: 12.5)).foregroundStyle(Theme.text2))
-                            .lineLimit(1)
+                        Text(w.summary(now: ctx.date)).font(.ui(size: 13)).foregroundStyle(w.running ? Theme.text2 : Theme.muted).lineLimit(1)
                     }
-                    if w.failed > 0 {
-                        Text("· \(w.failed) failed").font(.ui(size: 12)).foregroundStyle(Theme.err)
+                    .modifier(Pulse(on: w.running))
+                    if !w.running {
+                        if w.failed > 0 {
+                            Text("· \(w.failed) failed").font(.ui(size: 12)).foregroundStyle(Theme.err)
+                        } else {
+                            LucideIcon("check", color: Theme.muted, size: 11)
+                        }
                     }
+                    LucideIcon("chevron-right", color: Theme.muted, size: 10).rotationEffect(.degrees(open ? 90 : 0))
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 12).padding(.vertical, 8)
+                .padding(.vertical, 3)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             if open {
-                Rectangle().fill(Theme.line).frame(height: 1)
-                VStack(alignment: .leading, spacing: 6) {
+                VStack(alignment: .leading, spacing: 0) {
                     ForEach(w.items) { it in callRow(it) }
                 }
-                .padding(.horizontal, 12).padding(.vertical, 8)
+                .padding(.leading, 2)
             }
         }
-        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.window))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line))
     }
 
+    /// One call on one line: its icon, a faint verb, what it acted on,
+    /// and at the right how long it took; its output a click away.
     func callRow(_ it: ChatItem) -> some View {
         let tool = it.tool
-        let status = it.endedAs.map { _ in "ended" } ?? tool?.status ?? ""
-        return VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 6) {
-                switch status {
-                case "completed": LucideIcon("check", color: Theme.ok, size: 11)
-                case "failed": LucideIcon("x", color: Theme.err, size: 11)
-                case "running": ProgressView().controlSize(.mini)
-                case "ended": LucideIcon("circle-slash", color: Theme.muted, size: 11)
-                default: LucideIcon("dot", color: Theme.muted, size: 11)
+        let (verb, target) = chatToolLine(it)
+        let failed = tool?.status == "failed"
+        let running = it.running
+        let out = model.outputs[it.id] ?? (it.kind == "reasoning" ? it.text : tool?.output) ?? ""
+        let open = model.opened.contains(it.id)
+        return VStack(alignment: .leading, spacing: 4) {
+            Button {
+                if open { model.opened.remove(it.id) } else if !out.isEmpty { model.opened.insert(it.id) }
+            } label: {
+                HStack(spacing: 8) {
+                    if running {
+                        ProgressView().controlSize(.mini).frame(width: 14)
+                    } else {
+                        LucideIcon(toolIcon(it), color: failed ? Theme.err.opacity(0.7) : Theme.muted, size: 13).frame(width: 14)
+                    }
+                    Text(verb).font(.ui(size: 13)).foregroundStyle(Theme.muted)
+                    if !target.isEmpty {
+                        Text(target).font(.ui(size: 13)).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
+                    }
+                    if it.endedAs == "agent_ended" {
+                        Text("ended with the agent").font(.ui(size: 12)).foregroundStyle(Theme.muted)
+                    } else if failed {
+                        Text("failed").font(.ui(size: 12)).foregroundStyle(Theme.err)
+                    }
+                    Spacer(minLength: 6)
+                    if let s = tool?.started, let e = tool?.ended, e > s {
+                        Text(chatDuration(e.timeIntervalSince(s))).font(.ui(size: 12).monospacedDigit()).foregroundStyle(Theme.muted)
+                    }
+                    if !out.isEmpty {
+                        LucideIcon("chevron-right", color: Theme.muted, size: 10).rotationEffect(.degrees(open ? 90 : 0))
+                    }
                 }
-                Text(it.kind == "reasoning" ? "Thinking" : (tool?.title ?? tool?.name ?? it.kind))
-                    .font(.ui(size: 12, design: it.kind == "reasoning" ? .default : .monospaced))
-                    .foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
-                if it.endedAs == "agent_ended" {
-                    Text("ended with the agent").font(.ui(size: 11)).foregroundStyle(Theme.muted)
+                .frame(minHeight: 26)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if open, !out.isEmpty {
+                ScrollView {
+                    Text(out.count > 20000 ? String(out.suffix(20000)) : out)
+                        .font(.ui(size: 12, design: .monospaced)).foregroundStyle(Theme.text2)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(8)
                 }
-                if let s = tool?.started, let e = tool?.ended, e > s {
-                    Spacer(minLength: 4)
-                    Text(chatDuration(e.timeIntervalSince(s))).font(.ui(size: 11)).foregroundStyle(Theme.muted)
+                .frame(maxHeight: 256)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Theme.raise))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line))
+                .padding(.leading, 22)
+                if tool?.more == true, model.outputs[it.id] == nil {
+                    Button("Show all \(ByteCountFormatter.string(fromByteCount: tool?.outputSize ?? 0, countStyle: .file))") { model.fetchOutput(it) }
+                        .buttonStyle(.link).font(.ui(size: 12)).padding(.leading, 22)
                 }
             }
-            let out = model.outputs[it.id] ?? (it.kind == "reasoning" ? it.text : tool?.output) ?? ""
-            if !out.isEmpty {
-                Text(out.count > 4000 ? String(out.suffix(4000)) : out)
-                    .font(.ui(size: 11, design: .monospaced)).foregroundStyle(Theme.text2)
-                    .lineLimit(model.opened.contains(it.id) ? nil : 6)
-                    .textSelection(.enabled)
-                    .padding(6).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 5).fill(Theme.raise))
-                    .onTapGesture { model.opened.insert(it.id) }
-                    .padding(.leading, 17)
-            }
-            if tool?.more == true, model.outputs[it.id] == nil {
-                Button("Show all \(ByteCountFormatter.string(fromByteCount: tool?.outputSize ?? 0, countStyle: .file))") { model.fetchOutput(it) }
-                    .buttonStyle(.link).font(.ui(size: 11)).padding(.leading, 17)
-            }
+        }
+    }
+
+    func toolIcon(_ it: ChatItem) -> String {
+        if it.kind == "reasoning" { return "lightbulb" }
+        switch it.tool?.kind {
+        case "read": return "file-text"
+        case "edit": return "pencil"
+        case "execute": return "terminal"
+        case "search": return "search"
+        case "fetch": return "globe"
+        case "subagent": return "bot"
+        default: return "wrench"
         }
     }
 
@@ -567,51 +603,53 @@ struct AgentChatView: View {
     /// context meter and send at its right; the keys and the agent's
     /// version under it.
     func composer(_ st: ChatSessionState) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            VStack(alignment: .leading, spacing: 10) {
+        let empty = model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && model.files.isEmpty
+        return VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 8) {
+                if !model.files.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(model.files, id: \.self) { f in
+                                HStack(spacing: 4) {
+                                    Image(systemName: "paperclip").font(.system(size: 10)).foregroundStyle(Theme.muted)
+                                    Text((f as NSString).lastPathComponent).font(.ui(size: 12)).foregroundStyle(Theme.text).lineLimit(1)
+                                    Button { model.files.removeAll { $0 == f } } label: { LucideIcon("x", color: Theme.muted, size: 9) }
+                                        .buttonStyle(.plain).help("Take it off")
+                                }
+                                .padding(.horizontal, 7).padding(.vertical, 3)
+                                .background(RoundedRectangle(cornerRadius: 6).fill(Theme.raise))
+                                .help(f)
+                            }
+                        }
+                    }
+                }
                 ChatInput(text: $model.draft, placeholder: placeholder(st),
                           onSend: { model.send(command: NSEvent.modifierFlags.contains(.command)) },
                           onEscape: {
                               guard st.busy else { return false }
                               model.stop()
                               return true
-                          })
-                    .frame(minHeight: 22, maxHeight: 160).fixedSize(horizontal: false, vertical: true)
+                          },
+                          onPasteFiles: { urls in model.files += urls.filter(\.isFileURL).map(\.path).filter { !model.files.contains($0) } })
+                    .frame(minHeight: 36, maxHeight: 160).fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 4)
                 HStack(spacing: 6) {
+                    attachButton
                     pills(st)
                     Spacer(minLength: 6)
                     if let c = st.context, c > 0 {
-                        Text("\(Int(c * 100))% of context").font(.ui(size: 11.5)).foregroundStyle(Theme.muted)
                         ZStack {
                             Circle().stroke(Theme.line, lineWidth: 2.5)
                             Circle().trim(from: 0, to: min(c, 1)).stroke(c > 0.8 ? Theme.err : Theme.accent, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
                                 .rotationEffect(.degrees(-90))
                         }
                         .frame(width: 14, height: 14)
+                        .help("Context: \(Int(c * 100))% used")
                     }
-                    if let label = chatStopLabel(st) {
-                        Button { model.stop() } label: {
-                            Text(label).font(.ui(size: 12, weight: .medium))
-                                .foregroundStyle(st.unresponsive == true ? Color.white : Theme.text)
-                                .padding(.horizontal, 10).padding(.vertical, 4)
-                                .background(RoundedRectangle(cornerRadius: 7).fill(st.unresponsive == true ? Theme.err : Theme.raise))
-                                .overlay(RoundedRectangle(cornerRadius: 7).stroke(Theme.line))
-                        }
-                        .buttonStyle(.plain)
-                        .help(st.unresponsive == true ? "It has not stopped: Force stop ends its process; the conversation is kept and resumes on the next message"
-                              : "The agent's own interrupt (esc)")
-                    }
-                    let empty = model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                    Button { model.send(command: false) } label: {
-                        Image(systemName: "arrow.up").font(.system(size: 12, weight: .bold)).foregroundStyle(Color.white)
-                            .frame(width: 26, height: 26)
-                            .background(Circle().fill(empty ? Theme.muted.opacity(0.5) : Theme.accent))
-                    }
-                    .buttonStyle(.plain).disabled(empty)
-                    .help(st.busy ? sendHint(st) : "Send (⏎)")
+                    sendOrStop(st, empty: empty)
                 }
             }
-            .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 9)
+            .padding(.horizontal, 8).padding(.top, 8).padding(.bottom, 7)
             .background(RoundedRectangle(cornerRadius: 12).fill(Theme.window))
             .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line2))
             .shadow(color: .black.opacity(0.04), radius: 3, y: 1)
@@ -629,6 +667,55 @@ struct AgentChatView: View {
                 Text(versionLine(st)).font(.ui(size: 11)).foregroundStyle(Theme.muted).lineLimit(1).truncationMode(.tail)
             }
             .padding(.horizontal, 4)
+        }
+    }
+
+    /// + : files on the message, by their paths — this Mac's files, so
+    /// only for an agent on this Mac; a remote one cannot read them there.
+    var attachButton: some View {
+        let local = model.machine == "local"
+        return Button {
+            let panel = NSOpenPanel()
+            panel.allowsMultipleSelection = true
+            panel.canChooseDirectories = false
+            panel.directoryURL = store.pane(model.key)?.cwd.map { URL(fileURLWithPath: $0) }
+            if panel.runModal() == .OK {
+                model.files += panel.urls.map(\.path).filter { !model.files.contains($0) }
+            }
+        } label: {
+            Image(systemName: "plus").font(.system(size: 12, weight: .medium)).foregroundStyle(local ? Theme.text2 : Theme.muted.opacity(0.5))
+                .frame(width: 24, height: 24).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).disabled(!local)
+        .help(local ? "Attach files" : "Attaching files reaches an agent on this Mac only, for now")
+    }
+
+    /// One button: the arrow sends what is written; with nothing written
+    /// while the agent works it is Stop (a filled square), and red Force
+    /// stop once the server says the agent did not stop.
+    @ViewBuilder
+    func sendOrStop(_ st: ChatSessionState, empty: Bool) -> some View {
+        if empty, st.busy {
+            let force = st.unresponsive == true
+            Button { model.stop() } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "square.fill").font(.system(size: 9)).foregroundStyle(Color.white)
+                    if force { Text("Force stop").font(.ui(size: 12, weight: .semibold)).foregroundStyle(Color.white) }
+                }
+                .frame(minWidth: 26, minHeight: 26).padding(.horizontal, force ? 9 : 0)
+                .background(Capsule().fill(force ? Theme.err : Theme.text))
+            }
+            .buttonStyle(.plain)
+            .help(force ? "It has not stopped: Force stop ends its process; the conversation is kept and resumes on the next message"
+                  : "Stop the agent (esc)")
+        } else {
+            Button { model.send(command: false) } label: {
+                Image(systemName: "arrow.up").font(.system(size: 12, weight: .bold)).foregroundStyle(Color.white)
+                    .frame(width: 26, height: 26)
+                    .background(Circle().fill(empty ? Theme.muted.opacity(0.45) : Theme.accent))
+            }
+            .buttonStyle(.plain).disabled(empty)
+            .help(st.busy ? sendHint(st) : "Send (⏎)")
         }
     }
 
@@ -657,7 +744,7 @@ struct AgentChatView: View {
             Menu {
                 Picker("Permissions", selection: Binding(get: { current }, set: { model.set(permission: $0) })) {
                     ForEach(chatPermissions.filter { perms.contains($0.id) }, id: \.id) { p in
-                        Text(p.label + " — " + chatPermissionDetail(p.id)).tag(p.id)
+                        Text(chatPermissionTitle(p.id) + " — " + chatPermissionDetail(p.id)).tag(p.id)
                     }
                 }
                 .pickerStyle(.inline).labelsHidden()
@@ -724,10 +811,12 @@ struct AgentChatView: View {
         // The pane's agent is known before the chat has loaded, and the
         // text view takes its placeholder once, when it is made.
         let who = st.label ?? store.pane(model.key)?.agent.map { store.agentTitle($0.name) } ?? "the agent"
+        // / for its commands, said only where it has some to offer.
+        let slash = (st.caps?.commands ?? []).isEmpty ? "" : ", / for its commands"
         switch st.state {
-        case "working", "blocked": return "Write a follow-up for \(who)…"
-        case "ended": return "Write to start \(who) again…"
-        default: return "Ask \(who) anything"
+        case "working", "blocked": return "Queue a message for \(who)\(slash)"
+        case "ended": return "Write to start \(who) again"
+        default: return "Ask \(who) anything\(slash)"
         }
     }
 
@@ -737,6 +826,123 @@ struct AgentChatView: View {
             return "⏎ queue · \(st.caps?.why?["steer"] ?? "it cannot be steered")"
         }
         return steerFirst ? "⏎ steer the turn · ⌘⏎ queue" : "⏎ queue · ⌘⏎ steer the turn"
+    }
+}
+
+// MARK: - rows
+
+/// A message of the person's: a bubble at the right, its time and Copy
+/// under it while the pointer is over it, as Orca's has them.
+struct UserBubble: View {
+    @Environment(\.conchTheme) private var look
+    let item: ChatItem
+    let squared: Bool
+    let clock: (Date) -> String
+    let copy: (String) -> Void
+    @State private var hover = false
+
+    var body: some View {
+        let _ = look
+        HStack {
+            Spacer(minLength: 60)
+            VStack(alignment: .trailing, spacing: 3) {
+                Text(item.text ?? "").font(.ui(size: 13)).foregroundStyle(Theme.text).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .background(RoundedRectangle(cornerRadius: squared ? 6 : 12).fill(Theme.raise))
+                    .overlay(RoundedRectangle(cornerRadius: squared ? 6 : 12).stroke(Theme.line.opacity(0.6)))
+                if !(item.files ?? []).isEmpty {
+                    HStack(spacing: 4) {
+                        ForEach(item.files ?? [], id: \.self) { f in
+                            Label((f as NSString).lastPathComponent, systemImage: "paperclip")
+                                .font(.ui(size: 11)).foregroundStyle(Theme.text2).lineLimit(1)
+                        }
+                    }
+                }
+                HStack(spacing: 8) {
+                    if item.meta?["steer"] == "true" {
+                        Text("steered into the turn").font(.ui(size: 11)).foregroundStyle(Theme.muted)
+                    }
+                    if let t = item.time { Text(clock(t)).font(.ui(size: 11).monospacedDigit()).foregroundStyle(Theme.muted) }
+                    HoverButton(icon: "copy", label: nil, help: "Copy") { copy(item.text ?? "") }
+                }
+                .frame(height: 18)
+                .opacity(hover || item.meta?["steer"] == "true" ? 1 : 0)
+            }
+            .frame(maxWidth: 580, alignment: .trailing)
+        }
+        .contentShape(Rectangle())
+        .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hover = h } }
+        .contextMenu { Button("Copy") { copy(item.text ?? "") } }
+    }
+}
+
+/// The agent's reply: plain text, Copy under it — always on the latest,
+/// on the others while the pointer is over them.
+struct ReplyText: View {
+    @Environment(\.conchTheme) private var look
+    let item: ChatItem
+    let latest: Bool
+    let copy: (String) -> Void
+    @State private var hover = false
+
+    var body: some View {
+        let _ = look
+        VStack(alignment: .leading, spacing: 2) {
+            MarkdownView(text: item.text ?? "").frame(maxWidth: .infinity, alignment: .leading)
+                .opacity(item.partial == true ? 0.85 : 1)
+            if item.partial != true {
+                HStack { HoverButton(icon: "copy", label: nil, help: "Copy") { copy(item.text ?? "") } }
+                    .frame(height: 20)
+                    .opacity(latest || hover ? 1 : 0)
+            }
+        }
+        .contentShape(Rectangle())
+        .onHover { h in withAnimation(.easeOut(duration: 0.12)) { hover = h } }
+        .contextMenu { Button("Copy") { copy(item.text ?? "") } }
+    }
+}
+
+/// A small faint button that darkens under the pointer.
+struct HoverButton: View {
+    @Environment(\.conchTheme) private var look
+    let icon: String
+    let label: String?
+    let help: String
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        let _ = look
+        Button(action: action) {
+            HStack(spacing: 3) {
+                LucideIcon(icon, color: hover ? Theme.text : Theme.muted, size: 11)
+                if let label { Text(label).font(.ui(size: 12)).foregroundStyle(hover ? Theme.text : Theme.muted) }
+            }
+            .padding(.horizontal, 4).padding(.vertical, 2)
+            .background(RoundedRectangle(cornerRadius: 5).fill(hover ? Theme.raise : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).help(help)
+        .onHover { hover = $0 }
+    }
+}
+
+/// Live work breathes, as Orca's does; still work does not.
+struct Pulse: ViewModifier {
+    let on: Bool
+    @State private var dim = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(on && dim ? 0.45 : 1)
+            .onAppear { start() }
+            .onChange(of: on) { _ in start() }
+    }
+
+    func start() {
+        guard on else { dim = false; return }
+        withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) { dim = true }
     }
 }
 
