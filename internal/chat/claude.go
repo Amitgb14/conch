@@ -23,7 +23,7 @@ import (
 //
 //	claude -p --input-format stream-json --output-format stream-json
 //	       --verbose --include-partial-messages --permission-prompts host
-//	       --permission-prompt-tool stdio
+//	       --permission-prompt-tool stdio --replay-user-messages
 //	       [--session-id UUID | --resume ID] [--model M] [--permission-mode P]
 //
 // Messages go in as {"type":"user"} lines; interrupts, permission mode
@@ -79,6 +79,7 @@ type claudeSession struct {
 	files    map[string]bool
 	why      string
 	done     chan struct{}
+	steers   map[string]bool // uuids of steered messages not yet given back
 }
 
 type claudeAsk struct {
@@ -156,7 +157,10 @@ func startClaude(ctx context.Context, o Options) (Session, error) {
 		// host names the host, this says the host is on stdio (the flag the
 		// Agent SDK passes; `claude --help` does not list it). Found with the
 		// real 2.1.332.
-		"--permission-prompt-tool", "stdio")
+		"--permission-prompt-tool", "stdio",
+		// Each message given back as it is taken in: how a steered message
+		// is known to have reached a turn of its own (Took).
+		"--replay-user-messages")
 	sid := o.Resume
 	if sid != "" {
 		argv = append(argv, "--resume", sid)
@@ -193,7 +197,7 @@ func startClaude(ctx context.Context, o Options) (Session, error) {
 	whyNot(&caps, "compact", "send /compact as a message")
 	plan := o.Plan
 	s := &claudeSession{p: p, ev: newEvents(), ids: newIDs(), pending: map[string]chan claudeResponse{},
-		asks: map[string]claudeAsk{}, blocks: map[int]*proto.ChatItem{}, tools: map[string]*proto.ChatItem{},
+		asks: map[string]claudeAsk{}, blocks: map[int]*proto.ChatItem{}, tools: map[string]*proto.ChatItem{}, steers: map[string]bool{},
 		files: map[string]bool{}, done: make(chan struct{}),
 		info: Info{Session: sid, Version: version, Model: o.Model, Permission: o.Permission, Plan: &plan, Caps: &caps}}
 	go s.read()
@@ -312,7 +316,13 @@ func (s *claudeSession) Steer(text string) error {
 	if !running {
 		return errors.New("no turn is running to steer")
 	}
-	return s.p.send(userLine(text, nil))
+	id := NewUUID()
+	s.mu.Lock()
+	s.steers[id] = true
+	s.mu.Unlock()
+	line := userLine(text, nil)
+	line["uuid"] = id
+	return s.p.send(line)
 }
 
 func (s *claudeSession) Rewind(string) error {
@@ -480,6 +490,9 @@ type claudeLine struct {
 	// init
 	Model          string `json:"model"`
 	PermissionMode string `json:"permissionMode"`
+	// a message given back (--replay-user-messages)
+	UUID     string `json:"uuid"`
+	IsReplay bool   `json:"isReplay"`
 	// result
 	DurationMS int64   `json:"duration_ms"`
 	Cost       float64 `json:"total_cost_usd"`
@@ -562,6 +575,16 @@ func (s *claudeSession) line(l claudeLine) {
 	case "assistant":
 		s.assistant(l)
 	case "user":
+		if l.IsReplay {
+			s.mu.Lock()
+			took := s.steers[l.UUID]
+			delete(s.steers, l.UUID)
+			s.mu.Unlock()
+			if took {
+				s.ev.emit(Event{Took: true})
+			}
+			return
+		}
 		s.toolResults(l)
 	case "result":
 		s.result(l)

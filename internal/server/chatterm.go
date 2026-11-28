@@ -411,7 +411,10 @@ func (s *Server) termSubscribe(c *client, e *entry, p proto.ChatSubscribeParams)
 		}
 	}
 	st := termState(info)
+	// Under the room's lock: the transcript reader sets the turns too.
+	r.mu.Lock()
 	st.Turn = len(t.userSeqs)
+	r.mu.Unlock()
 	b.State = &st
 	return b, nil
 }

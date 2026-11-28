@@ -30,6 +30,10 @@ type Event struct {
 	Problem string
 	// Settled is an approval or question the agent stopped waiting for.
 	Settled string
+	// Took says the agent took in the oldest steered message it had not
+	// yet, now: within the turn running, or — the turn it was typed in
+	// having ended first — as the start of one of its own.
+	Took bool
 }
 
 // Info is what a session runs with. An empty field is unchanged.

@@ -378,6 +378,37 @@ func TestHostSteersARunningTurn(t *testing.T) {
 	}
 }
 
+// Claude Code takes a steered message at its next tool step; a turn with
+// none finishes first and answers it as a turn of its own. The message is
+// then that turn's, not the one it was typed in — as the real 2.1.332
+// does, which says so by echoing it (--replay-user-messages).
+func TestHostSteerTakenAfterTheTurnMovesToItsTurn(t *testing.T) {
+	r := runHost(t, "claude", "claudefake", HostOptions{})
+	r.link.waitState(t, proto.ChatIdle)
+	r.send("list")
+	r.link.waitState(t, proto.ChatWorking)
+	waitFor(t, "work", func() bool { return r.link.count() > 0 })
+	r.link.cmds <- proto.ChatHostCommand{Op: proto.ChatCmdSteer, Text: "and stop"}
+	waitFor(t, "the answer", func() bool {
+		_, ok := r.link.find(func(it proto.ChatItem) bool { return it.Text == "you said: and stop" })
+		return ok
+	})
+	a, _ := r.link.find(func(it proto.ChatItem) bool { return it.Text == "you said: and stop" })
+	waitFor(t, "the message moved", func() bool {
+		u, _ := r.link.find(func(it proto.ChatItem) bool { return it.Kind == proto.ChatKindUser && it.Text == "and stop" })
+		return u.Turn == a.Turn && a.Turn == 2 && u.Meta["steer"] == "true"
+	})
+	// Taken within its turn, a steer stays there.
+	r.send("slow")
+	waitFor(t, "slow", func() bool { return r.link.state().Turn == 3 && r.link.state().State == proto.ChatWorking })
+	r.link.cmds <- proto.ChatHostCommand{Op: proto.ChatCmdSteer, Text: "b.go"}
+	waitFor(t, "heard", func() bool {
+		u, _ := r.link.find(func(it proto.ChatItem) bool { return it.Kind == proto.ChatKindUser && it.Text == "b.go" })
+		h, ok := r.link.find(func(it proto.ChatItem) bool { return it.Text == "heard: b.go" })
+		return ok && u.Turn == 3 && h.Turn == 3
+	})
+}
+
 func TestHostResumeAsksTheJournalFirst(t *testing.T) {
 	l := newFakeLink()
 	l.turn = 7

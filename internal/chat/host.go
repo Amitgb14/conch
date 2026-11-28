@@ -87,11 +87,15 @@ type host struct {
 	// turn's end makes it final, or a reply cut short by Stop would stay
 	// streaming for ever.
 	streaming map[string]proto.ChatItem
-	stopAt    time.Time // when an interrupt was asked, zero when none
-	input     []rune
-	queued    []string // typed with no server to queue them
-	paused    bool     // the server said its queue is paused
-	midLine   bool
+	// steers are steered messages the agent has not said it took in yet,
+	// oldest first; carry those it took between its turns, for the turn
+	// it begins next.
+	steers, carry []proto.ChatItem
+	stopAt        time.Time // when an interrupt was asked, zero when none
+	input         []rune
+	queued        []string // typed with no server to queue them
+	paused        bool     // the server said its queue is paused
+	midLine       bool
 }
 
 // RunHost runs a host until ctx ends or the person leaves.
@@ -243,6 +247,21 @@ func (h *host) event(ev Event) {
 			h.state.State, h.state.Turn = proto.ChatWorking, h.turn
 			h.report()
 			h.status(pane.StatusWorking, "", "")
+			for _, it := range h.carry {
+				h.moveTo(it, h.turn)
+			}
+			h.carry = nil
+		}
+	case ev.Took:
+		if len(h.steers) == 0 {
+			return
+		}
+		it := h.steers[0]
+		h.steers = h.steers[1:]
+		if h.state.State == proto.ChatWorking || h.state.State == proto.ChatBlocked {
+			h.moveTo(it, h.turn)
+		} else {
+			h.carry = append(h.carry, it)
 		}
 	case ev.Ended != nil:
 		h.turnEnded(*ev.Ended)
@@ -380,6 +399,15 @@ func askTitle(it proto.ChatItem) string {
 }
 
 // put sends an item to the server.
+// moveTo puts a steered message in the turn that took it in.
+func (h *host) moveTo(it proto.ChatItem, turn int) {
+	if it.Turn == turn {
+		return
+	}
+	it.Turn = turn
+	h.put(it)
+}
+
 func (h *host) put(it proto.ChatItem) {
 	if h.o.Link != nil {
 		h.o.Link.Event(proto.ChatHostEventParams{ID: h.o.Pane, Items: []proto.ChatItem{it}})
@@ -524,8 +552,14 @@ func (h *host) command(ctx context.Context, c proto.ChatHostCommand) {
 			h.note("Not steered: " + err.Error())
 			return
 		}
-		h.put(proto.ChatItem{ID: h.ids.next("u"), Turn: h.turn, Kind: proto.ChatKindUser, Time: time.Now(), Text: c.Text,
-			Meta: map[string]string{"steer": "true"}})
+		u := proto.ChatItem{ID: h.ids.next("u"), Turn: h.turn, Kind: proto.ChatKindUser, Time: time.Now(), Text: c.Text,
+			Meta: map[string]string{"steer": "true"}}
+		h.put(u)
+		// Kept to move, should the agent answer it in a turn of its own;
+		// an agent that never says it took one leaves a few here at most.
+		if h.steers = append(h.steers, u); len(h.steers) > 16 {
+			h.steers = h.steers[1:]
+		}
 		h.printf("\x1b[1m›\x1b[0m %s \x1b[2m(steer)\x1b[0m\n", sanitize(c.Text))
 	case proto.ChatCmdInterrupt:
 		if h.sess == nil || (h.state.State != proto.ChatWorking && h.state.State != proto.ChatBlocked) {

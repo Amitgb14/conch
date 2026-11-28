@@ -13,6 +13,13 @@
 //	edit    edits a.go and writes its todo list
 //	slow    streams a little, then works until interrupted; a message
 //	        sent meanwhile is heard within the turn
+//	list    streams a list with no tool step, so a message sent meanwhile
+//	        is answered as a turn of its own once it ends, as Claude Code
+//	        does
+//
+// With --replay-user-messages each message is echoed, with its uuid, when
+// it is taken in.
+//
 //	exit    exits mid-turn, saying why on stderr
 //	fail    ends the turn with an error
 //	*       "you said: ..."
@@ -41,13 +48,14 @@ var (
 	nextReq int
 	// interrupted and steered are the slow turn's to hear.
 	interrupted = make(chan struct{}, 1)
-	steered     = make(chan string, 4)
+	steered     = make(chan steer, 4)
+	replay      bool
 	busy        bool
 	// stdioPrompts: as the real Claude Code (2.1.332), a prompt reaches the
 	// host as can_use_tool only with --permission-prompt-tool stdio; with
 	// --permission-prompts host alone it is denied and nothing is asked.
 	stdioPrompts bool
-	busyMu      sync.Mutex
+	busyMu       sync.Mutex
 	// mode is the permission mode it was started in or last set to, said
 	// at each turn's start as the real one does.
 	mode   = "manual"
@@ -90,6 +98,9 @@ func main() {
 		if a == "--permission-mode" && i+1 < len(os.Args) {
 			mode = os.Args[i+1]
 		}
+		if a == "--replay-user-messages" {
+			replay = true
+		}
 		if a == "--permission-prompt-tool" && i+1 < len(os.Args) && os.Args[i+1] == "stdio" {
 			stdioPrompts = true
 		}
@@ -117,17 +128,35 @@ func main() {
 			}
 		case "user":
 			text := userText(m)
+			uuid, _ := m["uuid"].(string)
 			busyMu.Lock()
 			was := busy
 			busy = true
 			busyMu.Unlock()
 			if was {
-				steered <- text
+				steered <- steer{text, uuid}
 				continue
 			}
-			go turn(text)
+			go func() {
+				echo(text, uuid)
+				turn(text)
+			}()
 		}
 	}
+}
+
+type steer struct{ text, uuid string }
+
+// echo is --replay-user-messages: a message given back as it is taken in.
+func echo(text, uuid string) {
+	if !replay {
+		return
+	}
+	if uuid == "" {
+		uuid = fmt.Sprintf("echo-%d", edits.Add(1))
+	}
+	send(map[string]any{"type": "user", "session_id": session, "parent_tool_use_id": nil, "uuid": uuid, "isReplay": true,
+		"message": map[string]any{"role": "user", "content": text}})
 }
 
 func userText(m map[string]any) string {
@@ -289,8 +318,27 @@ func turn(text string) {
 				result("error_during_execution", true, "")
 				return
 			case s := <-steered:
-				say("heard: " + s)
+				echo(s.text, s.uuid)
+				say("heard: " + s.text)
 				result("success", false, "")
+				return
+			}
+		}
+	case "list":
+		stream(0, "text", "1. one", "\n2. two")
+		time.Sleep(300 * time.Millisecond)
+		say("1. one\n2. two")
+		result("success", false, "")
+		// What came meanwhile was not heard; each is a turn of its own now.
+		for {
+			select {
+			case s := <-steered:
+				busyMu.Lock()
+				busy = true
+				busyMu.Unlock()
+				echo(s.text, s.uuid)
+				turn(s.text)
+			default:
 				return
 			}
 		}
