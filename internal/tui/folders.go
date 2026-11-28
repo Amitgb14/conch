@@ -239,7 +239,7 @@ func (m *Model) putInFolder(machine, projectID string, section nodeKind, name st
 func (m *Model) takeOutOfFolders(machine, projectID string, section nodeKind, p proto.PaneInfo) bool {
 	key := folderKey(machine, projectID, section)
 	fs, out := m.folders[key], false
-	panes := m.sectionPanes(machine, projectID, section)
+	panes := m.allSectionPanes(machine, projectID, section)
 	for i := range fs {
 		taken := map[string]bool{}
 		for _, c := range fs[i].claims(panes, taken) {

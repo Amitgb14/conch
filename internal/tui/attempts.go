@@ -112,6 +112,7 @@ func (m *Model) receiveAttempts(msg attemptsDoneMsg) tea.Cmd {
 		if mach != nil && mach.paneIndex(info.ID) < 0 {
 			mach.panes = append(mach.panes, info)
 		}
+		m.joinSpace(msg.machine, info.ProjectID, info.ID)
 	}
 	switch {
 	case len(msg.panes) == 0:

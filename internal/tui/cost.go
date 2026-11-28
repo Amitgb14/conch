@@ -110,14 +110,16 @@ func (m Model) projectUsage(mid, projectID string) usage {
 	return u
 }
 
-// looseUsage sums the agents that belong to no project (the CLI group).
+// looseUsage sums the agents that belong to no project (the CLI group) in
+// the workspace on screen.
 func (m Model) looseUsage(mid string) usage {
 	var u usage
 	mach := m.machine(mid)
 	if mach == nil {
 		return u
 	}
-	for _, p := range mach.panes {
+	_, panes := m.shown(mach)
+	for _, p := range panes {
 		if p.ProjectID == "" {
 			u.add(p)
 		}

@@ -104,8 +104,11 @@ func (m Model) queueItemsAll() []queueItem {
 		if mach.state != stateOnline {
 			continue // its panes and branches are a stale cache
 		}
+		// Only what the workspace on screen shows: another's finished
+		// agents are not this one's to review.
+		projects, panes := m.shown(mach)
 		// Agents first: they hold the branch's place in the queue.
-		for _, p := range mach.panes {
+		for _, p := range panes {
 			if p.Agent == nil || !p.Agent.NeedsAttention() {
 				continue
 			}
@@ -157,7 +160,7 @@ func (m Model) queueItemsAll() []queueItem {
 			items = append(items, it)
 		}
 		// Then branches carrying work nobody has shipped or committed.
-		for _, proj := range mach.projects {
+		for _, proj := range projects {
 			worktrees := map[string]*proto.WorktreeInfo{}
 			for i := range proj.Worktrees {
 				if w := &proj.Worktrees[i]; w.Branch != "" {

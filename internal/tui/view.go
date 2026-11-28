@@ -927,8 +927,24 @@ func (m Model) sectionPanes(mid, projectID string, kind nodeKind) []proto.PaneIn
 	if mach == nil {
 		return nil
 	}
+	_, panes := m.shown(mach) // a workspace's page lists only its own
+	return m.sectionAmong(mid, projectID, kind, panes)
+}
+
+// allSectionPanes is sectionPanes in every workspace: what a folder's
+// members are matched against, since a folder is shared by all of them.
+func (m Model) allSectionPanes(mid, projectID string, kind nodeKind) []proto.PaneInfo {
+	mach := m.machine(mid)
+	if mach == nil {
+		return nil
+	}
+	return m.sectionAmong(mid, projectID, kind, mach.panes)
+}
+
+// sectionAmong picks a section's panes out of panes.
+func (m Model) sectionAmong(mid, projectID string, kind nodeKind, panes []proto.PaneInfo) []proto.PaneInfo {
 	var out []proto.PaneInfo
-	for _, p := range mach.panes {
+	for _, p := range panes {
 		known := p.ProjectID != "" && m.project(mid, p.ProjectID) != nil
 		if projectID == "" && known || projectID != "" && p.ProjectID != projectID {
 			continue
