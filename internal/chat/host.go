@@ -554,6 +554,16 @@ func (h *host) command(ctx context.Context, c proto.ChatHostCommand) {
 		h.settled(it)
 		h.printf("\x1b[2m%s → %s\x1b[0m\n", sanitize(askTitle(it)), sanitize(answerText(it, *c.Answer)))
 		h.drawPrompt()
+	case proto.ChatCmdRewind:
+		if h.sess == nil || h.state.State == proto.ChatWorking || h.state.State == proto.ChatBlocked {
+			h.note("Not rewound: stop the turn running first.")
+			return
+		}
+		if err := h.sess.Rewind(c.Item); err != nil {
+			h.note("Not rewound: " + err.Error())
+			return
+		}
+		h.note("The conversation was taken back to before that message.")
 	case proto.ChatCmdSet:
 		if c.Set == nil || h.sess == nil {
 			return

@@ -43,6 +43,9 @@ func ChatBackend(ad Adapter) (backend, why string) {
 type ChatLaunch struct {
 	Args, Prompt, Resume, Model, Permission string
 	Plan                                    bool
+	// Fork forks Resume, through ForkAt where it is set.
+	Fork   bool
+	ForkAt string
 }
 
 // ChatCommand is the command a Chat session of ad runs in its pane.
@@ -79,6 +82,12 @@ func ChatCommand(ad Adapter, shell string, l ChatLaunch) ([]string, error) {
 	}
 	if l.Plan {
 		line += " -plan"
+	}
+	if l.Fork {
+		line += " -fork"
+		if l.ForkAt != "" {
+			line += " -fork-at " + ShellQuote(l.ForkAt)
+		}
 	}
 	line += " -- " + agent
 	if args := strings.TrimSpace(l.Args); args != "" {

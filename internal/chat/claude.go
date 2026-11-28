@@ -93,7 +93,8 @@ type claudeResponse struct {
 	body json.RawMessage
 }
 
-func newUUID() string {
+// NewUUID is a random version 4 UUID: a new Claude Code session's id.
+func NewUUID() string {
 	b := make([]byte, 16)
 	_, _ = rand.Read(b)
 	b[6] = b[6]&0x0f | 0x40
@@ -153,8 +154,13 @@ func startClaude(ctx context.Context, o Options) (Session, error) {
 	sid := o.Resume
 	if sid != "" {
 		argv = append(argv, "--resume", sid)
+		if o.Fork {
+			// conch forks a Claude Code conversation by copying what it
+			// saved under a new id and resuming that (internal/server).
+			return nil, errors.New("Claude Code is forked by conch copying its conversation, not by the backend")
+		}
 	} else {
-		sid = newUUID()
+		sid = NewUUID()
 		argv = append(argv, "--session-id", sid)
 	}
 	if o.Model != "" {
@@ -172,9 +178,12 @@ func startClaude(ctx context.Context, o Options) (Session, error) {
 		return nil, err
 	}
 	caps := proto.ChatCaps{Interrupt: true, Steer: true, Plan: true, SetModel: true, Subagents: true, Images: true,
+		Fork: true, ForkLatest: true,
 		Permissions: []string{proto.ChatPermAsk, proto.ChatPermAcceptEdits, proto.ChatPermAuto, proto.ChatPermFull}}
-	whyNot(&caps, "rewind", "conch cannot rewind a Claude Code conversation yet")
-	whyNot(&caps, "fork", "conch cannot fork a Claude Code conversation yet")
+	// --fork-session forks a whole conversation, and nothing in the CLI
+	// takes one back: conch restores the files from its checkpoints.
+	whyNot(&caps, "rewind", "Claude Code's CLI cannot take its conversation back to an earlier turn; conch can put the files back")
+	whyNot(&caps, "fork_latest", "Claude Code forks a conversation whole, so only from its latest turn")
 	whyNot(&caps, "compact", "send /compact as a message")
 	plan := o.Plan
 	s := &claudeSession{p: p, ev: newEvents(), ids: newIDs(), pending: map[string]chan claudeResponse{},
@@ -298,6 +307,10 @@ func (s *claudeSession) Steer(text string) error {
 		return errors.New("no turn is running to steer")
 	}
 	return s.p.send(userLine(text, nil))
+}
+
+func (s *claudeSession) Rewind(string) error {
+	return errors.New("Claude Code's CLI cannot take its conversation back to an earlier turn")
 }
 
 func (s *claudeSession) Interrupt() error {

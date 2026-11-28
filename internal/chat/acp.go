@@ -176,6 +176,10 @@ func (s *acpSession) Steer(string) error {
 	return errors.New("the Agent Client Protocol cannot add to a running turn")
 }
 
+func (s *acpSession) Rewind(string) error {
+	return errors.New("the Agent Client Protocol cannot rewind a conversation")
+}
+
 func (s *acpSession) Interrupt() error {
 	s.mu.Lock()
 	sid := s.sid

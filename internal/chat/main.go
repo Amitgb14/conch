@@ -21,9 +21,9 @@ import (
 const usage = "usage: conch chat -backend claude|codex|acp [-agent NAME] [-label LABEL] [-prompt TEXT] [-resume SESSION] [-model M] [-permission P] [-plan] -- COMMAND [ARGS...]"
 
 type mainFlags struct {
-	agent, label, backend, prompt, resume, model, permission string
-	plan                                                     bool
-	env, command                                             []string
+	agent, label, backend, prompt, resume, model, permission, forkAt string
+	plan, fork                                                       bool
+	env, command                                                     []string
 }
 
 func parseMain(args []string) (mainFlags, error) {
@@ -49,6 +49,8 @@ func parseMain(args []string) (mainFlags, error) {
 	fs.StringVar(&f.model, "model", "", "the model to start with")
 	fs.StringVar(&f.permission, "permission", "", "ask, accept_edits, auto or full")
 	fs.BoolVar(&f.plan, "plan", false, "start in plan mode")
+	fs.BoolVar(&f.fork, "fork", false, "fork -resume's conversation rather than continue it")
+	fs.StringVar(&f.forkAt, "fork-at", "", "fork through this turn (the agent's own name for it)")
 	if err := fs.Parse(own); err != nil {
 		return mainFlags{}, fmt.Errorf("%v\n%s", err, usage)
 	}
@@ -68,6 +70,9 @@ func parseMain(args []string) (mainFlags, error) {
 	}
 	if strings.HasPrefix(f.resume, "-") {
 		return mainFlags{}, fmt.Errorf("%q is not a session id", f.resume)
+	}
+	if f.fork && f.resume == "" {
+		return mainFlags{}, errors.New("-fork needs -resume: the conversation to fork")
 	}
 	// NAME=value words before the program, as a shell would take them.
 	for len(command) > 0 && assignment(command[0]) {
@@ -121,7 +126,7 @@ func Main(args []string) error {
 
 	o := HostOptions{Agent: f.agent, Label: f.label, Backend: f.backend, Prompt: f.prompt, In: in, Out: out,
 		Start: Options{Argv: f.command, Env: append(os.Environ(), f.env...), Dir: dir, Resume: f.resume,
-			Model: f.model, Permission: f.permission, Plan: f.plan}}
+			Model: f.model, Permission: f.permission, Plan: f.plan, Fork: f.fork, ForkAt: f.forkAt}}
 	if sock := os.Getenv("CONCH_SOCKET"); sock != "" {
 		link := NewServerLink(sock, 5*time.Second)
 		defer link.Close()

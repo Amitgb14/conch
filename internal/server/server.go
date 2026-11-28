@@ -2151,7 +2151,7 @@ func (s *Server) start(cp proto.PaneCreateParams, old *entry, prep func(*entry))
 		}
 		if cp.Chat {
 			cmd, err := adapter.ChatCommand(ad, config.DefaultShell(), adapter.ChatLaunch{Args: cp.AgentArgs, Prompt: cp.Prompt,
-				Resume: cp.ChatResume, Permission: s.chatPermission(cp.ChatPermission)})
+				Resume: cp.ChatResume, Permission: s.chatPermission(cp.ChatPermission), Fork: cp.ChatFork, ForkAt: cp.ChatForkAt})
 			if err != nil {
 				return proto.PaneInfo{}, proto.Errorf(proto.ErrBadRequest, "%v", err)
 			}

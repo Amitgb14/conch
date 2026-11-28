@@ -482,3 +482,24 @@ func TestHostTurnEndSettlesStreamingText(t *testing.T) {
 		t.Fatalf("%+v", a)
 	}
 }
+
+func TestHostRewindsOnlyWhenNotWorking(t *testing.T) {
+	r := runHost(t, "codex", "codexfake", HostOptions{})
+	r.link.waitState(t, proto.ChatIdle)
+	r.send("slow")
+	r.link.waitState(t, proto.ChatWorking)
+	r.link.cmds <- proto.ChatHostCommand{Op: proto.ChatCmdRewind, Item: "turn-1"}
+	waitFor(t, "refused", func() bool {
+		_, ok := r.link.find(func(it proto.ChatItem) bool { return strings.HasPrefix(it.Text, "Not rewound: stop the turn") })
+		return ok
+	})
+	r.link.cmds <- proto.ChatHostCommand{Op: proto.ChatCmdInterrupt}
+	r.link.waitState(t, proto.ChatIdle)
+	r.link.cmds <- proto.ChatHostCommand{Op: proto.ChatCmdRewind, Item: "turn-1"}
+	waitFor(t, "rewound", func() bool {
+		_, ok := r.link.find(func(it proto.ChatItem) bool {
+			return it.Text == "The conversation was taken back to before that message."
+		})
+		return ok
+	})
+}

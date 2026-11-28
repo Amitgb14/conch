@@ -59,6 +59,8 @@ type chatRoom struct {
 	// term is set for a Terminal session's room: read from its transcript
 	// (chatterm.go), with no host.
 	term *termRoom
+	// cwd is the agent's folder: where checkpoints are made (chatrewind.go).
+	cwd string
 }
 
 func newChatHub(configDir string) *chatHub {
@@ -182,6 +184,11 @@ func (r *chatRoom) busyLocked() bool {
 
 // sendLocked hands a message to the host as a turn of its own.
 func (r *chatRoom) sendLocked(text string, files []string) bool {
+	if r.host == nil {
+		return false
+	}
+	// The files as they are before the turn, for it to be undone.
+	r.checkpointLocked(r.state.Turn + 1)
 	if !r.commandLocked(proto.ChatHostCommand{Op: proto.ChatCmdSend, Text: text, Files: files}) {
 		return false
 	}
@@ -314,6 +321,7 @@ func (s *Server) chatHostAttach(c *client, p proto.ChatHostAttachParams) (proto.
 	r.state = p.State
 	r.state.Attached, r.state.Paused, r.state.PausedWhy = true, paused, why
 	r.host = c
+	r.cwd = e.dir
 	if p.Fresh {
 		r.sent = false
 		r.pauseLocked("conch chat started again")
@@ -348,6 +356,7 @@ func (s *Server) chatHostEvent(c *client, p proto.ChatHostEventParams) *proto.Er
 		if r.j == nil {
 			continue
 		}
+		r.markCheckpointLocked(&it)
 		stored, err := r.j.Put(it)
 		if err != nil {
 			log.Printf("chat %s: %v", r.pane, err)
@@ -737,6 +746,24 @@ func (s *Server) chatDispatch(c *client, msg proto.Message) (any, *proto.Error, 
 			return nil, perr, true
 		}
 		return struct{}{}, s.chatSet(p), true
+	case proto.MethodChatRestore, proto.MethodChatRewind:
+		p, perr := decode[proto.ChatTurnParams](msg)
+		if perr != nil {
+			return nil, perr, true
+		}
+		if msg.Method == proto.MethodChatRestore {
+			r, perr := s.chatRestore(p)
+			return r, perr, true
+		}
+		r, perr := s.chatRewind(p)
+		return r, perr, true
+	case proto.MethodChatFork:
+		p, perr := decode[proto.ChatTurnParams](msg)
+		if perr != nil {
+			return nil, perr, true
+		}
+		info, perr := s.chatFork(p)
+		return info, perr, true
 	case proto.MethodChatOutput:
 		p, perr := decode[proto.ChatOutputParams](msg)
 		if perr != nil {

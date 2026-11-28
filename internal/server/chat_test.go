@@ -435,3 +435,182 @@ func TestAgentStatusSaysChat(t *testing.T) {
 		}
 	}
 }
+
+// gitRepo makes dir a repository with one commit.
+func gitRepo(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	for name, body := range files {
+		os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644)
+	}
+	cmd := exec.Command("sh", "-c", "git init -q -b main && git -c user.email=t@t -c user.name=t add -A && git -c user.email=t@t -c user.name=t commit -qm init")
+	cmd.Dir = dir
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+}
+
+func readFile(dir, name string) string {
+	b, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		return "<gone>"
+	}
+	return string(b)
+}
+
+func encodeClaudeDir(dir string) string {
+	var b strings.Builder
+	for _, c := range dir {
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' {
+			b.WriteRune(c)
+		} else {
+			b.WriteByte('-')
+		}
+	}
+	return b.String()
+}
+
+// Checkpoints, rewind and fork with Claude Code: a checkpoint before each
+// turn, named on its line; the files restored from it, what was there
+// saved first; a rewind refused with nothing touched, since Claude Code
+// cannot take its conversation back; and a fork from the latest turn on a
+// branch of its own, its conversation copied under a new id.
+func TestChatClaudeCheckpointsRestoreAndFork(t *testing.T) {
+	fake := buildTool(t, "claudefake")
+	c, dir, _ := chatServer(t)
+	cwd, _ := filepath.EvalSymlinks(t.TempDir())
+	gitRepo(t, cwd, map[string]string{"a.txt": "v1\n"})
+	bin := filepath.Join(os.Getenv("HOME"), ".local", "bin")
+	os.MkdirAll(bin, 0o700)
+	b, _ := os.ReadFile(fake)
+	os.WriteFile(filepath.Join(bin, "claude"), b, 0o700)
+	var info proto.PaneInfo
+	if err := chatCall(t, c, proto.MethodPaneCreate, proto.PaneCreateParams{Agent: "claude", Chat: true, Cwd: cwd}, &info); err != nil {
+		t.Fatal(err)
+	}
+	v := subscribeChat(t, c, info.ID)
+	waitChat(t, "the host", func() bool { return v.st().Attached && v.st().State == proto.ChatIdle })
+	session := v.st().Session
+	chatCall(t, c, proto.MethodChatSend, proto.ChatSendParams{ID: info.ID, Text: "hello"}, nil)
+	var end proto.ChatItem
+	waitChat(t, "turn 1's line", func() bool {
+		var ok bool
+		end, ok = v.find(func(it proto.ChatItem) bool { return it.Kind == proto.ChatKindTurn && it.Turn == 1 })
+		return ok
+	})
+	if want := "refs/conch/checkpoints/claude-" + session + "/1"; end.End.Checkpoint != want {
+		t.Fatalf("checkpoint %q, want %q", end.End.Checkpoint, want)
+	}
+	waitChat(t, "idle", func() bool { return v.st().State == proto.ChatIdle })
+
+	// The turn's edits, as an agent would leave them.
+	os.WriteFile(filepath.Join(cwd, "a.txt"), []byte("v2\n"), 0o644)
+	os.WriteFile(filepath.Join(cwd, "new.txt"), []byte("made\n"), 0o644)
+	var res proto.ChatRestoreResult
+	if err := chatCall(t, c, proto.MethodChatRestore, proto.ChatTurnParams{ID: info.ID, Turn: 1}, &res); err != nil {
+		t.Fatal(err)
+	}
+	if readFile(cwd, "a.txt") != "v1\n" || readFile(cwd, "new.txt") != "<gone>" || !strings.HasPrefix(res.Stash, "refs/conch/stash/") {
+		t.Fatalf("a %q new %q stash %q", readFile(cwd, "a.txt"), readFile(cwd, "new.txt"), res.Stash)
+	}
+	if err := exec.Command("git", "-C", cwd, "rev-parse", "--verify", "-q", res.Stash).Run(); err != nil {
+		t.Fatal("what was there was not saved")
+	}
+	if err := chatCall(t, c, proto.MethodChatRestore, proto.ChatTurnParams{ID: info.ID, Turn: 9}, nil); err == nil {
+		t.Fatal("restored a turn with no checkpoint")
+	}
+
+	// Claude Code cannot take its conversation back: refused, untouched.
+	os.WriteFile(filepath.Join(cwd, "a.txt"), []byte("v3\n"), 0o644)
+	err := chatCall(t, c, proto.MethodChatRewind, proto.ChatTurnParams{ID: info.ID, Turn: 1, Files: true}, nil)
+	if err == nil || !strings.Contains(err.Error(), "cannot take its conversation back") || readFile(cwd, "a.txt") != "v3\n" {
+		t.Fatalf("rewind: %v, a.txt %q", err, readFile(cwd, "a.txt"))
+	}
+
+	// Fork from the latest turn: Claude Code's record of the conversation
+	// copied under a new id beside a new worktree.
+	project := filepath.Join(os.Getenv("HOME"), ".claude", "projects", encodeClaudeDir(cwd))
+	os.MkdirAll(project, 0o700)
+	os.WriteFile(filepath.Join(project, session+".jsonl"), []byte(
+		`{"type":"user","sessionId":"`+session+`","cwd":"`+cwd+`","timestamp":"2026-11-28T10:00:00Z","message":{"role":"user","content":"hello"}}`+"\n"+
+			`{"type":"assistant","sessionId":"`+session+`","cwd":"`+cwd+`","timestamp":"2026-11-28T10:00:02Z","message":{"content":[{"type":"text","text":"Hello"}]}}`+"\n"), 0o600)
+	if err := chatCall(t, c, proto.MethodChatFork, proto.ChatTurnParams{ID: info.ID, Turn: 0}, nil); err == nil {
+		t.Fatal("Claude forked from a turn that is not its latest")
+	}
+	var fork proto.PaneInfo
+	if err := chatCall(t, c, proto.MethodChatFork, proto.ChatTurnParams{ID: info.ID, Turn: 1}, &fork); err != nil {
+		t.Fatal(err)
+	}
+	cmd := strings.Join(fork.Command, " ")
+	if !fork.Chat || !strings.Contains(fork.Cwd, "main-fork-1") || strings.Contains(cmd, session) || !strings.Contains(cmd, "-resume") {
+		t.Fatalf("fork %+v", fork)
+	}
+	if readFile(fork.Cwd, "a.txt") != "v3\n" {
+		t.Fatalf("the fork's files: a.txt %q", readFile(fork.Cwd, "a.txt"))
+	}
+	other := dialAgain(t, dir)
+	fv := subscribeChat(t, other, fork.ID)
+	waitChat(t, "the fork's history", hasText(fv, "Hello"))
+	if fv.st().Session == session || fv.st().Session == "" {
+		t.Fatal("the fork is the same conversation")
+	}
+	copied, _ := filepath.Glob(filepath.Join(os.Getenv("HOME"), ".claude", "projects", encodeClaudeDir(fork.Cwd), "*.jsonl"))
+	if len(copied) != 1 || !strings.Contains(readFile(filepath.Dir(copied[0]), filepath.Base(copied[0])), fv.st().Session) {
+		t.Fatalf("copied %v", copied)
+	}
+}
+
+// Codex: the conversation taken back to before a turn (its history
+// only), later turns dimmed; and a fork through a turn, Codex's own.
+func TestChatCodexRewindAndFork(t *testing.T) {
+	fake := buildTool(t, "codexfake")
+	c, dir, _ := chatServer(t)
+	cwd, _ := filepath.EvalSymlinks(t.TempDir())
+	gitRepo(t, cwd, map[string]string{"a.txt": "v1\n"})
+	bin := filepath.Join(os.Getenv("HOME"), ".local", "bin")
+	os.MkdirAll(bin, 0o700)
+	b, _ := os.ReadFile(fake)
+	os.WriteFile(filepath.Join(bin, "codex"), b, 0o700)
+	log := filepath.Join(t.TempDir(), "codex.log")
+	var info proto.PaneInfo
+	if err := chatCall(t, c, proto.MethodPaneCreate, proto.PaneCreateParams{Agent: "codex", Chat: true, Cwd: cwd, Env: []string{"CODEXFAKE_LOG=" + log}}, &info); err != nil {
+		t.Fatal(err)
+	}
+	v := subscribeChat(t, c, info.ID)
+	waitChat(t, "the host", func() bool { return v.st().Attached && v.st().State == proto.ChatIdle })
+	for _, text := range []string{"hello", "again"} {
+		chatCall(t, c, proto.MethodChatSend, proto.ChatSendParams{ID: info.ID, Text: text}, nil)
+		n := v.st().Turn + 1
+		waitChat(t, "the turn's line", func() bool {
+			_, ok := v.find(func(it proto.ChatItem) bool { return it.Kind == proto.ChatKindTurn && it.Turn == n })
+			return ok && v.st().State == proto.ChatIdle
+		})
+	}
+	os.WriteFile(filepath.Join(cwd, "a.txt"), []byte("v2\n"), 0o644)
+	if err := chatCall(t, c, proto.MethodChatRewind, proto.ChatTurnParams{ID: info.ID, Turn: 2, Files: true}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if readFile(cwd, "a.txt") != "v1\n" {
+		t.Fatalf("a.txt %q", readFile(cwd, "a.txt"))
+	}
+	waitChat(t, "turn 2 dimmed", func() bool {
+		it, _ := v.find(func(it proto.ChatItem) bool { return it.Kind == proto.ChatKindUser && it.Text == "again" })
+		return it.Meta["rewound"] == "true"
+	})
+	if it, _ := v.find(func(it proto.ChatItem) bool { return it.Kind == proto.ChatKindUser && it.Text == "hello" }); it.Meta["rewound"] != "" {
+		t.Fatal("turn 1 was dimmed too")
+	}
+	waitChat(t, "thread/revert", func() bool {
+		b, _ := os.ReadFile(log)
+		return strings.Contains(string(b), `"beforeTurnId":"turn-2"`)
+	})
+
+	var fork proto.PaneInfo
+	if err := chatCall(t, c, proto.MethodChatFork, proto.ChatTurnParams{ID: info.ID, Turn: 1}, &fork); err != nil {
+		t.Fatal(err)
+	}
+	if cmd := strings.Join(fork.Command, " "); !strings.Contains(cmd, "-fork -fork-at turn-1") || !strings.Contains(fork.Cwd, "fork-1") {
+		t.Fatalf("%s in %s", cmd, fork.Cwd)
+	}
+	fv := subscribeChat(t, dialAgain(t, dir), fork.ID)
+	waitChat(t, "the forked thread", func() bool { return fv.st().Session == "thr-1-fork-turn-1" })
+}

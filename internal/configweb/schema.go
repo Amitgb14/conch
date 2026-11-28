@@ -214,6 +214,8 @@ func Schema(c Choices) []Section {
 					Help:    "Never more than the agent itself enforces."},
 				{Key: "follow_up", Label: "A message while the agent works", Kind: KindSelect,
 					Options: []Option{{"", "Queue it (the default)"}, {"steer", "Steer the running turn"}}},
+				{Key: "no_checkpoints", Label: "No checkpoints", Kind: KindBool,
+					Help: "Stop saving the worktree before each turn: restoring files, Edit from here and Fork from here need them."},
 			}},
 		{ID: "agents", Key: "agents", Title: "Agents", Icon: "bot", Description: "Which agent c starts, and how permission rules are used.",
 			Fields: []Field{

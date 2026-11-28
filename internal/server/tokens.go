@@ -493,6 +493,7 @@ var tokenDrives = map[string]bool{
 	proto.MethodPaneClose: true, proto.MethodAgentInterrupt: true, proto.MethodWorktreeAdd: true,
 	proto.MethodAgentSwitch: true, proto.MethodAgentSwitchCancel: true,
 	proto.MethodChatInterrupt: true, proto.MethodChatSet: true,
+	proto.MethodChatRestore: true, proto.MethodChatRewind: true, proto.MethodChatFork: true,
 }
 
 // tokenUnlimited are the methods only a full token limited to no project

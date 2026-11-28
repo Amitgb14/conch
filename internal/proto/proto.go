@@ -4056,6 +4056,11 @@ type PaneCreateParams struct {
 	// ChatPermission is what it starts with ("" is [chat] permission).
 	ChatResume     string `json:"chat_resume,omitempty"`
 	ChatPermission string `json:"chat_permission,omitempty"`
+	// ChatFork forks ChatResume rather than continuing it: a new
+	// conversation from it, through ChatForkAt (the agent's own name for
+	// a turn; "" is all of it).
+	ChatFork   bool   `json:"chat_fork,omitempty"`
+	ChatForkAt string `json:"chat_fork_at,omitempty"`
 }
 
 // ShellThemes describes the prompt themes available on a machine.

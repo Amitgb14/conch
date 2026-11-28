@@ -45,6 +45,16 @@ const (
 	// MethodChatOutput is a tool's whole output, kept beside the journal
 	// when it is too long to send with the item.
 	MethodChatOutput = "chat.output"
+	// MethodChatRestore puts the files back as they were before a turn,
+	// from its checkpoint, what is there now saved first.
+	MethodChatRestore = "chat.restore"
+	// MethodChatRewind takes the conversation back to before a turn —
+	// refused, touching nothing, where the agent cannot — and with Files
+	// the files too.
+	MethodChatRewind = "chat.rewind"
+	// MethodChatFork starts a new Chat session on a new worktree branch
+	// from the conversation and files as a turn left them.
+	MethodChatFork = "chat.fork"
 
 	// The host's own channel: only the pane's own program may use it.
 	MethodChatHostAttach = "chat.host.attach"
@@ -228,6 +238,9 @@ type ChatTurnEnd struct {
 	Stop       string  `json:"stop,omitempty"` // ChatStop*
 	Error      string  `json:"error,omitempty"`
 	Checkpoint string  `json:"checkpoint,omitempty"`
+	// Ref is the agent's own name for the turn (Codex's turn id), which a
+	// rewind or a fork from it gives back.
+	Ref string `json:"ref,omitempty"`
 }
 
 // Why a turn stopped.
@@ -248,7 +261,10 @@ type ChatCaps struct {
 	Plan      bool `json:"plan,omitempty"`
 	Images    bool `json:"images,omitempty"`
 	Compact   bool `json:"compact,omitempty"`
-	Subagents bool `json:"subagents,omitempty"`
+	// ForkLatest says a fork can start only from the newest turn: Claude
+	// Code forks a whole conversation.
+	ForkLatest bool `json:"fork_latest,omitempty"`
+	Subagents  bool `json:"subagents,omitempty"`
 	// SetModel is a change of model while the session runs.
 	SetModel    bool     `json:"set_model,omitempty"`
 	Models      []string `json:"models,omitempty"`
@@ -455,6 +471,7 @@ const (
 	ChatCmdForce     = "force"
 	ChatCmdAnswer    = "answer"
 	ChatCmdSet       = "set"
+	ChatCmdRewind    = "rewind"
 )
 
 // ChatHostCommand is one of them, for pane ID's host.
@@ -472,3 +489,17 @@ type ChatHostCommand struct {
 // (by whom is in the error's message and the item), it ended, or it
 // changed since the version the client had.
 const ErrChatAnswered = "chat_answered"
+
+// ChatTurnParams names turn Turn of pane ID's chat: for chat.restore and
+// chat.fork. Files, for chat.rewind, restores the files as well.
+type ChatTurnParams struct {
+	ID    string `json:"id"`
+	Turn  int    `json:"turn"`
+	Files bool   `json:"files,omitempty"`
+}
+
+// ChatRestoreResult says where what was in the worktree was saved before
+// the files were put back.
+type ChatRestoreResult struct {
+	Stash string `json:"stash,omitempty"`
+}

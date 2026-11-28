@@ -52,6 +52,10 @@ type Options struct {
 	// from a Terminal session).
 	Resume string
 	Replay bool
+	// Fork makes Resume a new conversation rather than continuing it,
+	// through ForkAt (the agent's own name for a turn; "" is all of it).
+	Fork   bool
+	ForkAt string
 	// Model, Effort, Permission and Plan are what to start with; empty is
 	// the agent's own default.
 	Model, Effort, Permission string
@@ -68,6 +72,9 @@ type Session interface {
 	Steer(text string) error
 	// Interrupt asks the agent to stop the turn.
 	Interrupt() error
+	// Rewind takes the conversation back to before the turn the agent
+	// calls ref; an error where it cannot.
+	Rewind(ref string) error
 	// Answer answers approval or question item.
 	Answer(item string, a proto.ChatAnswer) error
 	// Set changes model, effort, permission or plan mode.

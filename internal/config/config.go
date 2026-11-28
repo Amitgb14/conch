@@ -724,6 +724,9 @@ type ChatCfg struct {
 	// FollowUp is what Enter does with a message while the agent works:
 	// "queue" (the default) or "steer"; the other key does the other.
 	FollowUp string `toml:"follow_up,omitempty"`
+	// NoCheckpoints stops conch saving the worktree before each turn, which
+	// is what restoring files, Edit from here and Fork from here use.
+	NoCheckpoints bool `toml:"no_checkpoints,omitempty"`
 }
 
 // OpensAsChat says a new session of agent opens as a Chat session.

@@ -16,7 +16,8 @@
 //	*       "you said: ..."
 //
 // thread/resume of "missing" fails; of anything else it has one turn of
-// history. CODEXFAKE_LOG names a file each line read is written to.
+// history. thread/fork names its new thread THREAD-fork[-TURN];
+// thread/revert answers and changes nothing. CODEXFAKE_LOG names a file each line read is written to.
 package main
 
 import (
@@ -128,6 +129,24 @@ func handle(m msg) {
 			}})
 		}
 		reply(m.ID, map[string]any{"thread": map[string]any{"id": id, "turns": turns}, "model": "gpt-fake"})
+	case "thread/fork":
+		id, _ := p["threadId"].(string)
+		if id == "missing" {
+			replyErr(m.ID, "no thread missing")
+			return
+		}
+		at, _ := p["lastTurnId"].(string)
+		thread = id + "-fork"
+		if at != "" {
+			thread += "-" + at
+		}
+		reply(m.ID, map[string]any{"thread": map[string]any{"id": thread, "turns": []any{}}, "model": "gpt-fake"})
+	case "thread/revert":
+		if _, ok := p["beforeTurnId"].(string); !ok {
+			replyErr(m.ID, "beforeTurnId is required")
+			return
+		}
+		reply(m.ID, map[string]any{"thread": map[string]any{"id": thread, "turns": []any{}}})
 	case "turn/start":
 		curMu.Lock()
 		turnN++

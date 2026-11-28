@@ -85,12 +85,10 @@ func startCodex(ctx context.Context, o Options) (Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	caps := proto.ChatCaps{Interrupt: true, Steer: true, SetModel: true, Subagents: true,
+	caps := proto.ChatCaps{Interrupt: true, Steer: true, SetModel: true, Subagents: true, Rewind: true, Fork: true,
 		Efforts:     []string{"minimal", "low", "medium", "high", "xhigh"},
 		Permissions: []string{proto.ChatPermAsk, proto.ChatPermAcceptEdits, proto.ChatPermAuto, proto.ChatPermFull}}
 	whyNot(&caps, "plan", "conch does not set Codex's plan mode yet")
-	whyNot(&caps, "rewind", "conch cannot rewind a Codex thread yet")
-	whyNot(&caps, "fork", "conch cannot fork a Codex thread yet")
 	whyNot(&caps, "compact", "conch cannot compact a Codex thread yet")
 	perm := o.Permission
 	if _, ok := codexPerms[perm]; !ok {
@@ -135,7 +133,17 @@ func startCodex(ctx context.Context, o Options) (Session, error) {
 		params["model"] = o.Model
 	}
 	var res json.RawMessage
-	if o.Resume != "" {
+	if o.Resume != "" && o.Fork {
+		// A new thread from the old one, through the turn named.
+		params["threadId"] = o.Resume
+		if o.ForkAt != "" {
+			params["lastTurnId"] = o.ForkAt
+		}
+		res, err = s.call(ictx, "thread/fork", params)
+		if err != nil {
+			return fail(fmt.Errorf("thread %s was not forked: %w", o.Resume, err))
+		}
+	} else if o.Resume != "" {
 		params["threadId"] = o.Resume
 		params["excludeTurns"] = !o.Replay
 		res, err = s.call(ictx, "thread/resume", params)
@@ -296,6 +304,24 @@ func (s *codexSession) Steer(text string) error {
 	return err
 }
 
+// Rewind takes the thread back to before the turn Codex calls ref: its
+// history only, the files being conch's to put back.
+func (s *codexSession) Rewind(ref string) error {
+	if ref == "" {
+		return errors.New("Codex did not name that turn, so it cannot be rewound to")
+	}
+	s.mu.Lock()
+	thread, busy := s.thread, s.busy
+	s.mu.Unlock()
+	if busy {
+		return errors.New("stop the turn running first")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	_, err := s.call(ctx, "thread/revert", map[string]any{"threadId": thread, "beforeTurnId": ref})
+	return err
+}
+
 func (s *codexSession) Interrupt() error {
 	s.mu.Lock()
 	thread, turn := s.thread, s.turn
@@ -435,7 +461,7 @@ func (s *codexSession) notification(m codexMsg) {
 			s.mu.Unlock()
 			return
 		}
-		end := proto.ChatTurnEnd{DurationMS: p.Turn.DurationMS, Files: len(s.files), Stop: proto.ChatStopDone}
+		end := proto.ChatTurnEnd{DurationMS: p.Turn.DurationMS, Files: len(s.files), Stop: proto.ChatStopDone, Ref: p.Turn.ID}
 		if end.DurationMS == 0 {
 			end.DurationMS = time.Since(s.started).Milliseconds()
 		}

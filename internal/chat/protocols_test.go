@@ -483,3 +483,45 @@ func TestUnifiedDiff(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestCodexTurnRefRewindAndFork(t *testing.T) {
+	s, log := startCodexFake(t, Options{})
+	if c := s.Info().Caps; !c.Rewind || !c.Fork || c.ForkLatest {
+		t.Fatalf("%+v", c)
+	}
+	s.Send("hello", nil)
+	end := lastEnd(collect(t, s, ended))
+	if end.Ref != "turn-1" {
+		t.Fatalf("ref %+v", end)
+	}
+	if err := s.Rewind(""); err == nil {
+		t.Fatal("rewound to a turn with no name")
+	}
+	if err := s.Rewind("turn-1"); err != nil {
+		t.Fatal(err)
+	}
+	if l := readLog(t, log); !strings.Contains(l, `"method":"thread/revert"`) || !strings.Contains(l, `"beforeTurnId":"turn-1"`) {
+		t.Fatal(l)
+	}
+	f, flog := startCodexFake(t, Options{Resume: "thr-1", Fork: true, ForkAt: "turn-1"})
+	if f.Info().Session != "thr-1-fork-turn-1" {
+		t.Fatal(f.Info())
+	}
+	if l := readLog(t, flog); !strings.Contains(l, `"method":"thread/fork"`) || !strings.Contains(l, `"lastTurnId":"turn-1"`) || strings.Contains(l, "thread/resume") {
+		t.Fatal(l)
+	}
+}
+
+func TestClaudeCannotRewindAndForksOnlyByCopy(t *testing.T) {
+	s, _ := startClaudeFake(t, Options{})
+	c := s.Info().Caps
+	if c.Rewind || !c.Fork || !c.ForkLatest || c.Why["rewind"] == "" || c.Why["fork_latest"] == "" {
+		t.Fatalf("%+v", c)
+	}
+	if err := s.Rewind("x"); err == nil {
+		t.Fatal("Claude rewound")
+	}
+	if _, err := Start(context.Background(), "claude", Options{Argv: []string{fakes["claudefake"]}, Env: os.Environ(), Dir: t.TempDir(), Resume: "s", Fork: true}); err == nil {
+		t.Fatal("the backend forked Claude")
+	}
+}
