@@ -54,7 +54,7 @@ func TestClaudeStartsWithTheProtocolsFlags(t *testing.T) {
 		t.Fatalf("caps %+v", info.Caps)
 	}
 	l := readLog(t, log)
-	for _, want := range []string{"-p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --permission-prompts host",
+	for _, want := range []string{"-p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --permission-prompts host --permission-prompt-tool stdio",
 		"--session-id " + info.Session, "--model opus", "--permission-mode acceptEdits", `"subtype":"initialize"`} {
 		if !strings.Contains(l, want) {
 			t.Errorf("no %q in\n%s", want, l)

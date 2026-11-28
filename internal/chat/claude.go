@@ -23,6 +23,7 @@ import (
 //
 //	claude -p --input-format stream-json --output-format stream-json
 //	       --verbose --include-partial-messages --permission-prompts host
+//	       --permission-prompt-tool stdio
 //	       [--session-id UUID | --resume ID] [--model M] [--permission-mode P]
 //
 // Messages go in as {"type":"user"} lines; interrupts, permission mode
@@ -150,7 +151,12 @@ func startClaude(ctx context.Context, o Options) (Session, error) {
 	}
 	argv := append([]string{}, o.Argv...)
 	argv = append(argv, "-p", "--input-format", "stream-json", "--output-format", "stream-json",
-		"--verbose", "--include-partial-messages", "--permission-prompts", "host")
+		"--verbose", "--include-partial-messages", "--permission-prompts", "host",
+		// Without it a prompt is denied with nothing asked: --permission-prompts
+		// host names the host, this says the host is on stdio (the flag the
+		// Agent SDK passes; `claude --help` does not list it). Found with the
+		// real 2.1.332.
+		"--permission-prompt-tool", "stdio")
 	sid := o.Resume
 	if sid != "" {
 		argv = append(argv, "--resume", sid)

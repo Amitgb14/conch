@@ -43,6 +43,10 @@ var (
 	interrupted = make(chan struct{}, 1)
 	steered     = make(chan string, 4)
 	busy        bool
+	// stdioPrompts: as the real Claude Code (2.1.332), a prompt reaches the
+	// host as can_use_tool only with --permission-prompt-tool stdio; with
+	// --permission-prompts host alone it is denied and nothing is asked.
+	stdioPrompts bool
 	busyMu      sync.Mutex
 	// mode is the permission mode it was started in or last set to, said
 	// at each turn's start as the real one does.
@@ -85,6 +89,9 @@ func main() {
 		}
 		if a == "--permission-mode" && i+1 < len(os.Args) {
 			mode = os.Args[i+1]
+		}
+		if a == "--permission-prompt-tool" && i+1 < len(os.Args) && os.Args[i+1] == "stdio" {
+			stdioPrompts = true
 		}
 	}
 	sc := bufio.NewScanner(os.Stdin)
@@ -171,6 +178,11 @@ func control(m map[string]any) {
 
 // ask sends can_use_tool and waits for the answer.
 func ask(tool string, input map[string]any, suggestions []any) map[string]any {
+	if !stdioPrompts {
+		send(map[string]any{"type": "system", "subtype": "permission_denied", "tool_name": tool, "tool_use_id": "toolu_" + tool,
+			"message": "Claude requested permissions to use " + tool + ", but you haven't granted it yet."})
+		return map[string]any{"behavior": "deny", "message": "you haven't granted it yet"}
+	}
 	wait.Lock()
 	nextReq++
 	id := fmt.Sprintf("cli-%d", nextReq)
