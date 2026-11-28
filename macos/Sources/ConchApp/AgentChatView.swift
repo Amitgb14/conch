@@ -27,6 +27,9 @@ final class AgentChatSession: ObservableObject {
     @Published var folded: Set<Int> = []
     /// Files on the message being written: absolute paths on this Mac.
     @Published var files: [String] = []
+    /// Of those, the long pastes made files, with their text, so a chip
+    /// can put one back as text.
+    @Published var pastes: [String: String] = [:]
     /// Whole outputs fetched with chat.output, by item.
     @Published var outputs: [String: String] = [:]
     /// A queued card being edited, and its text.
@@ -295,6 +298,62 @@ final class AgentChatSession: ObservableObject {
         struct P: Encodable { var id: String; var item: String?; var text: String?; var delta: Int? }
         let p = P(id: pane, item: item, text: text, delta: delta)
         run("The queue was not changed") { c in try await c.chatCall(method, p) }
+    }
+
+    // MARK: long pastes and pictures
+
+    /// A paste past 32 KB goes on the message as a file, not into the box:
+    /// written into the checkout's attachments folder, which the server
+    /// keeps out of git. False leaves it to go in as text.
+    func pasteText(_ text: String) -> Bool {
+        guard chatPasteIsFile(text) else { return false }
+        guard machine == "local" else {
+            note = "A long paste stays text here: a file reaches an agent on this Mac only, for now"
+            return false
+        }
+        save(Data(text.utf8), ext: "txt", text: text)
+        return true
+    }
+
+    /// A pasted picture, on the message as a file.
+    func pasteImage(_ png: Data) {
+        guard machine == "local" else {
+            note = "A picture reaches an agent on this Mac only, for now"
+            return
+        }
+        save(png, ext: "png", text: nil)
+    }
+
+    struct AttachDir: Decodable { var dir: String }
+
+    private func save(_ data: Data, ext: String, text: String?) {
+        guard let c = conn else { return }
+        struct P: Encodable { var id: String }
+        Task {
+            do {
+                let d = try await c.call("agent.attach", P(id: pane), as: AttachDir.self)
+                let path = (d.dir as NSString).appendingPathComponent(chatPasteName(Date(), ext: ext))
+                try FileManager.default.createDirectory(atPath: d.dir, withIntermediateDirectories: true)
+                try data.write(to: URL(fileURLWithPath: path))
+                files.append(path)
+                if let text { pastes[path] = text }
+                note = ""
+            } catch {
+                // Not lost: back in the box as text, and why.
+                if let text { draft += text }
+                note = "Not attached: \(error)"
+            }
+        }
+    }
+
+    /// A long paste's chip, put back into the box as text.
+    func unpaste(_ path: String) {
+        guard let text = pastes[path] else { return }
+        files.removeAll { $0 == path }
+        pastes.removeValue(forKey: path)
+        try? FileManager.default.removeItem(atPath: path)
+        draft += text
+        input?.string = draft
     }
 
     // MARK: the / and @ menus
@@ -1066,9 +1125,15 @@ struct AgentChatView: View {
                         HStack(spacing: 6) {
                             ForEach(model.files, id: \.self) { f in
                                 HStack(spacing: 4) {
-                                    Image(systemName: "paperclip").font(.system(size: 10)).foregroundStyle(Theme.muted)
-                                    Text((f as NSString).lastPathComponent).font(.ui(size: 12)).foregroundStyle(Theme.text).lineLimit(1)
-                                    Button { model.files.removeAll { $0 == f } } label: { LucideIcon("x", color: Theme.muted, size: 9) }
+                                    Image(systemName: model.pastes[f] != nil ? "doc.plaintext" : "paperclip").font(.system(size: 10)).foregroundStyle(Theme.muted)
+                                    if let text = model.pastes[f] {
+                                        Text("Pasted text · \(chatSize(text.utf8.count))").font(.ui(size: 12)).foregroundStyle(Theme.text).lineLimit(1)
+                                        Button("As Text") { model.unpaste(f) }
+                                            .buttonStyle(.link).font(.ui(size: 11)).help("Put it back in the box as text")
+                                    } else {
+                                        Text((f as NSString).lastPathComponent).font(.ui(size: 12)).foregroundStyle(Theme.text).lineLimit(1)
+                                    }
+                                    Button { model.files.removeAll { $0 == f }; model.pastes.removeValue(forKey: f) } label: { LucideIcon("x", color: Theme.muted, size: 9) }
                                         .buttonStyle(.plain).help("Take it off")
                                 }
                                 .padding(.horizontal, 7).padding(.vertical, 3)
@@ -1089,6 +1154,8 @@ struct AgentChatView: View {
                           onCursor: { text, at in model.cursorMoved(text, at) },
                           onPicker: { model.menuKey($0) || model.pinnedKey($0) },
                           onPasteFiles: { urls in model.files += urls.filter(\.isFileURL).map(\.path).filter { !model.files.contains($0) } },
+                          onPasteImage: { model.pasteImage($0) },
+                          onPasteText: { model.pasteText($0) },
                           onMake: { model.input = $0 })
                     .frame(minHeight: 36, maxHeight: 160).fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 4)

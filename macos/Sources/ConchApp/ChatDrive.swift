@@ -22,6 +22,7 @@ import ConchKit
 //	find TEXT           Find in chat; findnext [back] steps
 //	restore|rewind|rewindfiles TURN   what Edit from here's buttons call
 //	fork TURN           what Fork from here calls; note says what came of either
+//	paste BYTES         a paste of that much text; unpaste puts the first back
 //	size W H            the window's size
 @MainActor
 enum ChatDrive {
@@ -121,6 +122,15 @@ enum ChatDrive {
             return "fork \(n)"
         case "note":
             return "note: \(chat?.note ?? "")"
+        case "paste":
+            // BYTES of text, as a paste
+            guard let chat, let n = Int(arg) else { return "paste BYTES" }
+            let text = String(repeating: "x", count: n)
+            if !chat.pasteText(text) { chat.draft += text }
+            return "pasted \(n): taken as a file=\(chatPasteIsFile(text))"
+        case "unpaste":
+            if let chat, let f = chat.pastes.keys.first { chat.unpaste(f); return "back as text: \(chat.draft.count) characters" }
+            return "no paste"
         case "size":
             let wh = arg.split(separator: " ").compactMap { Double($0) }
             if wh.count == 2, let w = NSApp.windows.first(where: { $0.isVisible && $0.title == "conch" }) {

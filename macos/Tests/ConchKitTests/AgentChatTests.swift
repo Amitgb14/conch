@@ -328,3 +328,11 @@ struct AgentChatTests {
     #expect(chatMentionLines("#12, then $deploy", m) == "\nPR twelve\nUse deploy.")
     #expect(chatMentionLines("nothing", m) == "")
 }
+
+@Test func chatPasteNameAndSize() {
+    let at = Date(timeIntervalSince1970: 1_800_000_000)
+    #expect(chatPasteName(at, ext: "txt", timeZone: TimeZone(identifier: "UTC")!) == "pasted-20270115-080000.txt")
+    #expect(chatSize(40 * 1024) == "40 KB")
+    #expect(chatSize(10) == "1 KB")
+    #expect(chatSize(1_258_291) == "1.2 MB")
+}

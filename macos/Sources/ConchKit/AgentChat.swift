@@ -638,6 +638,21 @@ public let chatPasteLimit = 32 * 1024
 
 public func chatPasteIsFile(_ s: String) -> Bool { s.utf8.count > chatPasteLimit }
 
+/// The name a long paste, or a pasted picture, is saved under.
+public func chatPasteName(_ at: Date, ext: String, timeZone: TimeZone = .current) -> String {
+    let f = DateFormatter()
+    f.dateFormat = "yyyyMMdd-HHmmss"
+    f.timeZone = timeZone
+    f.locale = Locale(identifier: "en_US_POSIX")
+    return "pasted-\(f.string(from: at)).\(ext)"
+}
+
+/// A size as a chip says it: 40 KB, 1.2 MB.
+public func chatSize(_ bytes: Int) -> String {
+    if bytes < 1024 * 1024 { return "\(max(bytes / 1024, 1)) KB" }
+    return String(format: "%.1f MB", Double(bytes) / 1024 / 1024)
+}
+
 /// Stop's escalation: the agent's own interrupt, then — when the server
 /// says it has not stopped (unresponsive) — Force stop, which ends its
 /// process and keeps the conversation.

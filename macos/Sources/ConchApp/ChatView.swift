@@ -1431,6 +1431,9 @@ struct ChatInput: NSViewRepresentable {
     var onPicker: (ChatModel.PickerKey) -> Bool = { _ in false }
     var onPasteFiles: ([URL]) -> Void = { _ in }
     var onPasteImage: (Data) -> Void = { _ in }
+    /// Pasted text, before it goes in: true when it was taken some other
+    /// way (Agent Chat makes a long paste a file).
+    var onPasteText: (String) -> Bool = { _ in false }
     /// The text view, once made: for the @ button to put the keyboard in it.
     var onMake: (NSTextView) -> Void = { _ in }
 
@@ -1540,6 +1543,7 @@ struct ChatInput: NSViewRepresentable {
                 parent.onPasteImage(png)
                 return true
             }
+            if let text = pb.string(forType: .string), parent.onPasteText(text) { return true }
             return false
         }
 
