@@ -676,3 +676,40 @@ public let chatPlanBuild: [(id: String, label: String)] = [
     ("build_ask", "Ask"), ("build_accept_edits", "Accept edits"), ("build_auto", "Auto"),
 ]
 public let chatPlanKeep = "keep_planning"
+
+// MARK: - finding and keeping place
+
+/// The rows whose text has query in it, any case, in order: what Find in
+/// chat steps through. A run of work matches on what each call acted on
+/// and its output; a card on its title, its question or its plan.
+public func chatFind(_ rows: [ChatRow], _ query: String) -> [String] {
+    let q = query.trimmingCharacters(in: .whitespaces)
+    guard !q.isEmpty else { return [] }
+    func has(_ s: String?) -> Bool { (s ?? "").range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+    return rows.filter { r in
+        switch r {
+        case .user(let i), .assistant(let i), .note(let i):
+            return has(i.text)
+        case .plan(let i):
+            return has(i.text)
+        case .ask(let i):
+            return has(i.approval?.title) || has(i.approval?.detail) || (i.question?.questions.contains { has($0.question) } ?? false)
+        case .diff(let i):
+            return has(i.diff?.path) || (i.diff?.hunks?.contains { has($0) } ?? false)
+        case .todos(let i):
+            return i.todos?.contains { has($0.text) } ?? false
+        case .work(let w):
+            return w.items.contains { has($0.tool?.title) || has($0.tool?.output) || has($0.text) }
+        case .end:
+            return false
+        }
+    }.map(\.id)
+}
+
+/// Where the "New" divider goes: before the first row that came while the
+/// reader was scrolled back, or nil when they were following along.
+/// before is the rows' ids when they stopped following.
+public func chatNewMarker(before: [String], now: [String]) -> String? {
+    let seen = Set(before)
+    return now.first { !seen.contains($0) }
+}

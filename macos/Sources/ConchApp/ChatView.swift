@@ -379,7 +379,9 @@ final class ChatModel: ObservableObject {
         picker = p
     }
 
-    enum PickerKey { case up, down, choose, close }
+    /// left, right and submit are Agent Chat's (a question's tabs, ⌘⏎),
+    /// passed on only while the composer is empty.
+    enum PickerKey { case up, down, choose, close, left, right, submit }
 
     /// A key while the picker is open; false when it is not, for the
     /// text to take.
@@ -392,6 +394,7 @@ final class ChatModel: ObservableObject {
         case .choose:
             guard p.items.indices.contains(p.selected) else { picker = nil; return true }
             choose(p.items[p.selected])
+        case .left, .right, .submit: return false
         }
         return true
     }
@@ -1503,7 +1506,10 @@ struct ChatInput: NSViewRepresentable {
                 case #selector(NSResponder.moveDown(_:)): if parent.onPicker(.down) { return true }
                 case #selector(NSResponder.insertTab(_:)): if parent.onPicker(.choose) { return true }
                 case #selector(NSResponder.insertNewline(_:)):
+                    if NSEvent.modifierFlags.contains(.command), tv.string.isEmpty, parent.onPicker(.submit) { return true }
                     if !NSEvent.modifierFlags.contains(.shift), parent.onPicker(.choose) { return true }
+                case #selector(NSResponder.moveLeft(_:)): if tv.string.isEmpty, parent.onPicker(.left) { return true }
+                case #selector(NSResponder.moveRight(_:)): if tv.string.isEmpty, parent.onPicker(.right) { return true }
                 default: break
                 }
             }

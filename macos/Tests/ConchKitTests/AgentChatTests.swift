@@ -181,3 +181,24 @@ struct AgentChatTests {
         #expect(chatPermissionLabel(nil) == "Ask")
     }
 }
+
+@Test func chatFindMatchesRowsInOrder() {
+    let items = [
+        ChatItem(id: "u1", turn: 1, kind: "user", text: "Fix the Login test"),
+        ChatItem(id: "t1", turn: 1, kind: "tool", tool: ChatToolCall(name: "Bash", title: "Bash go test ./login", kind: "execute", output: "FAIL login")),
+        ChatItem(id: "a1", turn: 1, kind: "assistant", text: "The login retry slept."),
+        ChatItem(id: "e1", turn: 1, kind: "turn", end: ChatTurnEnd(stop: "done")),
+        ChatItem(id: "d1", turn: 2, kind: "diff", diff: ChatFileDiff(path: "auth/login.go", added: 1, removed: 0, hunks: ["@@ -1 +1 @@\n+x\n"])),
+    ]
+    let rows = chatRows(items)
+    #expect(chatFind(rows, "LOGIN") == ["u1", "work:t1", "a1", "d1"])
+    #expect(chatFind(rows, "retry") == ["a1"])
+    #expect(chatFind(rows, "  ") == [])
+    #expect(chatFind(rows, "nothing like it") == [])
+}
+
+@Test func chatNewMarkerIsTheFirstUnseenRow() {
+    #expect(chatNewMarker(before: ["a", "b"], now: ["a", "b", "c", "d"]) == "c")
+    #expect(chatNewMarker(before: ["a", "b"], now: ["a", "b"]) == nil)
+    #expect(chatNewMarker(before: [], now: ["a"]) == "a")
+}

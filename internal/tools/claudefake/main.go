@@ -229,15 +229,16 @@ func turn(text string) {
 		say("Hello")
 		result("success", false, "Hello")
 	case "bash":
-		toolUse("toolu_1", "Bash", map[string]any{"command": "go test ./..."})
+		b := fmt.Sprintf("toolu_b%d", edits.Add(1))
+		toolUse(b, "Bash", map[string]any{"command": "go test ./..."})
 		r := ask("Bash", map[string]any{"command": "go test ./..."}, []any{map[string]any{"type": "addRules", "behavior": "allow",
 			"destination": "localSettings", "rules": []any{map[string]any{"toolName": "Bash", "ruleContent": "go test:*"}}}})
 		if r["behavior"] == "allow" {
-			toolResult("toolu_1", "ok\tall passed", false)
+			toolResult(b, "ok\tall passed", false)
 			_, always := r["updatedPermissions"]
 			say(fmt.Sprintf("ran it (always=%v)", always))
 		} else {
-			toolResult("toolu_1", fmt.Sprint(r["message"]), true)
+			toolResult(b, fmt.Sprint(r["message"]), true)
 			say("denied: " + fmt.Sprint(r["message"]))
 		}
 		result("success", false, "")

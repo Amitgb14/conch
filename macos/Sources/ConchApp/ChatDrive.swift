@@ -17,6 +17,8 @@ import ConchKit
 //	stop                Stop (Force stop once the server says so)
 //	resume              the paused queue sent on
 //	set KEY VALUE       permission/plan/model
+//	key K               up/down/left/right/choose/submit, as the empty composer passes them
+//	find TEXT           Find in chat; findnext [back] steps
 //	size W H            the window's size
 @MainActor
 enum ChatDrive {
@@ -83,6 +85,19 @@ enum ChatDrive {
             default: return "no \(kv[0])"
             }
             return "set \(arg)"
+        case "key":
+            // up, down, left, right, choose, submit — as the empty composer passes them
+            let k: ChatModel.PickerKey? = ["up": .up, "down": .down, "left": .left, "right": .right, "choose": .choose, "submit": .submit][arg]
+            guard let chat, let k else { return "key up|down|left|right|choose|submit" }
+            return "key \(arg) taken=\(chat.pinnedKey(k)) cursor=\(chat.cursor) tab=\(chat.tab)"
+        case "find":
+            guard let chat else { return "no chat" }
+            chat.findOpen = true
+            chat.findQuery = arg
+            return "find \(arg): \(chat.findHits.count) hits, at \(chat.findAt)"
+        case "findnext":
+            chat?.findNext(back: arg == "back")
+            return "at \(chat?.findAt ?? -1)"
         case "size":
             let wh = arg.split(separator: " ").compactMap { Double($0) }
             if wh.count == 2, let w = NSApp.windows.first(where: { $0.isVisible && $0.title == "conch" }) {

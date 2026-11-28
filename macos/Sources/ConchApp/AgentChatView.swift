@@ -36,6 +36,20 @@ final class AgentChatSession: ObservableObject {
     @Published var picks: [Int: Set<String>] = [:]
     @Published var other: [Int: String] = [:]
     @Published var tab = 0
+    /// The choice highlighted in what is pinned above the composer: an
+    /// approval's option or a question's, moved with the arrows.
+    @Published var cursor = 0
+    /// Find in chat: open, what is looked for, the rows that have it and
+    /// which of them is shown.
+    @Published var findOpen = false
+    @Published var findQuery = "" {
+        didSet {
+            refind()
+            findAt = max(findHits.count - 1, 0) // the newest match first
+        }
+    }
+    @Published private(set) var findHits: [String] = []
+    @Published var findAt = 0
     private var subscribed = false
     /// Drawn from fixtures (--render-chat): no server to ask.
     var offline = false
@@ -89,10 +103,109 @@ final class AgentChatSession: ObservableObject {
 
     func apply(_ b: ChatBatch) {
         var next = t
+        let waitingBefore = t.waiting.first?.id
         guard next.apply(b) else { return }
         t = next
         rows = chatRows(t.list)
+        if t.waiting.first?.id != waitingBefore {
+            // Something new asks: its first choice highlighted, its first question shown.
+            cursor = 0
+            tab = 0
+        }
+        if findOpen { refind() }
     }
+
+    // MARK: keys for what is pinned
+
+    /// The pinned item and the choices the arrows move over: an approval's
+    /// options, or the shown question's.
+    var pinnedChoices: (item: ChatItem, count: Int)? {
+        guard let it = t.waiting.first(where: { $0.kind != "plan" }) else { return nil }
+        if let q = it.question?.questions, !q.isEmpty {
+            return (it, q[min(tab, q.count - 1)].options?.count ?? 0)
+        }
+        return (it, it.approval?.options.count ?? 0)
+    }
+
+    /// A key from the empty composer while something asks: ↑↓ move the
+    /// highlight, ⏎ picks it, ←→ change question, ⌘⏎ submits every
+    /// answer. False leaves the key to the composer.
+    func pinnedKey(_ k: ChatModel.PickerKey) -> Bool {
+        guard draft.isEmpty, let (it, n) = pinnedChoices else { return false }
+        switch k {
+        case .up:
+            guard n > 0 else { return false }
+            cursor = (cursor + n - 1) % n
+        case .down:
+            guard n > 0 else { return false }
+            cursor = (cursor + 1) % n
+        case .left, .right:
+            guard let qs = it.question?.questions, qs.count > 1 else { return false }
+            tab = min(max(tab + (k == .left ? -1 : 1), 0), qs.count - 1)
+            cursor = 0
+        case .choose:
+            if let qs = it.question?.questions, !qs.isEmpty {
+                pick(question: tab, of: qs)
+            } else if let o = it.approval?.options, o.indices.contains(cursor) {
+                answer(it, ChatAnswer(option: o[cursor].id))
+            }
+        case .submit:
+            guard let qs = it.question?.questions else { return false }
+            submit(it, qs)
+        case .close:
+            return false
+        }
+        return true
+    }
+
+    /// ⏎ on a question: the highlighted choice taken — toggled where
+    /// several may be — and, for one, on to the next question, or the
+    /// answers sent after the last.
+    func pick(question i: Int, of qs: [ChatAsk]) {
+        guard let it = t.waiting.first(where: { $0.kind == "question" }), qs.indices.contains(i) else { return }
+        let opts = qs[i].options ?? []
+        if opts.indices.contains(cursor) {
+            let label = opts[cursor].label
+            var set = picks[i] ?? []
+            if qs[i].multi == true {
+                if set.contains(label) { set.remove(label) } else { set.insert(label) }
+                picks[i] = set
+                return
+            }
+            picks[i] = [label]
+        }
+        if i < qs.count - 1 {
+            tab = i + 1
+            cursor = 0
+        } else {
+            submit(it, qs)
+        }
+    }
+
+    func submit(_ it: ChatItem, _ qs: [ChatAsk]) {
+        let answers = qs.indices.map { j in
+            ChatAskAnswer(choices: Array(picks[j] ?? []).sorted(), text: (other[j] ?? "").isEmpty ? nil : other[j])
+        }
+        answer(it, ChatAnswer(answers: answers))
+    }
+
+    /// Whether question i has an answer yet.
+    func answered(_ i: Int) -> Bool { !(picks[i] ?? []).isEmpty || !(other[i] ?? "").isEmpty }
+
+    // MARK: find
+
+    func refind() {
+        findHits = chatFind(rows, findQuery)
+        if findAt >= findHits.count { findAt = max(findHits.count - 1, 0) }
+    }
+
+    /// The next match, older (back) or newer, round the ends.
+    func findNext(back: Bool) {
+        guard !findHits.isEmpty else { return }
+        findAt = (findAt + (back ? findHits.count - 1 : 1)) % findHits.count
+    }
+
+    var findCurrent: String? { findHits.indices.contains(findAt) ? findHits[findAt] : nil }
 
     private func run(_ what: String, _ f: @escaping (Connection) async throws -> Void) {
         guard let c = conn else { return }
@@ -187,6 +300,12 @@ extension Store {
         tomlSetting("chat", "follow_up", in: try? String(contentsOfFile: configFile, encoding: .utf8))
     }
 
+    /// The Chat session in focus, drawn as a chat: what ⌘F finds in.
+    var focusedChat: AgentChatSession? {
+        guard let f = layout.focused, pane(f)?.chat == true, !chatTerminals.contains(f) else { return nil }
+        return agentChat(for: f)
+    }
+
     /// Whether pane k shows its terminal rather than its chat (⌘⇧J).
     func showsChatTerminal(_ k: String) -> Bool { chatTerminals.contains(k) }
 
@@ -217,6 +336,10 @@ struct AgentChatView: View {
     @ObservedObject var store: Store
     @ObservedObject var model: AgentChatSession
     @StateObject private var follow = FollowState()
+    /// The rows there were when the reader scrolled back, and the first
+    /// row since: where the "New" divider goes.
+    @State private var seen: [String]?
+    @State private var marker: String?
 
     /// The chat reads as a column, as the mock has it, however wide the pane.
     static let column: CGFloat = 760
@@ -271,7 +394,13 @@ struct AgentChatView: View {
                         }
                         .frame(maxWidth: .infinity).padding(.top, 60)
                     }
-                    ForEach(shownRows) { r in row(r).id(r.id) }
+                    ForEach(shownRows) { r in
+                        VStack(alignment: .leading, spacing: 14) {
+                            if r.id == marker { NewDivider() }
+                            row(r).modifier(FoundMark(state: model.findHits.contains(r.id) ? (model.findCurrent == r.id ? 2 : 1) : 0))
+                        }
+                        .id(r.id)
+                    }
                     if st.busy, !model.rows.contains(where: { if case .work(let w) = $0 { return w.running } else { return false } }) {
                         HStack(spacing: 6) {
                             ProgressView().controlSize(.mini)
@@ -288,10 +417,31 @@ struct AgentChatView: View {
                 .frame(maxWidth: .infinity)
             }
             .overlay(alignment: .bottom) {
-                LatestButton(follow: follow) { proxy.scrollTo("end", anchor: .bottom) }
+                JumpToLatest(follow: follow, new: marker != nil) { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("end", anchor: .bottom) } }
+            }
+            .overlay(alignment: .topTrailing) {
+                if model.findOpen { ChatFindBar(model: model).padding(10) }
             }
             .onChange(of: model.t.seq) { _ in if follow.atBottom { proxy.scrollTo("end", anchor: .bottom) } }
-            .onChange(of: model.rows.count) { _ in if follow.atBottom { proxy.scrollTo("end", anchor: .bottom) } }
+            .onChange(of: model.rows.count) { _ in
+                if follow.atBottom {
+                    proxy.scrollTo("end", anchor: .bottom)
+                } else if marker == nil, let s = seen {
+                    marker = chatNewMarker(before: s, now: model.rows.map(\.id))
+                }
+            }
+            .onChange(of: follow.atBottom) { at in
+                if at {
+                    // Read: the divider goes a moment after the end is reached.
+                    let was = marker
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 3) { if follow.atBottom, marker == was { marker = nil; seen = nil } }
+                } else if model.t.loaded {
+                    seen = model.rows.map(\.id)
+                }
+            }
+            .onChange(of: model.findCurrent) { id in
+                if let id { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .center) } }
+            }
             .onAppear { proxy.scrollTo("end", anchor: .bottom) }
         }
     }
@@ -630,6 +780,7 @@ struct AgentChatView: View {
                               model.stop()
                               return true
                           },
+                          onPicker: { model.pinnedKey($0) },
                           onPasteFiles: { urls in model.files += urls.filter(\.isFileURL).map(\.path).filter { !model.files.contains($0) } })
                     .frame(minHeight: 36, maxHeight: 160).fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 4)
@@ -946,6 +1097,109 @@ struct Pulse: ViewModifier {
     }
 }
 
+// MARK: - finding and keeping place
+
+/// "New", before what came while the reader was scrolled back.
+struct NewDivider: View {
+    @Environment(\.conchTheme) private var look
+
+    var body: some View {
+        let _ = look
+        HStack(spacing: 8) {
+            Text("NEW").font(.ui(size: 10, weight: .semibold)).tracking(0.6).foregroundStyle(Theme.accent)
+            Rectangle().fill(Theme.accent.opacity(0.5)).frame(height: 1)
+        }
+        .transition(.opacity)
+    }
+}
+
+/// A row Find in chat found: tinted, and the one shown more so.
+struct FoundMark: ViewModifier {
+    @Environment(\.conchTheme) private var look
+    let state: Int // 0 none, 1 a match, 2 the match shown
+
+    func body(content: Content) -> some View {
+        let _ = look
+        content
+            .padding(state == 0 ? 0 : 4)
+            .background(RoundedRectangle(cornerRadius: 8).fill(state == 0 ? .clear : Theme.warn.opacity(state == 2 ? 0.16 : 0.07)))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(state == 2 ? Theme.warn.opacity(0.6) : .clear))
+            .padding(state == 0 ? 0 : -4)
+    }
+}
+
+/// The round, frosted way back to the end of the chat, with a dot when
+/// something new has come.
+struct JumpToLatest: View {
+    @Environment(\.conchTheme) private var look
+    @ObservedObject var follow: FollowState
+    let new: Bool
+    let action: () -> Void
+
+    var body: some View {
+        let _ = look
+        if !follow.atBottom {
+            Button(action: action) {
+                Image(systemName: "arrow.down").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.text)
+                    .frame(width: 32, height: 32)
+                    .background(Circle().fill(.ultraThinMaterial))
+                    .overlay(Circle().stroke(Theme.line2))
+                    .overlay(alignment: .topTrailing) {
+                        if new { Circle().fill(Theme.accent).frame(width: 8, height: 8).offset(x: 1, y: -1) }
+                    }
+                    .shadow(color: .black.opacity(0.12), radius: 4, y: 2)
+            }
+            .buttonStyle(.plain).padding(.bottom, 10)
+            .help(new ? "Jump to the latest — something new came" : "Jump to the latest")
+            .transition(.opacity)
+        }
+    }
+}
+
+/// Find in chat: ⌘F in a Chat session, ⌘G and ⇧⌘G or the arrows to step
+/// through the rows that have it, esc to close.
+struct ChatFindBar: View {
+    @Environment(\.conchTheme) private var look
+    @ObservedObject var model: AgentChatSession
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        let _ = look
+        HStack(spacing: 6) {
+            LucideIcon("search", color: Theme.muted, size: 12)
+            TextField("Find in chat", text: $model.findQuery)
+                .textFieldStyle(.plain).font(.ui(size: 12)).frame(width: 170)
+                .focused($typing)
+                .onSubmit { model.findNext(back: true); typing = true }
+                .onExitCommand { close() }
+            if !model.findQuery.trimmingCharacters(in: .whitespaces).isEmpty {
+                Text(model.findHits.isEmpty ? "No results" : "\(model.findAt + 1) of \(model.findHits.count)")
+                    .font(.ui(size: 11).monospacedDigit()).foregroundStyle(model.findHits.isEmpty ? Theme.err : Theme.muted)
+            }
+            Button { model.findNext(back: true) } label: { LucideIcon("chevron-up", size: 12) }
+                .buttonStyle(.plain).help("Older (⌘G)").disabled(model.findHits.isEmpty)
+            Button { model.findNext(back: false) } label: { LucideIcon("chevron-down", size: 12) }
+                .buttonStyle(.plain).help("Newer (⇧⌘G)").disabled(model.findHits.isEmpty)
+            Button { close() } label: { LucideIcon("x", size: 12) }.buttonStyle(.plain).help("Close (esc)")
+        }
+        .foregroundStyle(Theme.text2)
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 8).fill(.regularMaterial))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line2))
+        .shadow(color: .black.opacity(0.1), radius: 6, y: 2)
+        .onAppear {
+            typing = true
+            // The newest match first, as a terminal's find starts.
+            if !model.findHits.isEmpty { model.findAt = model.findHits.count - 1 }
+        }
+    }
+
+    func close() {
+        model.findOpen = false
+        model.findQuery = ""
+    }
+}
+
 // MARK: - cards
 
 /// An edit: its path and counts, the first hunk with line numbers, and the
@@ -1060,6 +1314,10 @@ struct TodoCard: View {
     }
 }
 
+/// An approval, as Orca draws one: a shield and what it wants to do, the
+/// command, why it asks, and the choices — Allow on ⏎, the arrows moving
+/// the highlight, Deny taking the composer's text as the reason, and Stop
+/// for the whole turn.
 struct ApprovalCard: View {
     @Environment(\.conchTheme) private var look
     let item: ChatItem
@@ -1068,47 +1326,78 @@ struct ApprovalCard: View {
 
     var body: some View {
         let _ = look
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                LucideIcon("shield-alert", color: Theme.spot, size: 13)
-                Text(ask.title).font(.ui(size: 12.5, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(2)
+        let reason = model.draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
+                LucideIcon("shield-alert", color: Theme.warn, size: 15).padding(.top, 1)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.ui(size: 13, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(2)
+                    if let w = ask.why, !w.isEmpty {
+                        Text(w).font(.ui(size: 12)).foregroundStyle(Theme.muted)
+                    }
+                }
             }
-            if let d = ask.detail, !d.isEmpty, d != ask.title {
-                Text(d).font(.ui(size: 11.5, design: .monospaced)).foregroundStyle(Theme.text)
-                    .padding(6).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 5).fill(Theme.raise)).textSelection(.enabled)
-            }
-            if let w = ask.why, !w.isEmpty {
-                Text(w).font(.ui(size: 11)).foregroundStyle(Theme.muted)
+            if let d = ask.detail, !d.isEmpty {
+                Text(d).font(.ui(size: 12, design: .monospaced)).foregroundStyle(Theme.text)
+                    .padding(.horizontal, 10).padding(.vertical, 7).frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 7).fill(Theme.raise))
+                    .textSelection(.enabled).lineLimit(6)
             }
             HStack(spacing: 6) {
                 ForEach(Array(ask.options.enumerated()), id: \.element.id) { i, o in
+                    let on = model.cursor == i
                     Button {
-                        let reason = o.allows ? nil : model.draft.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if !o.allows { model.draft = "" }
-                        model.answer(item, ChatAnswer(option: o.id, reason: (reason ?? "").isEmpty ? nil : reason))
+                        model.answer(item, ChatAnswer(option: o.id, reason: !o.allows && !reason.isEmpty ? reason : nil))
+                        if !o.allows, !reason.isEmpty { model.draft = "" }
                     } label: {
-                        Text(label(o))
+                        HStack(spacing: 5) {
+                            Text(label(o, reason: reason))
+                            if i == 0 { Text("⏎").font(.ui(size: 11)).opacity(0.7) }
+                        }
+                        .font(.ui(size: 12, weight: i == 0 ? .semibold : .regular))
+                        .foregroundStyle(i == 0 ? Color.white : Theme.text)
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(RoundedRectangle(cornerRadius: 7).fill(i == 0 ? Theme.accent : Theme.window))
+                        .overlay(RoundedRectangle(cornerRadius: 7).stroke(on ? Theme.accent : Theme.line, lineWidth: on ? 2 : 1))
                     }
-                    .keyboardShortcut(i == 0 ? .defaultAction : .none)
-                    .help(o.rule.map { "Adds the rule \($0)" } ?? o.label)
+                    .buttonStyle(.plain)
+                    .help(o.rule.map { "Allows \($0) from now on" } ?? o.label)
                 }
+                Spacer(minLength: 6)
+                Button { model.stop() } label: {
+                    Text("Stop").font(.ui(size: 12)).foregroundStyle(Theme.text2)
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .overlay(RoundedRectangle(cornerRadius: 7).stroke(Theme.line))
+                }
+                .buttonStyle(.plain).help("Stop the turn")
             }
-            .controlSize(.small)
-            Text("Text in the box below is sent with a denial as the reason.").font(.ui(size: 10.5)).foregroundStyle(Theme.muted)
+            Text("↑↓ choose · ⏎ pick" + (reason.isEmpty ? " · text in the box below goes with Deny as the reason" : ""))
+                .font(.ui(size: 11)).foregroundStyle(Theme.muted)
         }
-        .padding(10)
+        .padding(.horizontal, 14).padding(.vertical, 12)
     }
 
-    func label(_ o: ChatOption) -> String {
-        if let r = o.rule, o.kind == "allow_always" { return "\(o.label) · \(r)" }
-        if !o.allows, !model.draft.trimmingCharacters(in: .whitespaces).isEmpty { return "\(o.label) and say why" }
+    /// "Allow Bash?" with the command beneath, rather than the command twice.
+    var title: String {
+        let t = ask.title.trimmingCharacters(in: .whitespaces)
+        if let d = ask.detail, !d.isEmpty, t.hasSuffix(d) {
+            let tool = t.dropLast(d.count).trimmingCharacters(in: .whitespaces)
+            if !tool.isEmpty { return "Allow \(tool)?" }
+        }
+        return t
+    }
+
+    func label(_ o: ChatOption, reason: String) -> String {
+        if let r = o.rule, o.kind == "allow_always" { return "Always allow \(r)" }
+        if !o.allows, !reason.isEmpty { return "Deny and say why" }
+        if o.kind == "allow_once", o.label == "Allow once" { return "Allow" }
         return o.label
     }
 }
 
-/// Questions, one tab each: single or several choices with their
-/// descriptions, "Something else…" for free text, Skip and Answer all.
+/// Questions, as Orca draws them: the question in a band at the top with
+/// "1 of 3" and arrows between them, the choices as rows the arrows move
+/// over, a field for an answer of one's own, and Skip, Back and Submit.
 struct QuestionPanel: View {
     @Environment(\.conchTheme) private var look
     let item: ChatItem
@@ -1119,63 +1408,91 @@ struct QuestionPanel: View {
         let _ = look
         let qs = ask.questions
         let i = min(model.tab, max(qs.count - 1, 0))
-        VStack(alignment: .leading, spacing: 8) {
-            if qs.count > 1 {
-                HStack(spacing: 4) {
-                    ForEach(Array(qs.enumerated()), id: \.offset) { j, q in
-                        Button { model.tab = j } label: {
-                            Text(q.header ?? "Question \(j + 1)").font(.ui(size: 11, weight: j == i ? .semibold : .regular))
-                                .padding(.horizontal, 8).padding(.vertical, 2)
-                                .background(Capsule().fill(j == i ? Theme.raise : .clear))
+        let last = i == qs.count - 1
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    if let h = qs[safe: i]?.header, !h.isEmpty {
+                        Text(h.uppercased()).font(.ui(size: 10, weight: .semibold)).tracking(0.5).foregroundStyle(Theme.muted)
+                    }
+                    Text(qs[safe: i]?.question ?? "").font(.ui(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 8)
+                if qs.count > 1 {
+                    if model.answered(i) {
+                        HStack(spacing: 3) { LucideIcon("check", color: Theme.ok, size: 11); Text("Answered") }
+                            .font(.ui(size: 11)).foregroundStyle(Theme.ok)
+                    }
+                    Text("\(i + 1) of \(qs.count)").font(.ui(size: 12).monospacedDigit()).foregroundStyle(Theme.muted)
+                    Button { model.tab = max(i - 1, 0); model.cursor = 0 } label: { LucideIcon("chevron-left", color: Theme.text2, size: 12) }
+                        .buttonStyle(.plain).disabled(i == 0).help("Previous question (←)")
+                    Button { model.tab = min(i + 1, qs.count - 1); model.cursor = 0 } label: { LucideIcon("chevron-right", color: Theme.text2, size: 12) }
+                        .buttonStyle(.plain).disabled(last).help("Next question (→)")
+                }
+            }
+            .padding(.horizontal, 14).padding(.vertical, 11)
+            .background(Theme.accent.opacity(0.09))
+            VStack(alignment: .leading, spacing: 2) {
+                if let q = qs[safe: i] {
+                    ForEach(Array((q.options ?? []).enumerated()), id: \.offset) { j, o in
+                        let picked = model.picks[i]?.contains(o.label) == true
+                        let on = model.cursor == j
+                        Button {
+                            model.cursor = j
+                            var set = model.picks[i] ?? []
+                            if q.multi == true {
+                                if picked { set.remove(o.label) } else { set.insert(o.label) }
+                            } else {
+                                set = picked ? [] : [o.label]
+                            }
+                            model.picks[i] = set
+                        } label: {
+                            HStack(alignment: .top, spacing: 9) {
+                                LucideIcon(q.multi == true ? (picked ? "square-check" : "square") : (picked ? "circle-dot" : "circle"),
+                                           color: picked ? Theme.accent : Theme.muted, size: 14).padding(.top, 1)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(o.label).font(.ui(size: 13, weight: picked ? .medium : .regular)).foregroundStyle(Theme.text)
+                                    if let d = o.description, !d.isEmpty { Text(d).font(.ui(size: 12)).foregroundStyle(Theme.muted) }
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 8).padding(.vertical, 6)
+                            .background(RoundedRectangle(cornerRadius: 7).fill(on ? Theme.raise : .clear))
+                            .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
                     }
+                    TextField("Type your answer", text: Binding(get: { model.other[i] ?? "" }, set: { model.other[i] = $0 }))
+                        .textFieldStyle(.roundedBorder).font(.ui(size: 13))
+                        .padding(.horizontal, 6).padding(.top, 6)
+                        .onSubmit { model.pick(question: i, of: qs) }
                 }
             }
-            if let q = qs.indices.contains(i) ? qs[i] : nil {
-                Text(q.question).font(.ui(size: 12.5, weight: .semibold)).foregroundStyle(Theme.text)
-                ForEach(q.options ?? [], id: \.label) { o in
-                    let on = model.picks[i]?.contains(o.label) == true
-                    Button {
-                        var s = model.picks[i] ?? []
-                        if q.multi == true {
-                            if on { s.remove(o.label) } else { s.insert(o.label) }
-                        } else {
-                            s = on ? [] : [o.label]
-                        }
-                        model.picks[i] = s
-                    } label: {
-                        HStack(alignment: .top, spacing: 6) {
-                            LucideIcon(q.multi == true ? (on ? "square-check" : "square") : (on ? "circle-dot" : "circle"),
-                                       color: on ? Theme.spot : Theme.muted, size: 12)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(o.label).font(.ui(size: 12)).foregroundStyle(Theme.text)
-                                if let d = o.description, !d.isEmpty { Text(d).font(.ui(size: 11)).foregroundStyle(Theme.muted) }
-                            }
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
+            .padding(.horizontal, 8).padding(.vertical, 8)
+            HStack(spacing: 8) {
+                if i > 0 {
+                    Button("Back") { model.tab = i - 1; model.cursor = 0 }.controlSize(.small)
                 }
-                TextField("Something else…", text: Binding(get: { model.other[i] ?? "" }, set: { model.other[i] = $0 }))
-                    .textFieldStyle(.roundedBorder).font(.ui(size: 12))
-            }
-            HStack {
-                Button("Skip") { model.answer(item, ChatAnswer(skipped: true)) }
-                Spacer()
-                if qs.count > 1, i < qs.count - 1 { Button("Next") { model.tab = i + 1 } }
-                Button(qs.count > 1 ? "Answer all" : "Answer") {
-                    let answers = qs.indices.map { j in
-                        ChatAskAnswer(choices: Array(model.picks[j] ?? []).sorted(), text: (model.other[j] ?? "").isEmpty ? nil : model.other[j])
-                    }
-                    model.answer(item, ChatAnswer(answers: answers))
+                Text("↑↓ choose · ⏎ pick" + (qs.count > 1 ? " · ←→ questions · ⌘⏎ submit all" : ""))
+                    .font(.ui(size: 11)).foregroundStyle(Theme.muted).lineLimit(1)
+                Spacer(minLength: 6)
+                Button(qs.count > 1 ? "Skip and Submit" : "Skip") {
+                    if qs.count > 1 { model.submit(item, qs) } else { model.answer(item, ChatAnswer(skipped: true)) }
                 }
-                .keyboardShortcut(.defaultAction)
+                .controlSize(.small)
+                Button {
+                    if last { model.submit(item, qs) } else { model.tab = i + 1; model.cursor = 0 }
+                } label: { Text(last ? "Submit ↵" : "Next ↵").font(.ui(size: 12, weight: .semibold)) }
+                    .buttonStyle(.borderedProminent).controlSize(.small)
             }
-            .controlSize(.small)
+            .padding(.horizontal, 14).padding(.bottom, 11)
         }
-        .padding(10)
     }
+}
+
+extension Array {
+    subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
 }
 
 /// A proposed plan: its text, and Build it with a permission, or Keep

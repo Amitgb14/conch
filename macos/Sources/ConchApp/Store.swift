@@ -3042,7 +3042,7 @@ final class Store: ObservableObject {
         case "closeSplit": closeSplit()
         case "nextWaiting": nextWaiting()
         case "chatTerminal": flipChatTerminal()
-        case "find": if let f = focusedFiles { f.findInFile(replace: false) } else { openFind() }
+        case "find": if let f = focusedFiles { f.findInFile(replace: false) } else if let c = focusedChat { c.findOpen = true } else { openFind() }
         case "replaceInFile": if let f = focusedFiles { f.findInFile(replace: true) } else { NSSound.beep() }
         case "goToFile": if let f = focusedFiles { f.quickOpen = true } else { NSSound.beep() }
         case "searchFiles":
@@ -3055,8 +3055,8 @@ final class Store: ObservableObject {
         case "welcome": welcomeOpen = true
         case "doctor": doctorOpen = true
         case "skillsSettings": openSkillsSettings("local")
-        case "findOlder": findNext(back: true)
-        case "findNewer": findNext(back: false)
+        case "findOlder": if let c = focusedChat { c.findNext(back: true) } else { findNext(back: true) }
+        case "findNewer": if let c = focusedChat { c.findNext(back: false) } else { findNext(back: false) }
         case "zoomSplit": layout.toggleZoom(); focusTerminal()
         case "splitLeft": if layout.move(.left) { focusTerminal() }
         case "splitRightward": if layout.move(.right) { focusTerminal() }
