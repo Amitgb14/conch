@@ -118,6 +118,34 @@ func joiningSpace(_ field: String, _ item: String, workspace ws: String, keepInF
     return try FolderEdit.write(ui)
 }
 
+/// ui.json with team t listed in workspace ws ("first" for the first): a
+/// team made there is offered, with nobody in it, only there.
+public func joiningTeam(_ t: String, workspace ws: String, in data: Data?) throws -> Data {
+    try joiningSpace("teams", t, workspace: ws, keepInFirst: false, in: data)
+}
+
+/// ui.json with item renamed in every workspace's list field — a team
+/// renamed is still the same workspace's — or, to nil, taken out of all of
+/// them. Nothing else changes; a workspace without an id is not given one.
+public func changingInSpaces(_ field: String, _ item: String, to new: String?, in data: Data?) throws -> Data {
+    var ui = try FolderEdit.read(data)
+    func edit(_ space: inout [String: Any]) {
+        guard var list = space[field] as? [String], list.contains(item) else { return }
+        list.removeAll { $0 == item }
+        if let new, !list.contains(new) { list.append(new) }
+        if list.isEmpty { space.removeValue(forKey: field) } else { space[field] = list }
+    }
+    if var first = ui["first_space"] as? [String: Any] {
+        edit(&first)
+        ui["first_space"] = first
+    }
+    if var spaces = ui["spaces"] as? [[String: Any]] {
+        for i in spaces.indices { edit(&spaces[i]) }
+        ui["spaces"] = spaces
+    }
+    return try FolderEdit.write(ui)
+}
+
 extension PaneInfo {
     /// The host an ssh session is logged in to: the word after `--`, last
     /// on its command, as conch ssh starts one (the TUI's sshTarget).
