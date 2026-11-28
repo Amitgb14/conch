@@ -253,7 +253,7 @@ final class AgentChatSession: ObservableObject {
         guard let c = conn else { return }
         Task {
             do {
-                let extra = mentions.isEmpty ? "" : await mentioned(text)
+                let extra = (mentions.isEmpty ? "" : await mentioned(text)) + (refs.isEmpty ? "" : "\n" + chatMentionLines(text, refs))
                 let p = P(id: pane, text: (text.isEmpty ? "See the attached files." : text) + extra, files: sent.isEmpty ? nil : sent, dispatch: d.dispatch, by: "Mac")
                 let r = try await c.chatCall("chat.send", p, as: ChatSendResult.self)
                 if r.done == "queued" {
@@ -311,6 +311,11 @@ final class AgentChatSession: ObservableObject {
     /// Sessions mentioned with @, by the word that names them: their last
     /// answer goes with the message while the word is still in it.
     var mentions: [String: String] = [:]
+    /// Skills and pull requests mentioned with $ and #, by their word: the
+    /// line each sends with a message that still names it.
+    var refs: [String: String] = [:]
+    /// The skills the agent loads here, asked once (agent.setup).
+    private var skills: [(name: String, path: String?, detail: String?)]?
     private var finds = 0
 
     /// The text or the cursor moved: the menu for the word at the cursor,
@@ -324,12 +329,52 @@ final class AgentChatSession: ObservableObject {
         case .slash:
             let items = chatSlashItems(caps: state.caps, state: state, query: tok.query)
             menu = items.isEmpty ? nil : Menu(token: tok, items: items)
+        case .skill:
+            guard let skills else {
+                menu = Menu(token: tok, items: [], note: nil)
+                loadSkills(then: text, at)
+                return
+            }
+            let items = chatSkillItems(skills, query: tok.query)
+            menu = items.isEmpty ? (skills.isEmpty ? Menu(token: tok, items: [], note: "\(state.label ?? "The agent") loads no skills here") : nil) : Menu(token: tok, items: items)
+        case .pr:
+            let prs = projectPRs()
+            let items = chatPRItems(prs, query: tok.query)
+            menu = items.isEmpty ? (prs.isEmpty ? Menu(token: tok, items: [], note: "No pull requests for this project yet (they need gh)") : nil) : Menu(token: tok, items: items)
         case .at:
             let others = chatMentionables((store.snapshots[machine]?.panes ?? []).filter { $0.agent != nil && $0.id != pane && $0.running }
                 .map { (key: ConchKit.key(machine, $0.id), id: $0.id, name: $0.displayName, agent: agentDisplayName($0.agent?.name ?? "")) })
             let was = menu?.token.kind == .at ? menu : nil
             menu = Menu(token: tok, items: chatAtItems(files: [], sessions: others, query: tok.query), selected: 0, note: was?.note)
             findFiles(tok.query, sessions: others)
+        }
+    }
+
+    /// The skills the agent loads in its folder, from agent.setup's
+    /// Skills group, then the menu again for what is typed now.
+    private func loadSkills(then text: String, _ at: Int) {
+        guard let c = conn, let dir = store.pane(key)?.cwd else {
+            skills = []
+            return
+        }
+        struct P: Encodable { var dir: String; var agent: String? }
+        let agent = state.agent
+        Task {
+            let r = try? await c.call("agent.setup", P(dir: dir, agent: agent), as: AgentSetupResult.self)
+            let setup = r?.agents?.first { $0.agent == agent } ?? r?.agents?.first
+            let items = (setup?.groups ?? []).filter { $0.title == "Skills" }.flatMap { $0.items ?? [] }.filter { $0.missing != true }
+            skills = items.map { (name: $0.name, path: $0.path, detail: $0.detail) }
+            if draft == text { cursorMoved(text, at) }
+        }
+    }
+
+    /// The pull requests of the project the chat's agent works in, as the
+    /// app already has them with its branches.
+    func projectPRs() -> [ChatPR] {
+        guard let pid = store.pane(key)?.projectID, let proj = store.snapshots[machine]?.project(pid) else { return [] }
+        return (proj.branches ?? []).compactMap { b in
+            guard let pr = b.pr else { return nil }
+            return ChatPR(number: pr.number, title: pr.title ?? b.name, branch: b.name, state: pr.state ?? "", url: pr.url ?? "")
         }
     }
 
@@ -376,6 +421,9 @@ final class AgentChatSession: ObservableObject {
         case .session(let k, let name):
             insert = "@" + name + " "
             mentions[name] = k
+        case .mention(let word, let line):
+            insert = word + " "
+            refs[word] = line
         case .set(let model, let plan, let permission):
             set(permission: permission, plan: plan, model: model)
             note = item.title + " — " + item.detail
@@ -1390,10 +1438,19 @@ struct ChatMenuList: View {
     let menu: AgentChatSession.Menu
     @ObservedObject var model: AgentChatSession
 
+    var menuTitle: String {
+        switch menu.token.kind {
+        case .slash: return "COMMANDS"
+        case .at: return "FILES AND SESSIONS"
+        case .skill: return "SKILLS"
+        case .pr: return "PULL REQUESTS"
+        }
+    }
+
     var body: some View {
         let _ = look
         VStack(alignment: .leading, spacing: 1) {
-            Text(menu.token.kind == .slash ? "COMMANDS" : "FILES AND SESSIONS")
+            Text(menuTitle)
                 .font(.ui(size: 10, weight: .semibold)).tracking(0.6).foregroundStyle(Theme.muted)
                 .padding(.horizontal, 10).padding(.top, 7).padding(.bottom, 3)
             ForEach(Array(menu.items.enumerated()), id: \.element.id) { i, it in

@@ -298,3 +298,33 @@ struct AgentChatTests {
                               (key: "l|p2", id: "p2", name: "docs", agent: "Claude Code")])
     #expect(m.map(\.name) == ["codex-p6", "codex-p9", "docs"])
 }
+
+@Test func chatSkillAndPRTokens() {
+    #expect(chatMenuToken("use $rev", cursor: 8) == ChatMenuToken(kind: .skill, location: 4, length: 4, query: "rev"))
+    #expect(chatMenuToken("costs $5", cursor: 8) == nil)
+    #expect(chatMenuToken("run $(pwd)", cursor: 10) == nil)
+    #expect(chatMenuToken("see #12", cursor: 7) == ChatMenuToken(kind: .pr, location: 4, length: 3, query: "12"))
+    #expect(chatMenuToken("#", cursor: 1)?.kind == .pr)
+    #expect(chatMenuToken("##", cursor: 2) == nil)
+}
+
+@Test func chatSkillAndPRItems() {
+    let skills = chatSkillItems([(name: "conch-review", path: "/s/conch-review/SKILL.md", detail: "review a branch"), (name: "deploy", path: nil, detail: nil)], query: "rev")
+    #expect(skills.map(\.title) == ["$conch-review"])
+    #expect(skills[0].action == .mention(word: "$conch-review", line: "Use the conch-review skill (/s/conch-review/SKILL.md)."))
+    #expect(chatSkillItems([(name: "deploy", path: nil, detail: nil)], query: "").first?.detail == "a skill")
+    let prs = [ChatPR(number: 12, title: "Fix login", branch: "fix-login", state: "MERGED", url: "u12"),
+               ChatPR(number: 130, title: "Retry on arm64", branch: "arm", state: "OPEN", url: "u130"),
+               ChatPR(number: 125, title: "Docs", branch: "docs", state: "OPEN", url: "u125")]
+    #expect(chatPRItems(prs, query: "").map(\.id) == ["pr:130", "pr:125", "pr:12"])
+    #expect(chatPRItems(prs, query: "12").map(\.id) == ["pr:125", "pr:12"])
+    #expect(chatPRItems(prs, query: "login").map(\.id) == ["pr:12"])
+    #expect(chatPRItems(prs, query: "arm").first?.action == .mention(word: "#130", line: "#130 is the pull request “Retry on arm64” on arm: u130"))
+}
+
+@Test func chatMentionLinesOnlyForWordsStillThere() {
+    let m = ["#12": "PR twelve", "#123": "PR one-two-three", "$deploy": "Use deploy."]
+    #expect(chatMentionLines("look at #123 please", m) == "\nPR one-two-three")
+    #expect(chatMentionLines("#12, then $deploy", m) == "\nPR twelve\nUse deploy.")
+    #expect(chatMentionLines("nothing", m) == "")
+}

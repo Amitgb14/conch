@@ -769,6 +769,8 @@ public func chatRowRewound(_ r: ChatRow) -> Bool {
 public enum ChatMenuKind: String, Equatable, Sendable {
     case slash = "/"
     case at = "@"
+    case skill = "$"
+    case pr = "#"
 }
 
 /// The menu word being typed: its kind, where it is (UTF-16, from the /
@@ -799,6 +801,14 @@ public func chatMenuToken(_ text: String, cursor: Int) -> ChatMenuToken? {
     switch first {
     case "@":
         return ChatMenuToken(kind: .at, location: start, length: cursor - start, query: query)
+    case "$":
+        // A skill's name: letters, digits, - _ . : — "$5" or "$(cmd)" is no skill.
+        guard query.allSatisfy({ $0.isLetter || $0.isNumber || "-_.:".contains($0) }), query.first.map({ !$0.isNumber }) ?? true else { return nil }
+        return ChatMenuToken(kind: .skill, location: start, length: cursor - start, query: query)
+    case "#":
+        // A pull request by its number or a word of its title; "##" is a heading.
+        guard !query.hasPrefix("#") else { return nil }
+        return ChatMenuToken(kind: .pr, location: start, length: cursor - start, query: query)
     case "/":
         // The first word of its line.
         var i = start
@@ -819,6 +829,10 @@ public struct ChatMenuItem: Equatable, Sendable, Identifiable {
         case set(model: String?, plan: Bool?, permission: String?)
         /// Mention another session: its last answer goes with the message.
         case session(key: String, name: String)
+        /// Put word in, and with the message — while word is still in it —
+        /// the line that says what it means: a skill to use, a pull
+        /// request.
+        case mention(word: String, line: String)
     }
     public var id: String
     public var title: String
@@ -923,4 +937,66 @@ public func chatMentionables(_ panes: [(key: String, id: String, name: String, a
         let n = chatMentionName(p.name)
         return (key: p.key, name: count[n, default: 0] > 1 ? n + "-" + p.id : n, agent: p.agent)
     }
+}
+
+/// The $ menu: the skills the agent loads in its checkout, by name.
+public func chatSkillItems(_ skills: [(name: String, path: String?, detail: String?)], query: String) -> [ChatMenuItem] {
+    let ranked = skills.enumerated().compactMap { i, s in chatMatch(s.name, query).map { ($0, i, s) } }
+        .sorted { ($0.0, $0.1) < ($1.0, $1.1) }
+    return ranked.prefix(10).map { _, _, s in
+        let word = "$" + chatMentionName(s.name)
+        var line = "Use the \(s.name) skill"
+        if let p = s.path, !p.isEmpty { line += " (\(p))" }
+        return ChatMenuItem(id: "skill:" + s.name, title: word, detail: s.detail.flatMap { $0.isEmpty ? nil : $0 } ?? "a skill",
+                            icon: "wrench", action: .mention(word: word, line: line + "."))
+    }
+}
+
+/// A pull request as the # menu offers it.
+public struct ChatPR: Equatable, Sendable {
+    public var number: Int
+    public var title: String
+    public var branch: String
+    public var state: String
+    public var url: String
+    public init(number: Int, title: String, branch: String, state: String, url: String) {
+        self.number = number
+        self.title = title
+        self.branch = branch
+        self.state = state
+        self.url = url
+    }
+}
+
+/// The # menu: the project's pull requests, open ones first, newest
+/// first, matched by number or by a word of the title.
+public func chatPRItems(_ prs: [ChatPR], query: String) -> [ChatMenuItem] {
+    let q = query.trimmingCharacters(in: .whitespaces)
+    let matched = prs.filter { p in
+        q.isEmpty || String(p.number).hasPrefix(q) || chatMatch(p.title, q) != nil || chatMatch(p.branch, q) != nil
+    }
+    let sorted = matched.sorted { a, b in
+        let ao = a.state.uppercased() == "OPEN", bo = b.state.uppercased() == "OPEN"
+        return ao != bo ? ao : a.number > b.number
+    }
+    return sorted.prefix(10).map { p in
+        let word = "#\(p.number)"
+        let state = p.state.isEmpty ? "" : " · " + p.state.lowercased()
+        return ChatMenuItem(id: "pr:\(p.number)", title: word + " " + p.title, detail: p.branch + state, icon: "git-pull-request",
+                            action: .mention(word: word, line: "\(word) is the pull request “\(p.title)” on \(p.branch): \(p.url)"))
+    }
+}
+
+/// The lines that go with a message for what it still mentions.
+public func chatMentionLines(_ text: String, _ mentions: [String: String]) -> String {
+    mentions.keys.sorted().filter { w in
+        // The word whole: #12 is not mentioned by #123.
+        var from = text.startIndex
+        while let r = text.range(of: w, range: from..<text.endIndex) {
+            let after = r.upperBound == text.endIndex ? nil : text[r.upperBound]
+            if after == nil || !(after!.isLetter || after!.isNumber || "-_.".contains(after!)) { return true }
+            from = r.upperBound
+        }
+        return false
+    }.map { "\n" + mentions[$0]! }.joined()
 }
