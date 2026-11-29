@@ -2,8 +2,8 @@ import AppKit
 import ConchKit
 import SwiftUI
 
-// Conch.app's own updates (#204). Once a day — and from Conch → Check for
-// Updates… — the conch inside the app asks for a newer release
+// Conch.app's own updates (#204). At launch, then every hour or as often as
+// [app] update_check_hours says — and from Conch → Check for Updates… — the conch inside the app asks for a newer release
 // (`conch app update check`); one found is said in the status bar and a
 // notification, and Install has that conch download, verify and put it in
 // place of this bundle (`conch app update install`) before the app
@@ -28,7 +28,7 @@ final class AppUpdater: ObservableObject {
     /// this app's conch, so its panes and agents carry on on the new one.
     @Published var reloadOffer: String?
 
-    /// The first window's store, which says what the daily check finds.
+    /// The first window's store, which says what the check finds.
     weak var store: Store?
     private var timer: Timer?
     private var checking = false
@@ -69,10 +69,17 @@ final class AppUpdater: ObservableObject {
             reloadOffer = version
         }
         defaults.removeObject(forKey: Key.installed)
-        // A minute after launch, then hourly; the schedule says whether a
-        // day has passed since the last asking.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 60) { [weak self] in self?.tick() }
-        timer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in
+        // Every launch asks, half a minute in — once the first window's
+        // store is there, since config.toml is read through it and a
+        // check_updates = false must not be missed; then a look every quarter hour, the schedule
+        // saying whether [app] update_check_hours have passed — so a check
+        // is at most that late, and an hourly one is not missed by the
+        // seconds a timer of the same hour would fall short of it.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
+            guard let self, self.store != nil, UpdateSchedule.atLaunch(prefs: self.prefs, version: self.version) else { return }
+            self.check(manual: false)
+        }
+        timer = Timer.scheduledTimer(withTimeInterval: 15 * 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
     }
@@ -82,7 +89,7 @@ final class AppUpdater: ObservableObject {
         check(manual: false)
     }
 
-    /// Asks the bundle's conch. The daily check stays quiet when it cannot
+    /// Asks the bundle's conch. The check on its own stays quiet when it cannot
     /// reach GitHub and asks again in an hour; by hand it says why.
     /// from is the window Check for Updates… was chosen in: its sheet and
     /// its status bar say what was found.
@@ -115,8 +122,8 @@ final class AppUpdater: ObservableObject {
             offer = c
             if manual {
                 sheetFor = teller?.windowID
-            } else if defaults.string(forKey: Key.notified) != c.latest {
-                // Once a version: the daily check finding it again is not news.
+            } else if notifies(latest: c.latest, told: defaults.string(forKey: Key.notified)) {
+                // Once a version: the hourly check finding it again is not news.
                 defaults.set(c.latest, forKey: Key.notified)
                 Notifier.shared.post(Alert(title: c.banner, body: "You have \(c.current). Install it from the status bar, or read what's new first."),
                                      id: "app-update", sound: false, desktop: true)
@@ -151,6 +158,8 @@ final class AppUpdater: ObservableObject {
                     store?.say("Conch \(v) is installed: it runs from the next launch")
                 }
             } catch {
+                // Told of v and could not have it: the next check tells again.
+                defaults.set(toldAfterFailedInstall(v, told: defaults.string(forKey: Key.notified)), forKey: Key.notified)
                 store?.say("Couldn't install Conch \(v): \(error)", .err)
             }
         }

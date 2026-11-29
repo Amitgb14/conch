@@ -51,42 +51,75 @@ public func isDevBuild(_ version: String) -> Bool {
     version.isEmpty || version.contains("dev")
 }
 
-/// [app] check_updates (on unless false) and auto_update (off unless true).
+/// [app] check_updates (on unless false), auto_update (off unless true)
+/// and update_check_hours (every hour unless said, 1 to 168).
 public struct AppUpdatePrefs: Equatable, Sendable {
+    public static let hoursRange = 1...168
     public var check: Bool
     public var auto: Bool
-    public init(check: Bool = true, auto: Bool = false) {
+    public var hours: Int
+    public init(check: Bool = true, auto: Bool = false, hours: Int = 1) {
         self.check = check
         self.auto = auto
+        self.hours = min(max(hours, Self.hoursRange.lowerBound), Self.hoursRange.upperBound)
     }
     public init(toml: String?) {
-        check = tomlSetting("app", "check_updates", in: toml) != "false"
-        auto = tomlSetting("app", "auto_update", in: toml) == "true"
+        // Read as a whole number; anything else (a word, 1.5) is the default.
+        let h = tomlSetting("app", "update_check_hours", in: toml).flatMap { Int($0) } ?? 1
+        self.init(check: tomlSetting("app", "check_updates", in: toml) != "false",
+                  auto: tomlSetting("app", "auto_update", in: toml) == "true",
+                  hours: h)
     }
+    /// How long between checks.
+    public var interval: TimeInterval { TimeInterval(hours) * 3600 }
 }
 
-/// When the daily check is due. last is when it last asked, kept by the
-/// app between launches.
+/// When the check is due. last is when it last asked, kept by the app
+/// between launches. It was once a day, so a release reached somebody up
+/// to a day after it was out (0.2.3); it is now at every launch and then
+/// every [app] update_check_hours — one small request each.
 public struct UpdateSchedule: Equatable, Sendable {
-    public static let interval: TimeInterval = 24 * 3600
     public var last: Date?
     public init(last: Date?) { self.last = last }
 
-    /// Due a day after the last check, or at once when there was none —
-    /// or when the clock now reads earlier than it, since a day counted
-    /// from a time that has not come would be no day at all. Never when
-    /// it is turned off or this is a build from source.
+    /// Whether a launch asks: always, unless turned off or a build from
+    /// source — whenever the last check was.
+    public static func atLaunch(prefs: AppUpdatePrefs, version: String) -> Bool {
+        prefs.check && !isDevBuild(version)
+    }
+
+    /// Due an interval after the last check, or at once when there was
+    /// none — or when the clock now reads earlier than it, since time
+    /// counted from a moment that has not come would never pass. Never
+    /// when it is turned off or this is a build from source.
     public func due(now: Date, prefs: AppUpdatePrefs, version: String) -> Bool {
-        guard prefs.check, !isDevBuild(version) else { return false }
+        guard Self.atLaunch(prefs: prefs, version: version) else { return false }
         guard let last else { return true }
-        return now < last || now.timeIntervalSince(last) >= Self.interval
+        return now < last || now.timeIntervalSince(last) >= prefs.interval
     }
 
     /// When the next check falls.
-    public func next(now: Date) -> Date {
+    public func next(now: Date, prefs: AppUpdatePrefs) -> Date {
         guard let last, last <= now else { return now }
-        return max(now, last.addingTimeInterval(Self.interval))
+        return max(now, last.addingTimeInterval(prefs.interval))
     }
+}
+
+/// Whether a check that found latest says so in a notification: once a
+/// version (told is the one the person was last told of), so an hourly
+/// check finding it again is not news. An install that fails forgets it
+/// (`toldAfterFailedInstall`), so the next check tells again rather than
+/// leaving somebody told of a release they could not install — 0.2.3's
+/// app archive went up after its tag, and a check in between was told
+/// once and never again.
+public func notifies(latest: String?, told: String?) -> Bool {
+    guard let latest, !latest.isEmpty else { return false }
+    return latest != told
+}
+
+/// What is kept as told after installing v failed: nothing if v was it.
+public func toldAfterFailedInstall(_ v: String, told: String?) -> String? {
+    told == v ? nil : told
 }
 
 /// What a check's answer leads to.

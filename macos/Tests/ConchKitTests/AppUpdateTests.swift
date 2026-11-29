@@ -32,7 +32,45 @@ import Testing
     #expect(AppUpdatePrefs(toml: "[other]\nauto_update = true\n[app]\ntabs = \"left\"\n") == AppUpdatePrefs(check: true, auto: false))
 }
 
-// Once a day, by a clock the test holds.
+// [app] update_check_hours: every hour unless said, kept to 1…168, and
+// anything but a whole number is the default.
+@Test func updateCheckHoursFromToml() {
+    #expect(AppUpdatePrefs(toml: nil).hours == 1)
+    #expect(AppUpdatePrefs(toml: "[app]\nupdate_check_hours = 6\n").hours == 6)
+    #expect(AppUpdatePrefs(toml: "[app]\nupdate_check_hours = 168\n").hours == 168)
+    #expect(AppUpdatePrefs(toml: "[app]\nupdate_check_hours = 169\n").hours == 168)
+    #expect(AppUpdatePrefs(toml: "[app]\nupdate_check_hours = 0\n").hours == 1)
+    #expect(AppUpdatePrefs(toml: "[app]\nupdate_check_hours = -3\n").hours == 1)
+    #expect(AppUpdatePrefs(toml: "[app]\nupdate_check_hours = 1.5\n").hours == 1)
+    #expect(AppUpdatePrefs(toml: "[app]\nupdate_check_hours = \"six\"\n").hours == 1)
+    #expect(AppUpdatePrefs(toml: "[ui]\nupdate_check_hours = 6\n").hours == 1)
+    #expect(AppUpdatePrefs(hours: 6).interval == 6 * 3600)
+}
+
+// Every launch asks, whenever the last check was; never turned off or
+// from source.
+@Test func everyLaunchAsks() {
+    #expect(UpdateSchedule.atLaunch(prefs: AppUpdatePrefs(), version: "0.2.3"))
+    #expect(!UpdateSchedule.atLaunch(prefs: AppUpdatePrefs(check: false), version: "0.2.3"))
+    #expect(!UpdateSchedule.atLaunch(prefs: AppUpdatePrefs(), version: "0.2.4-dev"))
+}
+
+// Told of a version once; told again after its install failed, and of a
+// newer one at once.
+@Test func toldOnceUnlessTheInstallFailed() {
+    #expect(notifies(latest: "0.2.3", told: nil))
+    #expect(!notifies(latest: "0.2.3", told: "0.2.3"))
+    #expect(notifies(latest: "0.2.4", told: "0.2.3"))
+    #expect(!notifies(latest: nil, told: nil))
+    #expect(!notifies(latest: "", told: nil))
+    #expect(toldAfterFailedInstall("0.2.3", told: "0.2.3") == nil)
+    #expect(notifies(latest: "0.2.3", told: toldAfterFailedInstall("0.2.3", told: "0.2.3")))
+    // A failed install of another version leaves what was told alone.
+    #expect(toldAfterFailedInstall("0.2.2", told: "0.2.3") == "0.2.3")
+    #expect(toldAfterFailedInstall("0.2.3", told: nil) == nil)
+}
+
+// Every hour unless said, by a clock the test holds.
 @Test func checkSchedule() {
     let t0 = Date(timeIntervalSince1970: 1_800_000_000)
     let on = AppUpdatePrefs(check: true, auto: false)
@@ -40,7 +78,13 @@ import Testing
     #expect(s.due(now: t0, prefs: on, version: "0.2.0"))              // never asked
     s.last = t0
     #expect(!s.due(now: t0, prefs: on, version: "0.2.0"))
-    #expect(!s.due(now: t0.addingTimeInterval(23 * 3600), prefs: on, version: "0.2.0"))
+    #expect(!s.due(now: t0.addingTimeInterval(59 * 60), prefs: on, version: "0.2.0"))
+    #expect(s.due(now: t0.addingTimeInterval(3600), prefs: on, version: "0.2.0"))
+    // Every six hours: not at five, at six.
+    let six = AppUpdatePrefs(hours: 6)
+    #expect(!s.due(now: t0.addingTimeInterval(5 * 3600), prefs: six, version: "0.2.0"))
+    #expect(s.due(now: t0.addingTimeInterval(6 * 3600), prefs: six, version: "0.2.0"))
+    #expect(s.next(now: t0.addingTimeInterval(3600), prefs: six) == t0.addingTimeInterval(6 * 3600))
     #expect(s.due(now: t0.addingTimeInterval(24 * 3600), prefs: on, version: "0.2.0"))
     #expect(s.due(now: t0.addingTimeInterval(30 * 24 * 3600), prefs: on, version: "0.2.0"))
     // A clock set back past the last check asks rather than waiting a day
@@ -49,9 +93,10 @@ import Testing
     // Turned off, or a development build: never.
     #expect(!s.due(now: t0.addingTimeInterval(48 * 3600), prefs: AppUpdatePrefs(check: false, auto: false), version: "0.2.0"))
     #expect(!s.due(now: t0.addingTimeInterval(48 * 3600), prefs: on, version: "0.2.1-dev"))
-    // When the next is due: a day after the last, or now.
-    #expect(s.next(now: t0.addingTimeInterval(3600)) == t0.addingTimeInterval(24 * 3600))
-    #expect(UpdateSchedule(last: nil).next(now: t0) == t0)
+    // When the next is due: an interval after the last, or now.
+    #expect(s.next(now: t0.addingTimeInterval(60), prefs: on) == t0.addingTimeInterval(3600))
+    #expect(s.next(now: t0.addingTimeInterval(2 * 3600), prefs: on) == t0.addingTimeInterval(2 * 3600))
+    #expect(UpdateSchedule(last: nil).next(now: t0, prefs: on) == t0)
 }
 
 @Test func whatAFoundReleaseDoes() {
