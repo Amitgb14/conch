@@ -15,6 +15,7 @@ import (
 	"unicode"
 
 	"github.com/Amitgb14/conch/internal/config"
+	"github.com/Amitgb14/conch/internal/sshkey"
 )
 
 // The aliases live in a file of their own, not in ssh/config beside it:
@@ -28,7 +29,7 @@ func aliasFile() string { return sshPath("sandboxes") }
 // knownHostsFile keeps the sandboxes' host keys apart from the person's:
 // a provider hands a deleted sandbox's address to the next, and a host key
 // remembered under the address would then refuse it.
-func knownHostsFile() string { return sshPath("sandboxes_known_hosts") }
+func knownHostsFile() string { return sshkey.KnownHosts() }
 
 // sshPath is name in conch's ssh folder, made absolute: ssh reads a
 // relative path in an Include against ~/.ssh, and a relative CONCH_HOME
@@ -42,7 +43,7 @@ func sshPath(name string) string {
 }
 
 // aliasName is the ssh alias of provider's sandbox id.
-func aliasName(provider, id string) string { return "conch-" + provider + "-" + id }
+func aliasName(provider, id string) string { return sshkey.HostKeyAlias(provider, id) }
 
 const (
 	aliasHeader = "# ssh aliases for conch's sandboxes, written by conch-sandbox. Each block between\n" +

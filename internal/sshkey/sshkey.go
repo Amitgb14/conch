@@ -27,6 +27,25 @@ func Keygen() string {
 // has none of their own.
 func ConchKey() string { return filepath.Join(config.Dir(), "ssh", "id_ed25519") }
 
+// KnownHosts is where the host keys of conch's sandboxes are kept, apart
+// from the person's own known_hosts, made absolute (ssh reads a relative
+// path against ~/.ssh). A provider reaches every sandbox through one
+// gateway address, and each sandbox may answer there with a key of its
+// own, so a key remembered under the address refuses the next sandbox;
+// they are remembered under HostKeyAlias instead. conch and
+// conch-sandbox share the file, so either finds the key the other took.
+func KnownHosts() string {
+	p := filepath.Join(config.Dir(), "ssh", "sandboxes_known_hosts")
+	if abs, err := filepath.Abs(p); err == nil {
+		return abs
+	}
+	return p
+}
+
+// HostKeyAlias is the name a sandbox's host key is kept under in
+// KnownHosts — also conch-sandbox's ssh alias for it.
+func HostKeyAlias(provider, id string) string { return "conch-" + provider + "-" + id }
+
 // DefaultNames are the keys ssh would try by itself, in its own order.
 var DefaultNames = []string{"id_ed25519", "id_ecdsa", "id_rsa"}
 
