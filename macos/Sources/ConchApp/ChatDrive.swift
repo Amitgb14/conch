@@ -167,6 +167,13 @@ enum ChatDrive {
                 g.noteDraft = w.dropFirst(2).joined(separator: " ")
                 g.saveNote()
             case "sendnotes": g.sendNotes()
+            case "message": g.changes?.message = w.dropFirst().joined(separator: " ")
+            case "ship":
+                guard let m = g.changes else { return "no changes model" }
+                let d = chatPRDraft(message: m.message, asked: chat.t.list.filter { $0.kind == "user" }.compactMap(\.text),
+                                    files: (m.changes?.files ?? []) + (m.changes?.committedFiles ?? []))
+                m.commitPushPR(title: d.title, body: d.body)
+                return "ship: \(d.title) | \(d.body.prefix(160))"
             case "rebase": g.rebase()
             case "merge": g.mergeBase()
             case "continue": g.continueOp()

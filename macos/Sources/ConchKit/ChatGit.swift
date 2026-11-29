@@ -205,3 +205,27 @@ public func chatNotesMessage(_ notes: [ChatLineNote], turn: Int) -> String {
     let lines = real.map { "- \($0.path):\($0.line) \(quote($0.code)) — \($0.text.trimmingCharacters(in: .whitespacesAndNewlines))" }
     return "Notes on what you changed in turn \(turn):\n\n" + lines.joined(separator: "\n") + "\n\nMake these changes, then say what you did for each."
 }
+
+/// A pull request drafted from the commit and the chat: the commit's first
+/// line its title (72 at most), its rest the body's first paragraph, then
+/// the files it changes and what was asked in the chat — less the
+/// "continue"s, which say nothing to a reviewer.
+public func chatPRDraft(message: String, asked: [String], files: [FileChange]) -> (title: String, body: String) {
+    let lines = message.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "\n", omittingEmptySubsequences: false)
+    var title = String(lines.first ?? "").trimmingCharacters(in: .whitespaces)
+    if title.count > 72 { title = String(title.prefix(71)) + "…" }
+    var parts: [String] = []
+    let rest = lines.dropFirst().joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
+    if !rest.isEmpty { parts.append(rest) }
+    if !files.isEmpty {
+        let list = files.sorted { $0.path < $1.path }.map { f in
+            "- `\(f.path)`" + (f.code == "A" ? " (new)" : f.code == "D" ? " (deleted)" : "") + " +\(f.added) −\(f.deleted)"
+        }
+        parts.append("## Changes\n\n" + list.joined(separator: "\n"))
+    }
+    let said = asked.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty && $0.lowercased() != "continue" }
+    if !said.isEmpty {
+        parts.append("## Asked in the chat\n\n" + said.map { "> " + $0.replacingOccurrences(of: "\n", with: "\n> ") }.joined(separator: "\n>\n"))
+    }
+    return (title, parts.joined(separator: "\n\n"))
+}

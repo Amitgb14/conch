@@ -641,6 +641,28 @@ final class ChangesModel: ObservableObject {
         }
     }
 
+    /// Commit, push and open the pull request in one go (T3 Code's
+    /// Commit, Push, & Create PR): each step only after the one before it
+    /// worked, the pull request with the title and body given.
+    func commitPushPR(title: String, body: String) {
+        let text = credit ? withTrailer(message, agent: agent?.agent?.name) : message
+        let hasWork = !(changes?.files ?? []).isEmpty
+        run("Committing, pushing and opening a pull request", done: "Opened a pull request for \(branch)") { c in
+            struct Commit: Encodable { var project_id: String; var branch: String; var message: String }
+            struct PRParams: Encodable { var project_id: String; var branch: String; var title: String?; var body: String? }
+            struct PR: Decodable { var url: String }
+            if hasWork {
+                try await c.call("branch.commit", Commit(project_id: self.project, branch: self.branch, message: text))
+                self.picks = StagePicks()
+                self.message = ""
+            }
+            try await c.call("branch.push", Ref(project_id: self.project, branch: self.branch))
+            let pr = try await c.call("branch.pr", PRParams(project_id: self.project, branch: self.branch,
+                                                            title: title.isEmpty ? nil : title, body: body.isEmpty ? nil : body), as: PR.self)
+            if let u = URL(string: pr.url) { NSWorkspace.shared.open(u) }
+        }
+    }
+
     func openPR() {
         run("Opening a pull request") { c in
             struct PR: Decodable { var url: String }

@@ -35,9 +35,14 @@ does.
       (`chatNotesMessage`: each note with its file, line and code, in
       order; queued if it works). Live: two notes on Claude (haiku)'s
       notes.txt — it made beta BETA and took delta out.*
-- [ ] **Commit, Push & Create PR in one step** from the panel, the
+- [x] **Commit, Push & Create PR in one step** from the panel, the
       pull request's title and body drafted from the turn (T3 Code's
-      Commit, Push, & Create PR).
+      Commit, Push, & Create PR). *Done 2026-11-29: the panel's Branch
+      view, each step only after the last worked; the title from the
+      commit's first line, the body its rest, the files and what was
+      asked in the chat (`chatPRDraft`). Live: committed and pushed to a
+      remote on disk; the pull request step said gh's own reason (no
+      GitHub remote). A real pull request: still to see with gh.*
 - [ ] **Fix Broken Checks** on the git button's red dot: the failing
       check's log sent to the chat's agent in one click (Orca).
 - [ ] **A cleared context said**: `/clear` (or Codex's new thread) puts

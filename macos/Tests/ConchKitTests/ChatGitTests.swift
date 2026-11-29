@@ -140,3 +140,29 @@ b
     let odd = chatNotesMessage([ChatLineNote(path: "a.md", line: 1, code: "use `x` " + String(repeating: "y", count: 200), text: "ok")], turn: 1)
     #expect(odd.contains("- a.md:1 `use 'x' yyy") && odd.contains("…` — ok"))
 }
+
+@Test func chatPRDraftFromTheCommitAndTheChat() {
+    let files = [FileChange(path: "internal/auth/retry.go", code: "M", added: 4, deleted: 2),
+                 FileChange(path: "internal/auth/login_test.go", code: "A", added: 12, deleted: 0)]
+    let d = chatPRDraft(message: "Fix the login retry flake\n\nWait on the injected clock after a failure,\nnot before the first try.",
+                        asked: ["The login test is flaky on CI — find out why and fix it.", "continue", "   "], files: files)
+    #expect(d.title == "Fix the login retry flake")
+    #expect(d.body == """
+    Wait on the injected clock after a failure,
+    not before the first try.
+
+    ## Changes
+
+    - `internal/auth/login_test.go` (new) +12 −0
+    - `internal/auth/retry.go` +4 −2
+
+    ## Asked in the chat
+
+    > The login test is flaky on CI — find out why and fix it.
+    """)
+    // A one-line message: no paragraph of its own; nothing asked: no section.
+    let short = chatPRDraft(message: "Bump the version", asked: [], files: [])
+    #expect(short.title == "Bump the version" && short.body.isEmpty)
+    // A long first line is cut for a title.
+    #expect(chatPRDraft(message: String(repeating: "x", count: 120), asked: [], files: []).title.count == 72)
+}

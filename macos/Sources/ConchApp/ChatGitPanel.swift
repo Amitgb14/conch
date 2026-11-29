@@ -380,9 +380,31 @@ struct ChatGitPanel: View {
                     GitDiff(model: m)
                     Rectangle().fill(Theme.line).frame(height: 1)
                     GitSide(store: store, model: m, info: git.branchInfo, parts: [.commit]).frame(height: 250)
+                    if git.pr == nil { ship(m) }
                 }
             }
         }
+    }
+
+    /// Commit, push and open the pull request in one step, its title and
+    /// body drafted from the commit message and what was asked here.
+    func ship(_ m: ChangesModel) -> some View {
+        let message = m.message.trimmingCharacters(in: .whitespacesAndNewlines)
+        let uncommitted = !(m.changes?.files ?? []).isEmpty
+        let files = (m.changes?.files ?? []) + (m.changes?.committedFiles ?? [])
+        let asked = chat.t.list.filter { $0.kind == "user" }.compactMap(\.text)
+        let draft = chatPRDraft(message: message.isEmpty ? (m.changes?.commits?.first?.subject ?? git.branch ?? "") : message, asked: asked, files: files)
+        return HStack(spacing: 8) {
+            Text(uncommitted && message.isEmpty ? "Write the commit message above first" : "PR: \(draft.title)")
+                .font(.ui(size: 11.5)).foregroundStyle(Theme.muted).lineLimit(1).truncationMode(.tail).layoutPriority(-1)
+            Spacer(minLength: 6)
+            Button("Commit, Push & Create PR") { m.commitPushPR(title: draft.title, body: draft.body) }
+                .buttonStyle(.borderedProminent).controlSize(.small)
+                .disabled(m.busy != nil || (uncommitted && message.isEmpty) || files.isEmpty)
+                .help("Commits what is here, pushes \(git.branch ?? "the branch") and opens its pull request, titled and described from the commit and this chat")
+        }
+        .padding(.horizontal, 10).padding(.vertical, 7)
+        .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
     }
 
     var wouldConflict: some View {
