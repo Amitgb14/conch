@@ -1,0 +1,130 @@
+import AppKit
+import ConchKit
+import SwiftUI
+
+// Ask Another Agent (chat.ask): a message's question put to another agent
+// too, on a branch of its own, the two chats side by side, one kept.
+
+extension Store {
+    /// The machine's conch can put a question to another agent.
+    func canAskAnother(_ k: String) -> Bool {
+        conns[unkey(k).machine]?.hello?.capabilities?.contains("chat.ask.v1") == true
+    }
+
+    /// The agents a question in pane k can be put to.
+    func askTargets(_ k: String, current: String?) -> [AgentAvailability] {
+        let m = unkey(k).machine
+        return chatAskTargets(agentStatus[m] ?? agents[m] ?? [], current: current)
+    }
+
+    /// Puts turn's question to agent `to` too, and shows the two chats side
+    /// by side.
+    func askAnother(_ k: String, turn: Int, to: String) {
+        let (m, id) = unkey(k)
+        guard let c = conns[m] else { return }
+        struct P: Encodable { var id: String; var turn: Int; var to: String }
+        Task {
+            do {
+                let other = try await c.call("chat.ask", P(id: id, turn: turn, to: to), as: PaneInfo.self)
+                let ok = key(m, other.id)
+                layout.gather([k, ok], name: "Two Answers")
+                focus(ok)
+                say("Asked \(agentTitle(to)) too, on \(other.branch ?? "a branch of its own")", .ok)
+            } catch {
+                say("\(agentTitle(to)) was not asked: \(error)", .err)
+            }
+        }
+    }
+
+    /// The chat answering the same question as pane k, while it is there.
+    func race(_ k: String) -> (other: String, race: ChatRace)? {
+        guard let r = pane(k)?.chatRace else { return nil }
+        let other = key(unkey(k).machine, r.with)
+        guard pane(other)?.running == true else { return nil }
+        return (other, r)
+    }
+
+    /// Keeps pane k's answer: the other chat closes, its branch kept.
+    func keepRace(_ k: String) {
+        guard let (other, _) = race(k), let o = pane(other) else { return }
+        let a = NSAlert()
+        a.messageText = "Keep this answer?"
+        a.informativeText = "\(o.displayName) closes. Its branch \(o.branch ?? "") stays, to look at or delete later."
+        a.addButton(withTitle: "Keep This One")
+        a.addButton(withTitle: "Cancel")
+        guard a.runModal() == .alertFirstButtonReturn else { return }
+        let (m, id) = unkey(other)
+        layout.close(other)
+        focus(k)
+        struct Ref: Encodable { var id: String }
+        Task { try? await conns[m]?.call("pane.close", Ref(id: id)) }
+    }
+
+    /// Stops both chats' turns.
+    func stopRace(_ k: String) {
+        guard let (other, _) = race(k) else { return }
+        agentChat(for: k).stop()
+        agentChat(for: other).stop()
+    }
+
+    /// Both chats' changes, each in its git panel.
+    func compareRace(_ k: String) {
+        guard let (other, _) = race(k) else { return }
+        agentChat(for: k).gitOpen = true
+        agentChat(for: other).gitOpen = true
+    }
+}
+
+/// Across the top of a chat answering the same question as another: what
+/// was asked, who else answers it, and the ways to settle it.
+struct RaceStrip: View {
+    @Environment(\.conchTheme) private var look
+    @ObservedObject var store: Store
+    let pane: String
+
+    /// The other chat's agent as its menu names it.
+    func label(_ other: String) -> String {
+        let m = unkey(other).machine
+        guard let name = store.pane(other)?.agent?.name else { return store.pane(other)?.displayName ?? "" }
+        return (store.agentStatus[m] ?? store.agents[m])?.first { $0.name == name }?.label ?? store.agentTitle(name)
+    }
+
+    var body: some View {
+        let _ = look
+        if let (other, r) = store.race(pane) {
+            // Whole where the pane is wide; the buttons alone, short, where
+            // it is half a window.
+            ViewThatFits(in: .horizontal) {
+                row(other, r, compact: false)
+                row(other, r, compact: true)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 7)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.raise)
+            .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
+        }
+    }
+
+    func row(_ other: String, _ r: ChatRace, compact: Bool) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: "arrow.triangle.branch").foregroundStyle(Theme.accent)
+            Text(compact ? "vs \(label(other))" : "Two answers").font(.ui(size: 12.5, weight: .semibold)).foregroundStyle(Theme.text)
+                .lineLimit(1).fixedSize()
+                .help(r.question.map { "“\($0)”, asked of \(label(other)) too" } ?? "")
+            if !compact {
+                if let q = r.question {
+                    Text("“\(q)”").font(.ui(size: 12)).foregroundStyle(Theme.muted).lineLimit(1).truncationMode(.tail)
+                        .frame(maxWidth: 260, alignment: .leading)
+                }
+                Text("with \(label(other))").font(.ui(size: 11.5)).foregroundStyle(Theme.muted).lineLimit(1).fixedSize()
+            }
+            Spacer(minLength: 8)
+            Button(compact ? "Compare" : "Compare Changes") { store.compareRace(pane) }.font(.ui(size: 12)).fixedSize()
+                .help("Each chat's changes in its git panel")
+            Button(compact ? "Stop" : "Stop Both") { store.stopRace(pane) }.font(.ui(size: 12)).fixedSize()
+                .help("Stop both chats' turns")
+            Button(compact ? "Keep" : "Keep This One") { store.keepRace(pane) }.font(.ui(size: 12)).buttonStyle(.borderedProminent).fixedSize()
+                .help("Keep this chat; the other closes, its branch kept")
+        }
+    }
+}

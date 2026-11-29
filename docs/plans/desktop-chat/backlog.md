@@ -89,10 +89,20 @@ does.
       message, answered "Red". Found on the way: a chat cleared with
       /clear lost its history at a reload — fixed (the journal named on
       reattach). The sheet itself not yet seen live.*
-- [ ] **Two agents on one question** *(mock: board 12 on the canvas,
-      waiting for review)*: Ask Another Agent on a message —
+- [x] **Two agents on one question**: Ask Another Agent on a message —
       the same question to Codex beside Claude Code in a split, each on a
       fork of its own, to compare (conch-team's race, from the chat).
+      *Done 2026-11-29 (board 12, approved): chat.ask (chat.ask.v1) puts
+      the turn's question to the other agent on a branch BRANCH-AGENT from
+      the files before it, its chat seeded with the turns before and a
+      note, the conversation carried as unseen context; the panes name
+      each other (ChatRace, kept through a reload). The app: Ask Another
+      Agent under a message, the two in a "Two Answers" tab, a strip with
+      Compare Changes, Stop Both and Keep This One — which keeps that chat
+      on its branch and closes the other (its branch left), as a race
+      does, rather than copying files between chats. Live: Claude Code
+      (haiku) and OpenCode side by side on "which file holds the sales
+      table?" — sales.csv and app.sqlite.*
 - [x] **Long chats stay fast**: a chat of thousands of items scrolls and
       updates without stalling (measured, with a fixture). *Done
       2026-11-29: 2,000 streamed changes to a 5,000-item chat took 50s

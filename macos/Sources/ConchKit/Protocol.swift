@@ -163,6 +163,9 @@ public struct PaneInfo: Decodable, Identifiable, Equatable, Sendable {
     /// The agent its conversation was switched from, and what crossed
     /// (agent.switch.v1), for the banner with Switch back.
     public var switchedFrom: SwitchOrigin?
+    /// The chat answering the same question as this one (chat.ask.v1):
+    /// the two shown side by side, one kept.
+    public var chatRace: ChatRace?
     /// A Chat session (chat.v1): its program is `conch chat`, and the app
     /// draws it as a chat, its terminal a key away.
     public var chat: Bool?
@@ -171,6 +174,7 @@ public struct PaneInfo: Decodable, Identifiable, Equatable, Sendable {
         case id, name, cwd, cols, rows, state, agent, title, branch, alert, pid, command, created, monitor, listening, team, account, replaces, chat
         case movedFrom = "moved_from"
         case switchedFrom = "switched_from"
+        case chatRace = "chat_race"
         case exitCode = "exit_code"
         case customName = "custom_name"
         case projectID = "project_id"
@@ -636,4 +640,24 @@ public struct PaneMonitor: Codable, Equatable, Sendable {
 public func silenceAfter(toml: String) -> Int {
     guard let v = tomlSetting("notify", "silence", in: toml), let n = Int(v), n >= 1 else { return 30 }
     return n
+}
+
+/// Two chats answering one question (chat.ask): With is the other pane,
+/// Turn the asking chat's turn, Question what was asked.
+public struct ChatRace: Codable, Equatable, Sendable {
+    public var with: String
+    public var turn: Int
+    public var question: String?
+
+    public init(with: String, turn: Int, question: String? = nil) {
+        self.with = with
+        self.turn = turn
+        self.question = question
+    }
+}
+
+/// The agents a chat's question can be put to: installed, able to be a
+/// chat, and not the one answering it already.
+public func chatAskTargets(_ agents: [AgentAvailability], current: String?) -> [AgentAvailability] {
+    agents.filter { $0.installed && !($0.chat ?? "").isEmpty && $0.name != current }
 }

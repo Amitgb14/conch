@@ -144,6 +144,13 @@ enum ChatDrive {
                 return "editing \(id): \(text)"
             }
             return "would edit: \(String(describing: chatLastEdit(queue: chat.t.queue, items: chat.t.list)))"
+        case "ask":
+            // ask TURN AGENT: Ask Another Agent on that turn's message
+            guard let chat else { return "no chat" }
+            let w = arg.split(separator: " ").map(String.init)
+            guard w.count == 2, let turn = Int(w[0]) else { return "ask TURN AGENT" }
+            store.askAnother(chat.key, turn: turn, to: w[1])
+            return "asked \(w[1]) turn \(turn)"
         case "zoom":
             // the open viewer: in, out, fit, or a scale
             guard let z = ZoomControl.current else { return "no viewer open" }

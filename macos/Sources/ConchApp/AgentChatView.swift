@@ -792,6 +792,7 @@ struct AgentChatView: View {
     var chat: some View {
         let st = model.state
         return VStack(spacing: 0) {
+            RaceStrip(store: store, pane: model.key)
             messages(st)
                 .overlay {
                     if let m = model.move, !m.pending { movingCard(m) }
@@ -916,7 +917,10 @@ struct AgentChatView: View {
         switch r {
         case .user(let it):
             UserBubble(item: it, squared: squared, local: unkey(model.key).machine == "local", clock: clock(_:), copy: copy(_:),
-                       edit: model.terminal || it.turn < 1 ? nil : { editFromHere(it) })
+                       edit: model.terminal || it.turn < 1 ? nil : { editFromHere(it) },
+                       asks: model.terminal || it.turn < 1 || it.meta?["steer"] == "true" || !store.canAskAnother(model.key) ? []
+                           : store.askTargets(model.key, current: model.state.agent),
+                       ask: { to in store.askAnother(model.key, turn: it.turn, to: to) })
         case .assistant(let it):
             let latest = it.id == model.t.list.last(where: { $0.kind == "assistant" })?.id
             if let who = marks[it.id] {
@@ -1766,6 +1770,9 @@ struct UserBubble: View {
     let copy: (String) -> Void
     /// Edit from here; nil where the session cannot (a Terminal session).
     var edit: (() -> Void)?
+    /// The agents its question can be put to too (Ask Another Agent).
+    var asks: [AgentAvailability] = []
+    var ask: (String) -> Void = { _ in }
     @State private var hover = false
 
     var body: some View {
@@ -1811,6 +1818,21 @@ struct UserBubble: View {
                     }
                     if let t = item.time { Text(clock(t)).font(.ui(size: 11).monospacedDigit()).foregroundStyle(Theme.muted) }
                     if let edit { HoverButton(icon: "pencil", label: "Edit from here", help: "Take it back to this message, and change it") { edit() } }
+                    if !asks.isEmpty {
+                        Menu {
+                            ForEach(asks, id: \.name) { a in
+                                Button(a.label ?? a.name) { ask(a.name) }
+                            }
+                        } label: {
+                            HStack(spacing: 3) {
+                                Image(systemName: "arrow.triangle.branch").font(.system(size: 10))
+                                Text("Ask Another Agent").font(.ui(size: 11))
+                            }
+                        }
+                        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                        .foregroundStyle(Theme.text2)
+                        .help("The same question to another agent too, on a branch of its own from the files before it; the two side by side")
+                    }
                     HoverButton(icon: "copy", label: nil, help: "Copy") { copy(item.text ?? "") }
                 }
                 .frame(height: 18)

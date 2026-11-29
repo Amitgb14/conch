@@ -752,3 +752,19 @@ private func step(_ id: String, _ parent: String, _ title: String, _ status: Str
     #expect(html.contains("mermaid@11.4.1") && html.contains("theme: 'dark'") && html.contains("securityLevel: 'strict'"))
     #expect(chatDiagramHTML("graph TD", dark: false).contains("theme: 'default'"))
 }
+
+@Test func paneSaysItsRace() throws {
+    let json = #"{"id":"p2","name":"x","cwd":"/w","cols":80,"rows":24,"state":"running","chat":true,"chat_race":{"with":"p1","turn":2,"question":"which file?"}}"#
+    let p = try JSONDecoder().decode(PaneInfo.self, from: Data(json.utf8))
+    #expect(p.chatRace == ChatRace(with: "p1", turn: 2, question: "which file?"))
+    let old = try JSONDecoder().decode(PaneInfo.self, from: Data(#"{"id":"p1","name":"x","cwd":"/w","cols":80,"rows":24,"state":"running"}"#.utf8))
+    #expect(old.chatRace == nil)
+    // Who to offer: agents that can be a chat, but not the one asking.
+    func av(_ n: String, _ chat: String?, installed: Bool = true) -> AgentAvailability {
+        var a = AgentAvailability(name: n, installed: installed)
+        a.chat = chat
+        return a
+    }
+    let agents = [av("claude", "claude"), av("codex", "codex"), av("aider", nil), av("gemini", "acp", installed: false)]
+    #expect(chatAskTargets(agents, current: "claude").map(\.name) == ["codex"])
+}
