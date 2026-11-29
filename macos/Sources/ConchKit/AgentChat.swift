@@ -1721,3 +1721,14 @@ public func chatRaceSame(left: String, right: String) -> Bool {
     }
     return body(left) == body(right)
 }
+
+/// What Retry sends again for a turn that failed or was stopped: its own
+/// message (not a steer into it) and the files it carried; nil for a turn
+/// that went well, or one with no message to send.
+public func chatRetry(_ items: [ChatItem], turn: Int) -> (text: String, files: [String])? {
+    guard let stop = items.last(where: { $0.kind == "turn" && $0.turn == turn })?.end?.stop,
+          stop == "failed" || stop == "interrupted" || stop == "agent_ended",
+          let u = items.first(where: { $0.kind == "user" && $0.turn == turn && $0.meta?["steer"] != "true" }),
+          !(u.text ?? "").isEmpty || !(u.files ?? []).isEmpty else { return nil }
+    return (u.text ?? "", u.files ?? [])
+}

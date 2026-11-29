@@ -294,6 +294,16 @@ final class AgentChatSession: ObservableObject {
     }
 
     /// Stop, or Force stop once the server says the agent did not.
+    /// Retry: a failed or stopped turn's message and files, sent again.
+    @discardableResult
+    func retry(_ turn: Int) -> Bool {
+        guard let again = chatRetry(t.list, turn: turn) else { return false }
+        draft = again.text
+        files = again.files
+        send(command: false)
+        return true
+    }
+
     func stop() {
         struct P: Encodable { var id: String; var force: Bool }
         let p = P(id: pane, force: state.unresponsive == true)
@@ -1099,6 +1109,18 @@ struct AgentChatView: View {
                 }
                 .buttonStyle(.plain).disabled(!hasWork)
                 .help(hasWork ? (folded ? "Show this turn's work" : "Fold this turn's work away") : "")
+                // The latest turn failed or was stopped: its message again.
+                if !model.terminal, it.turn == (model.state.turn ?? 0), !model.state.busy,
+                   let again = chatRetry(model.t.list, turn: it.turn) {
+                    Button { model.retry(it.turn) } label: {
+                        HStack(spacing: 3) {
+                            LucideIcon("rotate-ccw", color: Theme.accent, size: 11)
+                            Text("Retry").font(.ui(size: 12)).foregroundStyle(Theme.accent)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .help("Send “\(again.text.prefix(60))” again\(again.files.isEmpty ? "" : ", its files with it")")
+                }
                 if !(e.checkpoint ?? "").isEmpty, !model.terminal {
                     Button { openInPanel(turn: it.turn, path: nil) } label: {
                         Text("· Review Changes").font(.ui(size: 12)).foregroundStyle(Theme.text2).contentShape(Rectangle())

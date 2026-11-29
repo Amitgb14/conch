@@ -130,3 +130,17 @@ does.
       in the app~~ *(seen 2026-11-29: OpenCode to Antigravity CLI in a
       chat, the blocky crab between their shells, the steps ticking; it
       showed a chat passing through Terminals mid-switch, fixed)*; a real pull request in the panel.
+
+## Round two: every day
+
+- [x] **Retry** on a turn that failed or was stopped: the same message
+      again, its files with it, one click. *Done 2026-11-29: Retry on the
+      latest turn's line when it failed, was stopped or its agent ended
+      (`chatRetry`: its own message, not a steer). Live: Codex out of
+      quota, Retry sent "Say ok." again as turn 2.*
+- [ ] **Drafts kept**: what is half-written in a chat's box stays there
+      across switching chats and the app starting again.
+- [ ] **Export a chat** as Markdown: copied or saved, each turn's
+      question, answer and the files it changed.
+- [ ] **Find across every chat**: one search over all the chats'
+      journals, a result opening its chat at the turn (mock first).

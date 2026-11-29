@@ -841,3 +841,24 @@ private func step(_ id: String, _ parent: String, _ title: String, _ status: Str
     #expect(chatRaceSame(left: "@@ -1 +1 @@\n-a\n+b\n", right: "@@ -1 +1 @@\n-a\n+b\n"))
     #expect(!chatRaceSame(left: "-a\n+b\n", right: "-a\n+c\n"))
 }
+
+@Test func chatRetryTakesTheTurnsMessage() {
+    var u = ChatItem(id: "u2", turn: 2, kind: "user", text: "fix the test")
+    u.files = ["/w/.conch/attachments/log.txt"]
+    var steer = ChatItem(id: "s2", turn: 2, kind: "user", text: "also the docs")
+    steer.meta = ["steer": "true"]
+    var failed = ChatItem(id: "e2", turn: 2, kind: "turn")
+    failed.end = ChatTurnEnd(stop: "failed", error: "Quota exceeded")
+    let items = [ChatItem(id: "u1", turn: 1, kind: "user", text: "hi"), u, steer, failed]
+    let r = chatRetry(items, turn: 2)
+    #expect(r?.text == "fix the test" && r?.files == ["/w/.conch/attachments/log.txt"])
+    // Stopped is retried too; a turn that went well, or one with no message, is not.
+    var stopped = failed
+    stopped.end?.stop = "interrupted"
+    #expect(chatRetry([u, stopped], turn: 2)?.text == "fix the test")
+    var done = failed
+    done.end?.stop = "done"
+    #expect(chatRetry([u, done], turn: 2) == nil)
+    #expect(chatRetry([failed], turn: 2) == nil)
+    #expect(chatRetry(items, turn: 7) == nil)
+}
