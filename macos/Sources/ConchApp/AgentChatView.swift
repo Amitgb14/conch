@@ -2611,7 +2611,26 @@ struct ChatGitHeader: View {
     @ObservedObject var chat: AgentChatSession
 
     var body: some View {
-        ChatGitButton(git: chat.git, open: chat.gitOpen) { chat.gitOpen.toggle() }
+        let git = chat.git
+        HStack(spacing: 6) {
+            if git.badge.ciFailing {
+                // The red dot's one click: the failure to this chat's agent.
+                Button { git.fixChecks() } label: {
+                    HStack(spacing: 4) {
+                        LucideIcon("x", color: Theme.err, size: 9)
+                        Text("Fix Checks").font(.ui(size: 11.5, weight: .medium)).foregroundStyle(Theme.err)
+                    }
+                    .padding(.horizontal, 7).padding(.vertical, 3)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Theme.err.opacity(0.1)))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.err.opacity(0.5)))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).help("Send the failing check's log to \(chat.state.label ?? "the agent") in this chat")
+                .disabled(git.busy != nil)
+            }
+            ChatGitButton(git: git, open: chat.gitOpen) { chat.gitOpen.toggle() }
+        }
+        .onAppear { git.changes?.fixCIHandler = { [weak git] in git?.fixChecks() } }
     }
 }
 

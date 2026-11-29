@@ -167,6 +167,7 @@ enum ChatDrive {
                 g.noteDraft = w.dropFirst(2).joined(separator: " ")
                 g.saveNote()
             case "sendnotes": g.sendNotes()
+            case "fix": g.fixChecks()
             case "message": g.changes?.message = w.dropFirst().joined(separator: " ")
             case "ship":
                 guard let m = g.changes else { return "no changes model" }

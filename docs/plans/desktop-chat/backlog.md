@@ -43,8 +43,14 @@ does.
       asked in the chat (`chatPRDraft`). Live: committed and pushed to a
       remote on disk; the pull request step said gh's own reason (no
       GitHub remote). A real pull request: still to see with gh.*
-- [ ] **Fix Broken Checks** on the git button's red dot: the failing
-      check's log sent to the chat's agent in one click (Orca).
+- [x] **Fix Broken Checks** on the git button's red dot: the failing
+      check's log sent to the chat's agent in one click (Orca). *Done
+      2026-11-29: Fix Checks beside the git button while checks fail, and
+      the PR & CI tab's send, put the failure in the chat as a message —
+      the server's own words for it now in branch.ci_log's `prompt`
+      (CIFailurePrompt, as fix-ci sends), else `chatCIPrompt`. Live: with
+      no GitHub CI it says why and sends nothing; a real red check is
+      still to see with gh.*
 - [ ] **A cleared context said**: `/clear` (or Codex's new thread) puts
       a divider in the chat, "Context cleared — the agent remembers
       nothing above", rather than the old messages reading as if it did.

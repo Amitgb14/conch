@@ -229,3 +229,19 @@ public func chatPRDraft(message: String, asked: [String], files: [FileChange]) -
     }
     return (title, parts.joined(separator: "\n\n"))
 }
+
+/// What Fix Checks sends the chat's agent: the server's own message
+/// (branch.ci_log's prompt, as conch branch fix-ci sends it), or from an
+/// older server one made here — the run, the end of its log, the ask.
+public func chatCIPrompt(prompt: String?, workflow: String?, job: String?, url: String?, log: String, branch: String) -> String {
+    if let p = prompt, !p.isEmpty { return p }
+    let what = [workflow, job].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    let tail = log.split(separator: "\n", omittingEmptySubsequences: false).suffix(40).joined(separator: "\n")
+    var s = "CI failed on \(branch)" + (what.isEmpty ? "" : " (\(what))") + "."
+    if !tail.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        s += " The end of its log:\n\n```\n" + tail + "\n```"
+    }
+    s += "\n\nFind why, fix it, and run that check again here."
+    if let u = url, !u.isEmpty { s += "\n\nThe run: " + u }
+    return s
+}

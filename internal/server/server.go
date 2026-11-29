@@ -1973,7 +1973,11 @@ func (s *Server) dispatch(c *client, msg proto.Message) (any, *proto.Error) {
 		if perr != nil {
 			return nil, perr
 		}
-		return s.projects.ciLog(lp)
+		lg, perr := s.projects.ciLog(lp)
+		if perr == nil {
+			lg.Prompt = proto.CIFailurePrompt(lg)
+		}
+		return lg, perr
 
 	case proto.MethodIntegrationDetect:
 		dp, perr := decode[proto.IntegrationDetectParams](msg)

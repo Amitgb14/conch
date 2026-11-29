@@ -39,6 +39,26 @@ final class ChatGitModel: ObservableObject {
         notes = []
     }
 
+    /// Fix Checks: the failing check's log, as the server words it for an
+    /// agent, sent to this chat's agent as a message (queued if it works).
+    func fixChecks() {
+        guard let c = connection, let p = project, let b = branch, let chat else { return }
+        struct P: Encodable { var project_id: String; var branch: String }
+        struct L: Decodable { var workflow: String?; var url: String?; var log: String?; var job: String?; var prompt: String? }
+        busy = "Reading the failed check…"
+        Task {
+            defer { busy = nil }
+            do {
+                let l = try await c.call("branch.ci_log", P(project_id: p.id, branch: b), as: L.self)
+                chat.draft = chatCIPrompt(prompt: l.prompt, workflow: l.workflow, job: l.job, url: l.url, log: l.log ?? "", branch: b)
+                chat.send(command: false)
+                said = "Sent the failed check to \(chat.state.label ?? "the agent")"
+            } catch {
+                said = "No failed check to send: \(error)"
+            }
+        }
+    }
+
     /// A note begun on a line of the selected file.
     func note(on l: DiffLine) {
         guard let path = turnSelected, let n = l.new ?? l.old, l.kind != .hunk else { return }

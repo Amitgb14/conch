@@ -2232,6 +2232,10 @@ type BranchCILog struct {
 	Source  string `json:"source,omitempty"`
 	Service string `json:"service,omitempty"`
 	Job     string `json:"job,omitempty"`
+	// Prompt is the message for an agent to fix it (CIFailurePrompt), as
+	// conch branch fix-ci sends it, so a client hands that over rather
+	// than writing its own. Absent from older servers.
+	Prompt string `json:"prompt,omitempty"`
 }
 
 // IntegrationDetectParams names the project.

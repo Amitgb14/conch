@@ -55,6 +55,11 @@ func TestBranchCILog(t *testing.T) {
 	if len(got.Log) > 64<<10 {
 		t.Fatalf("log of %d bytes was not capped", len(got.Log))
 	}
+	// The message for the agent comes with it — what conch branch fix-ci
+	// sends — so an app hands it over as it is rather than writing its own.
+	if got.Prompt == "" || got.Prompt != proto.CIFailurePrompt(proto.BranchCILog{Workflow: got.Workflow, URL: got.URL, Log: got.Log, Source: got.Source, Service: got.Service, Job: got.Job}) {
+		t.Fatalf("prompt %q", got.Prompt)
+	}
 }
 
 func TestBranchCILogRefusals(t *testing.T) {

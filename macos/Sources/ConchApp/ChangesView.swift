@@ -459,7 +459,12 @@ final class ChangesModel: ObservableObject {
     }
 
     /// CI's failure sent to the agent, as the review queue's Fix does.
+    /// Set by a chat's git panel: the failure goes into that chat, as a
+    /// message, rather than to an agent prompted from outside it.
+    var fixCIHandler: (() -> Void)?
+
     func fixCI() {
+        if let h = fixCIHandler { h(); return }
         store?.fixCI(machine: machine, project: project, branch: branch)
         handed = Handed(what: "fixing the failed checks", pane: nil, at: Date())
     }

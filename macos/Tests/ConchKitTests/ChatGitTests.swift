@@ -166,3 +166,15 @@ b
     // A long first line is cut for a title.
     #expect(chatPRDraft(message: String(repeating: "x", count: 120), asked: [], files: []).title.count == 72)
 }
+
+@Test func chatCIPromptFromTheServerOrItsOwn() {
+    // The server's own words when it gives them.
+    #expect(chatCIPrompt(prompt: "Fix this: …", workflow: "ci", job: nil, url: nil, log: "x", branch: "feat") == "Fix this: …")
+    // An older server: the end of the log, and where the run is.
+    let log = (1...80).map { "line \($0)" }.joined(separator: "\n")
+    let p = chatCIPrompt(prompt: nil, workflow: "ci", job: "test (macos)", url: "https://x/runs/4", log: log, branch: "feat")
+    #expect(p.hasPrefix("CI failed on feat (ci · test (macos)). The end of its log:\n\n```\nline 41\n"))
+    #expect(p.contains("line 80\n```"))
+    #expect(p.hasSuffix("Find why, fix it, and run that check again here.\n\nThe run: https://x/runs/4"))
+    #expect(!chatCIPrompt(prompt: "", workflow: nil, job: nil, url: nil, log: "", branch: "b").isEmpty)
+}
