@@ -119,5 +119,5 @@ does.
       limit~~ *(seen 2026-11-29: Codex out of quota in a chat, the card
       offered Claude Code, taken, the conversation carried and answered —
       after two fixes: a chat at its limit is known by its turn's error,
-      and a client connecting later is told of standing offers)*; a handoff to an ACP agent (Gemini CLI over ACP); Pixel style
+      and a client connecting later is told of standing offers)*; ~~a handoff to an ACP agent~~ *(seen 2026-11-29: Claude Code to OpenCode over ACP, handed over as a document, which OpenCode read and summed up)*; Pixel style
       in the app; a real pull request in the panel.

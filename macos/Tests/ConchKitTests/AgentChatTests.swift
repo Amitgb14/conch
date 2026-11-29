@@ -768,3 +768,13 @@ private func step(_ id: String, _ parent: String, _ title: String, _ status: Str
     let agents = [av("claude", "claude"), av("codex", "codex"), av("aider", nil), av("gemini", "acp", installed: false)]
     #expect(chatAskTargets(agents, current: "claude").map(\.name) == ["codex"])
 }
+
+@Test func agentTitleFromAnyMachine() {
+    var kimi = AgentAvailability(name: "kimi", installed: true)
+    kimi.label = "Kimi Code"
+    // An agent's label from whichever machine knows it, else the shipped name, else its own.
+    #expect(agentTitle("kimi", machines: [[], [kimi]]) == "Kimi Code")
+    #expect(agentTitle("opencode", machines: []) == "OpenCode")
+    #expect(agentTitle("antigravity", machines: []) == "Antigravity CLI")
+    #expect(agentTitle("mystery", machines: []) == "mystery")
+}
