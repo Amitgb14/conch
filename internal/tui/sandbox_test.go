@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +20,7 @@ import (
 	"github.com/Amitgb14/conch/internal/proto"
 	"github.com/Amitgb14/conch/internal/remote"
 	"github.com/Amitgb14/conch/internal/sandbox"
+	"github.com/Amitgb14/conch/internal/sshkey"
 )
 
 // A stopped sandbox waits for the user, like a machine needing an install:
@@ -254,6 +257,8 @@ func TestSandboxStartStopDelete(t *testing.T) {
 	}
 
 	// Delete: gone from Daytona and from the catalog; already gone counts.
+	// Its host key goes too, and only its own.
+	seedKnownHosts(t, "conch-daytona-sb1 ssh-ed25519 A\nconch-daytona-sb12 ssh-ed25519 B\n")
 	p.opErr = sandbox.ErrNotFound
 	m.confirmDeleteSandbox(mach.id)
 	d = m.overlay.(*dialog)
@@ -267,6 +272,9 @@ func TestSandboxStartStopDelete(t *testing.T) {
 	}
 	if ms, _ := remote.Machines(); len(ms) != 1 || ms[0].ID != "gpu" {
 		t.Fatalf("catalog %+v", ms)
+	}
+	if got := readKnownHosts(t); got != "conch-daytona-sb12 ssh-ed25519 B\n" {
+		t.Fatalf("known hosts after delete: %q", got)
 	}
 
 	// Without a key nothing is asked of the provider.
@@ -429,17 +437,26 @@ func TestSandboxCreateFailures(t *testing.T) {
 	p := &sbProvider{created: sandbox.Sandbox{ID: "sb9"}}
 	useSandboxProvider(t, p)
 	setUpSandboxFn = func(context.Context, remote.Machine, func(string)) (*client.Client, error) {
+		// It got far enough to take the sandbox's host key.
+		seedKnownHosts(t, "conch-daytona-sb9 ssh-ed25519 A\n")
 		return nil, errors.New("probe: exit 255")
 	}
 	got := a2ErrText(a2Run(createSandbox("daytona", sandbox.Spec{}, "")))
 	if !strings.Contains(got, "setting up sandbox sb9 failed, so it was deleted: probe: exit 255") || p.called() != "create cpu=0 env=0,delete sb9" {
 		t.Fatalf("%q %s", got, p.called())
 	}
-	// And if deleting fails too, it says how to clean up.
+	if got := readKnownHosts(t); got != "" {
+		t.Fatalf("the deleted sandbox's host key is kept: %q", got)
+	}
+	// And if deleting fails too, it says how to clean up — and keeps the
+	// key of a sandbox that is still there.
 	p.opErr = errors.New("daytona: down (503)")
 	got = a2ErrText(a2Run(createSandbox("daytona", sandbox.Spec{}, "")))
 	if !strings.Contains(got, "deleting it failed too (daytona: down (503)): conch sandbox -provider daytona rm sb9") {
 		t.Fatalf("%q", got)
+	}
+	if got := readKnownHosts(t); got != "conch-daytona-sb9 ssh-ed25519 A\n" {
+		t.Fatalf("a sandbox not deleted lost its host key: %q", got)
 	}
 	// A build that fails still leaves an ID to delete.
 	p2 := &sbProvider{created: sandbox.Sandbox{ID: "sb10"}, createErr: errors.New("sandbox sb10 is build_failed")}
@@ -1580,4 +1597,22 @@ func TestSandboxMenuFollowsCapabilities(t *testing.T) {
 	if labels := a2MenuLabels(newRowMenu(*m, r, 0, 0)); !strings.Contains(labels, "s Start sandbox") {
 		t.Errorf("Start not offered: %s", labels)
 	}
+}
+
+// seedKnownHosts writes the sandboxes' known_hosts file as ssh would have.
+func seedKnownHosts(t *testing.T, text string) {
+	t.Helper()
+	os.MkdirAll(filepath.Dir(sshkey.KnownHosts()), 0o700)
+	if err := os.WriteFile(sshkey.KnownHosts(), []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readKnownHosts(t *testing.T) string {
+	t.Helper()
+	b, err := os.ReadFile(sshkey.KnownHosts())
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	return string(b)
 }

@@ -105,7 +105,7 @@ func TransportFor(ctx context.Context, label, target string, interactive bool, o
 	if err != nil {
 		return nil, err
 	}
-	return sandboxSSH(label, a, identity), nil
+	return sandboxSSH(label, provider, id, a, identity), nil
 }
 
 // DefaultSandboxLabel names a sandbox nobody named, after its ID.
@@ -184,11 +184,13 @@ func UnsavedWork(projects []proto.ProjectInfo) []string {
 }
 
 // sandboxSSH reaches a sandbox through its provider's ssh gateway. It never
-// prompts: the token is the whole login, and the gateway's host key is
-// taken the first time, as nobody is there to answer for it.
-func sandboxSSH(label string, a sandbox.Access, identity string) Transport {
+// prompts: the token is the whole login, and the sandbox's host key is
+// taken the first time, as nobody is there to answer for it — kept under
+// the sandbox's own name, since the gateway's address is every sandbox's.
+func sandboxSSH(label, provider, id string, a sandbox.Access, identity string) Transport {
 	t := &sandboxTransport{
-		ssh:  &sshTransport{target: a.Target(), opts: sshOpts{acceptNew: true, identity: identity}},
+		ssh: &sshTransport{target: a.Target(), opts: sshOpts{acceptNew: true, identity: identity,
+			hostKeyAlias: sshkey.HostKeyAlias(provider, id)}},
 		name: label,
 	}
 	if !a.PlainUser {
@@ -253,6 +255,7 @@ func SandboxShell(ctx context.Context, label, target, command string, tty bool) 
 	if o := st.ssh.opts; o.identity != "" {
 		args = append(args, "-i", o.identity, "-o", "IdentitiesOnly=yes")
 	}
+	args = append(args, hostKeyArgs(st.ssh.opts.hostKeyAlias)...)
 	args = append(args, "--", st.ssh.target)
 	if command != "" {
 		args = append(args, command)
