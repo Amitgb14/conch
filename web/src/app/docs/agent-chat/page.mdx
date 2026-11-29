@@ -4,7 +4,7 @@ export const metadata = { title: "Agent Chat", description: "Claude Code, Codex 
 
 In Conch.app an agent session opens as a **Terminal**, the agent's own interface, or as a **Chat**: conch speaks the agent's protocol and draws the conversation itself. Same agent, hooks and accounts; closing the window stops nothing.
 
-<Callout type="note">Chat needs Claude Code 2.1.332 or newer, Codex 0.171.0 or newer, or an agent with an [ACP](/docs/cli#agents-over-acp) mode — Gemini CLI, Qwen Code, Copilot CLI, Cline, Goose, OpenCode, Devin, Auggie, Kimi Code, Kiro, Cursor, Kilo Code, Antigravity and Mistral Vibe have one, which conch starts for a chat. Droid, Pi, Amp, Crush, Continue, Grok and Aider have none: they run in their terminal, and their Chat option is greyed out with the reason.</Callout>
+<Callout type="note">Chat needs Claude Code 2.1.332 or newer, Codex 0.171.0 or newer, or an agent with an ACP mode of its own (Gemini CLI, Qwen Code, Copilot CLI, Cline, Goose, OpenCode, Devin, Cursor, Kimi Code, Antigravity and more). Other agents run in their terminal, their Chat option greyed out with the reason.</Callout>
 
 ## Start one
 
@@ -45,11 +45,11 @@ The button at the top right says what git has to say: **+16 −5 · #130**, red 
 
 - **Changes:** **This Turn** (checkpoint to checkpoint), or **Branch** with the Git tab's files, notes and commit box. **Review Changes** on a turn's line and **Open in Panel** on an edit open it.
 - **PR & CI:** the pull request, its checks, a failure or review notes sent to the agent.
-- **Conflicts:** the files a merge into the base would conflict in, other branches touching the same files, and a line in the chat when the base moves. **Resolve with** the agent, rebase, or merge the base in. A stopped rebase lists its files; take a side of each conflict, then **Continue**.
+- **Conflicts:** files a merge into the base would conflict in, other branches touching them, and a line when the base moves. **Resolve with** the agent, rebase, or merge the base in. A stopped rebase lists its files; take a side of each conflict, then **Continue**.
 
 ## Switch agents
 
-The agent pill in the box carries the conversation to another agent that can be a chat: Claude Code, Codex or an ACP agent. It waits for the turn to end, then the same pane carries on with the new agent, a divider where it changed hands and **Switch Back** on it.
+The agent pill in the box hands the conversation to another agent that can be a chat. After the turn ends, the same pane carries on with it, a divider marked **Switch Back** where it changed hands.
 
 While it moves, a character carries it across: **Settings → Mac App → Switching Agents**.
 
