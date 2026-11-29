@@ -60,7 +60,7 @@ struct ChatReplyMedia: View {
                 let pictures = media.filter { $0.kind == .image }
                 if !pictures.isEmpty {
                     HStack(alignment: .top, spacing: 8) {
-                        ForEach(pictures.prefix(4), id: \.path) { m in ChatMediaView(media: m) }
+                        ForEach(pictures.prefix(4), id: \.path) { m in ChatMediaView(media: m, gallery: pictures.map(\.path)) }
                     }
                 }
                 ForEach(media.filter { $0.kind != .image }.prefix(6), id: \.path) { m in ChatMediaView(media: m) }
@@ -73,17 +73,21 @@ struct ChatReplyMedia: View {
 /// One thing a message names, shown as what it is.
 struct ChatMediaView: View {
     let media: ChatMedia
+    /// The pictures beside it, for the viewer's ← →.
+    var gallery: [String] = []
 
     var body: some View {
         switch media.kind {
         case .image:
-            if media.online, let u = URL(string: media.path) { ChatOnlinePicture(url: u) } else { ChatPictureThumb(path: media.path, height: 220) }
+            if media.online, let u = URL(string: media.path) { ChatOnlinePicture(url: u, gallery: gallery) } else { ChatPictureThumb(path: media.path, height: 220, gallery: gallery) }
         case .video, .audio:
             ChatMediaPlayer(media: media)
         case .document:
             ChatMediaChip(media: media)
         case .unknown:
             ChatMediaProbe(media: media)
+        case .page:
+            ChatPageView(path: media.path)
         }
     }
 }
@@ -118,6 +122,7 @@ struct ChatMediaChip: View {
 struct ChatOnlinePicture: View {
     @Environment(\.conchTheme) private var look
     let url: URL
+    var gallery: [String] = []
     @State private var open = false
 
     var body: some View {
@@ -131,18 +136,10 @@ struct ChatOnlinePicture: View {
                         .clipShape(RoundedRectangle(cornerRadius: 8))
                         .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line))
                 }
-                .buttonStyle(.plain).help(url.absoluteString + " — click to see it whole")
+                .buttonStyle(.plain).help(url.absoluteString + " — click to zoom")
                 .sheet(isPresented: $open) {
-                    VStack(spacing: 10) {
-                        HStack {
-                            Text(url.host ?? url.absoluteString).font(.ui(size: 13)).foregroundStyle(Theme.text).lineLimit(1)
-                            Spacer()
-                            Button("Open in Browser") { NSWorkspace.shared.open(url) }
-                            Button("Close") { open = false }.keyboardShortcut(.cancelAction)
-                        }
-                        img.resizable().interpolation(.high).aspectRatio(contentMode: .fit).frame(maxWidth: 1200, maxHeight: 800)
-                    }
-                    .padding(16).frame(minWidth: 360, minHeight: 240).background(Theme.window).noFocusRings()
+                    ChatMediaViewer(sources: gallery.contains(url.absoluteString) ? gallery : [url.absoluteString],
+                                    at: gallery.firstIndex(of: url.absoluteString) ?? 0) { open = false }
                 }
             case .failure:
                 ChatMediaChip(media: ChatMedia(path: url.absoluteString, kind: .image, online: true), icon: "image")
@@ -211,7 +208,9 @@ struct ChatPictureThumb: View {
     @Environment(\.conchTheme) private var look
     let path: String
     let height: CGFloat
+    var gallery: [String] = []
     @State private var open = false
+    @State private var hover = false
 
     var body: some View {
         let _ = look
@@ -221,39 +220,331 @@ struct ChatPictureThumb: View {
                     .frame(maxWidth: height * 2.2, maxHeight: height)
                     .clipShape(RoundedRectangle(cornerRadius: height > 40 ? 8 : 4))
                     .overlay(RoundedRectangle(cornerRadius: height > 40 ? 8 : 4).stroke(Theme.line))
+                    .overlay(alignment: .topTrailing) {
+                        if hover, height > 40 { ZoomBadge() }
+                    }
             }
             .buttonStyle(.plain)
-            .help((path as NSString).lastPathComponent + " — click to see it whole")
-            .sheet(isPresented: $open) { ChatPictureSheet(path: path, image: img) { open = false } }
+            .onHover { hover = $0 }
+            .onAppear { if ChatMediaPlayer.drivePlay.contains(path) { open = true } }
+            .help((path as NSString).lastPathComponent + " — click to zoom")
+            .sheet(isPresented: $open) {
+                ChatMediaViewer(sources: gallery.contains(path) ? gallery : [path], at: (gallery.firstIndex(of: path) ?? 0)) { open = false }
+            }
         }
     }
 }
 
-/// A picture whole, as large as the window allows.
-struct ChatPictureSheet: View {
+/// The corner mark a picture shows under the pointer: it opens to zoom.
+struct ZoomBadge: View {
+    var body: some View {
+        Image(systemName: "arrow.up.left.and.arrow.down.right")
+            .font(.system(size: 11, weight: .semibold)).foregroundStyle(.white)
+            .padding(6).background(Circle().fill(Color.black.opacity(0.55)))
+            .padding(6)
+    }
+}
+
+/// Pictures read from the web once, for the viewer: AsyncImage gives a
+/// view, and zooming, copying and saving need the image.
+extension ChatPicture {
+    private static var remote: [URL: NSImage] = [:]
+
+    static func load(_ source: String) async -> NSImage? {
+        guard source.hasPrefix("http://") || source.hasPrefix("https://"), let u = URL(string: source) else { return image(source) }
+        if let i = remote[u] { return i }
+        guard let (data, _) = try? await URLSession.shared.data(from: u), let i = NSImage(data: data) else { return nil }
+        if remote.count > 50 { remote.removeAll() }
+        remote[u] = i
+        return i
+    }
+}
+
+/// Pictures whole: pinch, ⌘+ ⌘− or the buttons to zoom, drag or scroll to
+/// move about, double-click for fit and 100%; ← → through the others in
+/// the message; Copy, Save As and Open In.
+struct ChatMediaViewer: View {
     @Environment(\.conchTheme) private var look
-    let path: String
-    let image: NSImage
+    let sources: [String]
+    @State var at: Int
     let close: () -> Void
+    @State private var image: NSImage?
+    @State private var failed = false
+    @StateObject private var zoom = ZoomControl()
+
+    init(sources: [String], at: Int, close: @escaping () -> Void) {
+        self.sources = sources
+        _at = State(initialValue: min(max(at, 0), max(sources.count - 1, 0)))
+        self.close = close
+    }
+
+    var source: String { sources.indices.contains(at) ? sources[at] : "" }
+    var online: Bool { source.hasPrefix("http") }
+    var name: String { online ? (URL(string: source)?.host ?? source) : (source as NSString).lastPathComponent }
 
     var body: some View {
         let _ = look
-        VStack(spacing: 10) {
-            HStack {
-                Text((path as NSString).lastPathComponent).font(.ui(size: 13)).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
-                Text("\(Int(image.size.width)) × \(Int(image.size.height))").font(.ui(size: 12).monospacedDigit()).foregroundStyle(Theme.muted)
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Text(name).font(.ui(size: 13)).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
+                if let i = image {
+                    Text("\(Int(i.size.width)) × \(Int(i.size.height))").font(.ui(size: 12).monospacedDigit()).foregroundStyle(Theme.muted)
+                }
+                if sources.count > 1 {
+                    Text("\(at + 1) of \(sources.count)").font(.ui(size: 12).monospacedDigit()).foregroundStyle(Theme.muted)
+                }
                 Spacer()
-                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)]) }
+                Button { zoom.out() } label: { Image(systemName: "minus.magnifyingglass") }.help("Zoom Out (⌘−)").keyboardShortcut("-", modifiers: .command)
+                Button(ChatZoom.label(zoom.scale)) { zoom.toggle() }.font(.ui(size: 12).monospacedDigit()).frame(minWidth: 54).help("Fit or 100% (⌘0, or double-click)").keyboardShortcut("0", modifiers: .command)
+                Button { zoom.in() } label: { Image(systemName: "plus.magnifyingglass") }.help("Zoom In (⌘+)").keyboardShortcut("=", modifiers: .command)
+                Divider().frame(height: 16)
+                Button("Copy") { if let i = image { NSPasteboard.general.clearContents(); NSPasteboard.general.writeObjects([i]) } }
+                    .disabled(image == nil).keyboardShortcut("c", modifiers: .command)
+                Button("Save As…") { saveAs() }.disabled(image == nil)
+                Menu("Open In") {
+                    if online { Button("Browser") { if let u = URL(string: source) { NSWorkspace.shared.open(u) } } }
+                    ForEach(apps(), id: \.self) { app in
+                        Button(FileManager.default.displayName(atPath: app.path).replacingOccurrences(of: ".app", with: "")) { openIn(app) }
+                    }
+                    if !online { Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: source)]) } }
+                }
+                .fixedSize()
                 Button("Close") { close() }.keyboardShortcut(.cancelAction)
             }
-            Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
-                .frame(maxWidth: min(image.size.width, 1400), maxHeight: min(image.size.height, 900))
+            .padding(12)
+            Divider()
+            ZStack {
+                Color.black.opacity(0.92)
+                if let i = image {
+                    ZoomingImage(image: i, zoom: zoom)
+                } else if failed {
+                    Text("The picture could not be loaded").font(.ui(size: 13)).foregroundStyle(.white.opacity(0.7))
+                } else {
+                    ProgressView().controlSize(.small)
+                }
+                if sources.count > 1 {
+                    HStack {
+                        arrow("chevron.left", by: -1).keyboardShortcut(.leftArrow, modifiers: [])
+                        Spacer()
+                        arrow("chevron.right", by: 1).keyboardShortcut(.rightArrow, modifiers: [])
+                    }
+                    .padding(.horizontal, 12)
+                }
+            }
         }
-        .padding(16)
-        .frame(minWidth: 360, minHeight: 240)
+        .frame(minWidth: 720, idealWidth: 1100, minHeight: 480, idealHeight: 760)
         .background(Theme.window)
         .noFocusRings()
+        .task(id: at) {
+            image = nil
+            failed = false
+            image = await ChatPicture.load(source)
+            failed = image == nil
+        }
     }
+
+    func arrow(_ icon: String, by d: Int) -> some View {
+        Button { at = (at + d + sources.count) % sources.count } label: {
+            Image(systemName: icon).font(.system(size: 16, weight: .semibold)).foregroundStyle(.white)
+                .frame(width: 34, height: 34).background(Circle().fill(Color.black.opacity(0.5)))
+        }
+        .buttonStyle(.plain).help(d < 0 ? "The one before (←)" : "The next (→)")
+    }
+
+    func apps() -> [URL] {
+        let probe = online ? URL(fileURLWithPath: "/System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/public.png") : URL(fileURLWithPath: source)
+        let found = NSWorkspace.shared.urlsForApplications(toOpen: online ? URL(fileURLWithPath: NSTemporaryDirectory() + "x.png") : probe)
+        return Array(found.prefix(8))
+    }
+
+    /// A file to hand another app: the picture's own, or one written for it.
+    func fileForApps() -> URL? {
+        if !online { return URL(fileURLWithPath: source) }
+        guard let i = image, let tiff = i.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+              let png = rep.representation(using: .png, properties: [:]) else { return nil }
+        let u = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("conch-picture-\(abs(source.hashValue)).png")
+        try? png.write(to: u)
+        return u
+    }
+
+    func openIn(_ app: URL) {
+        guard let f = fileForApps() else { return }
+        NSWorkspace.shared.open([f], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    func saveAs() {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = online ? "picture.png" : (source as NSString).lastPathComponent
+        guard panel.runModal() == .OK, let to = panel.url else { return }
+        if !online {
+            try? FileManager.default.removeItem(at: to)
+            try? FileManager.default.copyItem(at: URL(fileURLWithPath: source), to: to)
+        } else if let f = fileForApps() {
+            try? FileManager.default.removeItem(at: to)
+            try? FileManager.default.copyItem(at: f, to: to)
+        }
+    }
+}
+
+/// What the viewer's buttons ask of the scroll view that zooms.
+@MainActor
+final class ZoomControl: ObservableObject {
+    @Published var scale: Double = 1
+    weak var scroll: NSScrollView? { didSet { if scroll != nil { Self.current = self } } }
+    /// The viewer open now, for the test drive.
+    static weak var current: ZoomControl?
+    var fitScale: Double = 1
+
+    func set(_ z: Double) {
+        guard let s = scroll else { return }
+        let c = NSPoint(x: s.contentView.bounds.midX, y: s.contentView.bounds.midY)
+        s.setMagnification(CGFloat(ChatZoom.clamp(z)), centeredAt: c)
+        scale = Double(s.magnification)
+    }
+    func `in`() { set(ChatZoom.zoomIn(scale)) }
+    func out() { set(ChatZoom.zoomOut(scale)) }
+    /// Fit, or 100% when it fits already.
+    func toggle() { set(abs(scale - fitScale) < 0.01 ? 1 : fitScale) }
+}
+
+/// The picture in AppKit's own magnifying scroll view: a trackpad's pinch
+/// and two-finger scroll, a mouse's drag, smooth, and centred when small.
+struct ZoomingImage: NSViewRepresentable {
+    let image: NSImage
+    @ObservedObject var zoom: ZoomControl
+
+    final class Centering: NSClipView {
+        override func constrainBoundsRect(_ proposed: NSRect) -> NSRect {
+            var r = super.constrainBoundsRect(proposed)
+            guard let doc = documentView else { return r }
+            if r.width > doc.frame.width { r.origin.x = (doc.frame.width - r.width) / 2 }
+            if r.height > doc.frame.height { r.origin.y = (doc.frame.height - r.height) / 2 }
+            return r
+        }
+    }
+
+    final class DragImage: NSImageView {
+        var down: NSPoint?
+        var onDouble: (() -> Void)?
+        override func mouseDown(with e: NSEvent) {
+            if e.clickCount == 2 { onDouble?(); return }
+            down = e.locationInWindow
+            NSCursor.closedHand.push()
+        }
+        override func mouseDragged(with e: NSEvent) {
+            guard let d = down, let clip = enclosingScrollView?.contentView else { return }
+            let p = e.locationInWindow
+            let m = enclosingScrollView?.magnification ?? 1
+            var o = clip.bounds.origin
+            o.x -= (p.x - d.x) / m
+            o.y -= (p.y - d.y) / m
+            clip.scroll(to: o)
+            enclosingScrollView?.reflectScrolledClipView(clip)
+            down = p
+        }
+        override func mouseUp(with e: NSEvent) { if down != nil { NSCursor.pop() }; down = nil }
+    }
+
+    func makeNSView(context: Context) -> NSScrollView {
+        let s = NSScrollView()
+        s.contentView = Centering()
+        s.hasVerticalScroller = true
+        s.hasHorizontalScroller = true
+        s.autohidesScrollers = true
+        s.drawsBackground = false
+        s.allowsMagnification = true
+        s.minMagnification = CGFloat(ChatZoom.steps.first!)
+        s.maxMagnification = CGFloat(ChatZoom.steps.last!)
+        let v = DragImage()
+        v.imageScaling = .scaleProportionallyUpOrDown
+        s.documentView = v
+        zoom.scroll = s
+        NotificationCenter.default.addObserver(forName: NSScrollView.didEndLiveMagnifyNotification, object: s, queue: .main) { _ in
+            MainActor.assumeIsolated { zoom.scale = Double(s.magnification) }
+        }
+        return s
+    }
+
+    func updateNSView(_ s: NSScrollView, context: Context) {
+        guard let v = s.documentView as? DragImage, v.image !== image else { return }
+        v.image = image
+        v.frame = NSRect(origin: .zero, size: image.size)
+        v.onDouble = { [weak zoom] in MainActor.assumeIsolated { zoom?.toggle() } }
+        DispatchQueue.main.async {
+            let fit = ChatZoom.fit(image: image.size, box: s.contentView.bounds.size == .zero ? s.frame.size : s.frame.size)
+            zoom.fitScale = fit
+            zoom.set(fit)
+        }
+    }
+}
+
+/// An interactive page a reply names — a chart as Plotly, Bokeh or Vega
+/// save one — run here only when asked, since it is a program: hover,
+/// zoom and pan the chart itself; larger in a sheet, or in the browser.
+struct ChatPageView: View {
+    @Environment(\.conchTheme) private var look
+    let path: String
+    @State private var shown = false
+    @State private var large = false
+
+    var body: some View {
+        let _ = look
+        let url = URL(fileURLWithPath: path)
+        VStack(alignment: .leading, spacing: 6) {
+            if shown {
+                PageBox(url: url).frame(width: 640, height: 420)
+                    .clipShape(RoundedRectangle(cornerRadius: 9))
+                    .overlay(RoundedRectangle(cornerRadius: 9).stroke(Theme.line))
+            } else {
+                Button { shown = true } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "chart.xyaxis.line").font(.system(size: 22)).foregroundStyle(Theme.accent)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(url.lastPathComponent).font(.ui(size: 13)).foregroundStyle(Theme.text)
+                            Text("An interactive page — Show Here runs it in the chat").font(.ui(size: 11.5)).foregroundStyle(Theme.muted)
+                        }
+                        Spacer(minLength: 8)
+                        Text("Show Here").font(.ui(size: 12)).foregroundStyle(Theme.accent)
+                    }
+                    .padding(12).frame(maxWidth: 520)
+                    .background(RoundedRectangle(cornerRadius: 9).fill(Theme.raise))
+                    .overlay(RoundedRectangle(cornerRadius: 9).stroke(Theme.line))
+                }
+                .buttonStyle(.plain)
+            }
+            HStack(spacing: 12) {
+                if shown { Button("Larger") { large = true }.buttonStyle(.link).font(.ui(size: 12)) }
+                Button("Open in Browser") { NSWorkspace.shared.open(url) }.buttonStyle(.link).font(.ui(size: 12))
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }.buttonStyle(.link).font(.ui(size: 12))
+            }
+        }
+        .onAppear { if ChatMediaPlayer.drivePlay.contains(path) { shown = true } }
+        .sheet(isPresented: $large) {
+            VStack(spacing: 0) {
+                HStack {
+                    Text(url.lastPathComponent).font(.ui(size: 13)).foregroundStyle(Theme.text)
+                    Spacer()
+                    Button("Open in Browser") { NSWorkspace.shared.open(url) }
+                    Button("Close") { large = false }.keyboardShortcut(.cancelAction)
+                }
+                .padding(12)
+                PageBox(url: url)
+            }
+            .frame(minWidth: 900, idealWidth: 1200, minHeight: 600, idealHeight: 820)
+            .background(Theme.window).noFocusRings()
+        }
+    }
+}
+
+/// A page from this disk in a web view, reading only its own folder.
+struct PageBox: NSViewRepresentable {
+    let url: URL
+    func makeNSView(context: Context) -> WKWebView {
+        let w = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        w.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+        return w
+    }
+    func updateNSView(_ w: WKWebView, context: Context) {}
 }
 
 // MARK: - video and music
@@ -375,6 +666,7 @@ struct AVPlayerBox: NSViewRepresentable {
         let v = AVPlayerView()
         v.controlsStyle = audio ? .inline : .floating
         v.showsFullScreenToggleButton = !audio
+        v.allowsPictureInPicturePlayback = !audio
         let p = AVPlayer(url: url)
         v.player = p
         p.play()

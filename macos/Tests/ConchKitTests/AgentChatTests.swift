@@ -680,3 +680,25 @@ private func step(_ id: String, _ parent: String, _ title: String, _ status: Str
     #expect(chatMediaKind(contentType: "text/html") == nil)
     #expect(chatMediaKind(contentType: nil) == nil)
 }
+
+@Test func chatZoomSteps() {
+    // Fit: the whole picture in the box, never past its own size.
+    #expect(ChatZoom.fit(image: CGSize(width: 2000, height: 1000), box: CGSize(width: 1000, height: 1000)) == 0.5)
+    #expect(ChatZoom.fit(image: CGSize(width: 200, height: 100), box: CGSize(width: 1000, height: 1000)) == 1)
+    #expect(ChatZoom.fit(image: .zero, box: CGSize(width: 10, height: 10)) == 1)
+    // In and out go by steps, from wherever it is, within 10%–800%.
+    #expect(ChatZoom.zoomIn(0.5) == 0.75)
+    #expect(ChatZoom.zoomIn(0.6) == 0.75)
+    #expect(ChatZoom.zoomIn(8) == 8)
+    #expect(ChatZoom.zoomOut(1) == 0.75)
+    #expect(ChatZoom.zoomOut(0.1) == 0.1)
+    #expect(ChatZoom.clamp(20) == 8 && ChatZoom.clamp(0.01) == 0.1)
+    #expect(ChatZoom.label(0.5) == "50%" && ChatZoom.label(1.234) == "123%")
+}
+
+@Test func chatMediaChartPages() {
+    // A chart saved as a page (Plotly, Bokeh, Vega) is interactive: shown live.
+    let m = chatMedia(in: "Open chart.html or /tmp/x/report.htm — see https://example.com/a.html too", cwd: "/w", home: "/h")
+    #expect(m.map(\.path) == ["/w/chart.html", "/tmp/x/report.htm"])
+    #expect(m.allSatisfy { $0.kind == .page })
+}

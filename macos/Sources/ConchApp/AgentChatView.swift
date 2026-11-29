@@ -1783,7 +1783,7 @@ struct UserBubble: View {
                     let pictures = local ? files.filter { chatIsImage($0) && ChatPicture.image($0) != nil } : []
                     if !pictures.isEmpty {
                         HStack(spacing: 6) {
-                            ForEach(pictures, id: \.self) { f in ChatPictureThumb(path: f, height: 110) }
+                            ForEach(pictures, id: \.self) { f in ChatPictureThumb(path: f, height: 110, gallery: pictures) }
                         }
                     }
                     let played = local ? files.compactMap { f in

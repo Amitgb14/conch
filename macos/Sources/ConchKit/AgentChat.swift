@@ -1329,7 +1329,9 @@ public func chatIsImage(_ path: String) -> Bool {
 public struct ChatMedia: Equatable, Sendable {
     /// unknown: a link on a media host with nothing to say what it is,
     /// asked of its server only when the person asks to see it.
-    public enum Kind: Equatable, Sendable { case image, video, audio, document, unknown }
+    /// page: an HTML file on this disk — an interactive chart (Plotly,
+    /// Bokeh, Vega) as tools save one — shown live.
+    public enum Kind: Equatable, Sendable { case image, video, audio, document, unknown, page }
     /// A file's path, or a URL when online.
     public var path: String
     public var kind: Kind
@@ -1402,6 +1404,7 @@ public func chatMedia(in text: String, cwd: String?, home: String) -> [ChatMedia
         "mp4": .video, "mov": .video, "m4v": .video, "webm": .video,
         "mp3": .audio, "wav": .audio, "m4a": .audio,
         "pdf": .document,
+        "html": .page, "htm": .page,
     ]
     guard let re = try? NSRegularExpression(pattern: #"(?:!\[[^\]]*\]\(([^)\s]+)\))|((?:~/|/|\.{0,2}/?)?[A-Za-z0-9_@%+.\-/]+\.[A-Za-z0-9]{2,4})"#) else { return [] }
     var found: [(at: Int, media: ChatMedia)] = []
@@ -1440,4 +1443,20 @@ public func chatMedia(in text: String, cwd: String?, home: String) -> [ChatMedia
         if seen.insert(path).inserted { found.append((r.location, ChatMedia(path: path, kind: kind))) }
     }
     return found.sorted { $0.at < $1.at }.map(\.media)
+}
+
+/// Zooming a picture: fit to the box, steps in and out, 10% to 800%.
+public enum ChatZoom {
+    public static let steps: [Double] = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8]
+
+    /// The scale that shows all of the picture in box, at most its own size.
+    public static func fit(image: CGSize, box: CGSize) -> Double {
+        guard image.width > 0, image.height > 0, box.width > 0, box.height > 0 else { return 1 }
+        return min(1, Double(min(box.width / image.width, box.height / image.height)))
+    }
+
+    public static func clamp(_ z: Double) -> Double { min(max(z, steps.first!), steps.last!) }
+    public static func zoomIn(_ z: Double) -> Double { steps.first { $0 > z + 0.001 } ?? steps.last! }
+    public static func zoomOut(_ z: Double) -> Double { steps.last { $0 < z - 0.001 } ?? steps.first! }
+    public static func label(_ z: Double) -> String { "\(Int((z * 100).rounded()))%" }
 }

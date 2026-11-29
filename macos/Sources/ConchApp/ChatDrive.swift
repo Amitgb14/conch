@@ -144,6 +144,16 @@ enum ChatDrive {
                 return "editing \(id): \(text)"
             }
             return "would edit: \(String(describing: chatLastEdit(queue: chat.t.queue, items: chat.t.list)))"
+        case "zoom":
+            // the open viewer: in, out, fit, or a scale
+            guard let z = ZoomControl.current else { return "no viewer open" }
+            switch arg {
+            case "in": z.in()
+            case "out": z.out()
+            case "fit": z.toggle()
+            default: if let v = Double(arg) { z.set(v) }
+            }
+            return "zoom \(ChatZoom.label(z.scale)) fit \(ChatZoom.label(z.fitScale))"
         case "players":
             // each player on screen: what it plays, whether it could, and where it is
             return AVPlayerBox.live.compactMap(\.p).map { p in
@@ -165,6 +175,13 @@ enum ChatDrive {
             // screen recording needed, and it works with the screen locked.
             guard let w = NSApp.windows.filter({ $0.isVisible && $0.contentView != nil }).max(by: { $0.frame.width < $1.frame.width }),
                   let v = w.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return "no window" }
+            v.cacheDisplay(in: v.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: arg))
+            return "snapped \(arg)"
+        case "snapsheet":
+            // snapsheet PATH: the sheet open over the window, drawn the same way
+            guard let w = NSApp.windows.first(where: { $0.isVisible && $0.isSheet }), let v = w.contentView,
+                  let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return "no sheet" }
             v.cacheDisplay(in: v.bounds, to: rep)
             try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: arg))
             return "snapped \(arg)"
