@@ -170,6 +170,11 @@ public struct PaneInfo: Decodable, Identifiable, Equatable, Sendable {
     /// draws it as a chat, its terminal a key away.
     public var chat: Bool?
 
+    /// An agent's pane: one detected, or a Chat session, which is an
+    /// agent's from its start — before its agent is seen, as when a new
+    /// one starts or a switch puts another in.
+    public var isAgentPane: Bool { agent != nil || chat == true }
+
     enum CodingKeys: String, CodingKey {
         case id, name, cwd, cols, rows, state, agent, title, branch, alert, pid, command, created, monitor, listening, team, account, replaces, chat
         case movedFrom = "moved_from"

@@ -778,3 +778,25 @@ private func step(_ id: String, _ parent: String, _ title: String, _ status: Str
     #expect(agentTitle("antigravity", machines: []) == "Antigravity CLI")
     #expect(agentTitle("mystery", machines: []) == "mystery")
 }
+
+/// A chat pane is an agent's from its start: while its program has begun
+/// and the agent in it is not yet seen (a new chat, or mid-switch), it
+/// stays among the agents rather than passing through Terminals.
+@Test func aChatPaneIsAnAgentBeforeItsAgentIsSeen() {
+    var chat = PaneInfo(id: "p9", name: "limit-test", projectID: "r1")
+    chat.chat = true
+    #expect(chat.isAgentPane && !PaneInfo(id: "p2", name: "zsh").isAgentPane)
+    let api = ProjectInfo(id: "r1", name: "api", path: "/src/api", worktrees: [WorktreeInfo(path: "/src/api", branch: "main", main: true)])
+    let tree = Snapshot(panes: [chat, PaneInfo(id: "p2", name: "zsh", projectID: "r1")], projects: [api]).tree()
+    let proj = tree.children?.first?.children?.first
+    let agents = proj?.children?.first { $0.title == "Agents" }
+    let terms = proj?.children?.first { $0.title == "Terminals" }
+    #expect(agents?.children?.map(\.title) == ["limit-test"])
+    #expect(agents?.children?.first?.kind == .agent("local|p9"))
+    #expect(terms?.children?.map(\.title) == ["zsh"])
+    // Loose ones, under the CLI group, the same way.
+    var loose = PaneInfo(id: "p8", name: "chat")
+    loose.chat = true
+    let cli = Snapshot(panes: [loose]).tree().children?.last
+    #expect(cli?.children?.map(\.title) == ["Agents"])
+}

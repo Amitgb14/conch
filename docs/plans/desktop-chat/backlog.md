@@ -119,5 +119,7 @@ does.
       limit~~ *(seen 2026-11-29: Codex out of quota in a chat, the card
       offered Claude Code, taken, the conversation carried and answered —
       after two fixes: a chat at its limit is known by its turn's error,
-      and a client connecting later is told of standing offers)*; ~~a handoff to an ACP agent~~ *(seen 2026-11-29: Claude Code to OpenCode over ACP, handed over as a document, which OpenCode read and summed up)*; Pixel style
-      in the app; a real pull request in the panel.
+      and a client connecting later is told of standing offers)*; ~~a handoff to an ACP agent~~ *(seen 2026-11-29: Claude Code to OpenCode over ACP, handed over as a document, which OpenCode read and summed up)*; ~~Pixel style
+      in the app~~ *(seen 2026-11-29: OpenCode to Antigravity CLI in a
+      chat, the blocky crab between their shells, the steps ticking; it
+      showed a chat passing through Terminals mid-switch, fixed)*; a real pull request in the panel.
