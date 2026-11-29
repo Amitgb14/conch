@@ -449,7 +449,9 @@ extension Snapshot {
             let keys = node.agentKeys
             guard !keys.isEmpty else { return [] }
             let title = name.isEmpty ? "No team" : name
-            var items = [RowMenuItem("Show Side by Side", .showTogether(panes: keys, name: "\(title) · \(project(unkey(pk).id)?.name ?? "")"))]
+            // A team row under CLI has no project: named by the team alone.
+            let together = project(unkey(pk).id).map { "\(title) · \($0.name)" } ?? title
+            var items = [RowMenuItem("Show Side by Side", .showTogether(panes: keys, name: together))]
             if machineOnline && !name.isEmpty && project(unkey(pk).id) != nil {
                 items.insert(RowMenuItem("Start an Agent in This Team", .startTeamAgent(project: pk, team: name)), at: 0)
             }
