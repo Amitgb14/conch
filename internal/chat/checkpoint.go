@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Amitgb14/conch/internal/proto"
 )
 
 // Checkpoints: before each turn of a Chat session the server saves the
@@ -174,4 +176,72 @@ func DropAll(ctx context.Context, dir, prefix string) {
 			_, _ = git(ctx, dir, nil, "update-ref", "-d", ref)
 		}
 	}
+}
+
+// treeOrNow is to, or the worktree's state now when to is "".
+func treeOrNow(ctx context.Context, dir, to string) (string, error) {
+	if to != "" {
+		return to, nil
+	}
+	tree, _, err := snapshotTree(ctx, dir)
+	return tree, err
+}
+
+// Changes are the files that differ from checkpoint from to to — another
+// checkpoint, or "" for the worktree as it is now — with the lines added
+// and removed: what a turn changed.
+func Changes(ctx context.Context, dir, from, to string) ([]proto.FileChange, error) {
+	if from == "" {
+		return nil, errors.New("no checkpoint to compare from")
+	}
+	to, err := treeOrNow(ctx, dir, to)
+	if err != nil {
+		return nil, err
+	}
+	names, err := git(ctx, dir, nil, "diff", "--name-status", "--no-renames", "-z", from, to)
+	if err != nil {
+		return nil, err
+	}
+	nums, err := git(ctx, dir, nil, "diff", "--numstat", "--no-renames", "-z", from, to)
+	if err != nil {
+		return nil, err
+	}
+	counts := map[string][2]int{}
+	binary := map[string]bool{}
+	for _, rec := range strings.Split(nums, "\x00") {
+		parts := strings.SplitN(rec, "\t", 3)
+		if len(parts) != 3 {
+			continue
+		}
+		if parts[0] == "-" {
+			binary[parts[2]] = true
+			continue
+		}
+		a, _ := strconv.Atoi(parts[0])
+		d, _ := strconv.Atoi(parts[1])
+		counts[parts[2]] = [2]int{a, d}
+	}
+	var out []proto.FileChange
+	f := strings.Split(names, "\x00")
+	for i := 0; i+1 < len(f); i += 2 {
+		code, path := strings.TrimSpace(f[i]), f[i+1]
+		if code == "" || path == "" {
+			continue
+		}
+		c := counts[path]
+		out = append(out, proto.FileChange{Path: path, Code: code[:1], Added: c[0], Deleted: c[1], Binary: binary[path]})
+	}
+	return out, nil
+}
+
+// FileDiff is path's unified diff from checkpoint from to to ("" for now).
+func FileDiff(ctx context.Context, dir, from, to, path string) (string, error) {
+	if from == "" {
+		return "", errors.New("no checkpoint to compare from")
+	}
+	to, err := treeOrNow(ctx, dir, to)
+	if err != nil {
+		return "", err
+	}
+	return git(ctx, dir, nil, "diff", "--no-renames", "--no-ext-diff", from, to, "--", path)
 }

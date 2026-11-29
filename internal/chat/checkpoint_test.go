@@ -2,6 +2,7 @@ package chat
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -154,5 +155,47 @@ func TestBranch(t *testing.T) {
 	exec.Command("git", "-C", dir, "checkout", "-q", "--detach").Run()
 	if Branch(context.Background(), dir) != "" {
 		t.Fatal("a detached HEAD named a branch")
+	}
+}
+
+// What a turn changed: from its checkpoint to the next one, or to the
+// worktree as it is now for the latest — untracked files too, ignored
+// ones not.
+func TestCheckpointChanges(t *testing.T) {
+	ctx := context.Background()
+	dir := repo(t)
+	before, _ := Snapshot(ctx, dir, CheckpointRef("k", 1), "x")
+	write(t, dir, "a.go", "package a\n\nvar x = 1\n")
+	write(t, dir, "new.go", "package a\n")
+	os.Remove(filepath.Join(dir, ".gitignore"))
+	write(t, dir, "build/out.bin", "y") // ignored no longer: .gitignore went, so it counts
+	after, _ := Snapshot(ctx, dir, CheckpointRef("k", 2), "x")
+	write(t, dir, "later.go", "package a\n")
+
+	files, err := Changes(ctx, dir, before, after)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, f := range files {
+		got[f.Path] = fmt.Sprintf("%s+%d-%d", f.Code, f.Added, f.Deleted)
+	}
+	if got["a.go"] != "M+2-0" || got["new.go"] != "A+1-0" || got[".gitignore"] != "D+0-1" || got["later.go"] != "" {
+		t.Fatalf("%v", got)
+	}
+	// To now: what was written since the last checkpoint too.
+	now, err := Changes(ctx, dir, before, "")
+	if err != nil || len(now) != len(files)+1 {
+		t.Fatalf("%v %+v", err, now)
+	}
+	d, err := FileDiff(ctx, dir, before, after, "a.go")
+	if err != nil || !strings.Contains(d, "+var x = 1") || !strings.HasPrefix(d, "diff --git") {
+		t.Fatalf("%v %q", err, d)
+	}
+	if d, _ := FileDiff(ctx, dir, before, "", "later.go"); !strings.Contains(d, "+package a") {
+		t.Fatalf("%q", d)
+	}
+	if _, err := Changes(ctx, dir, "", after); err == nil {
+		t.Fatal("changes from nothing")
 	}
 }

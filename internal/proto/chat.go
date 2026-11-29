@@ -55,6 +55,10 @@ const (
 	// MethodChatFork starts a new Chat session on a new worktree branch
 	// from the conversation and files as a turn left them.
 	MethodChatFork = "chat.fork"
+	// MethodChatChanges is what a turn changed in the chat's worktree:
+	// from the checkpoint before it to the one before the next turn, or to
+	// the files as they are now for the latest; with File, that file's diff.
+	MethodChatChanges = "chat.changes"
 
 	// The host's own channel: only the pane's own program may use it.
 	MethodChatHostAttach = "chat.host.attach"
@@ -492,6 +496,22 @@ const ErrChatAnswered = "chat_answered"
 
 // ChatTurnParams names turn Turn of pane ID's chat: for chat.restore and
 // chat.fork. Files, for chat.rewind, restores the files as well.
+type ChatChangesParams struct {
+	ID   string `json:"id"`
+	Turn int    `json:"turn"`
+	File string `json:"file,omitempty"`
+}
+
+// ChatChanges is what turn Turn changed: From and To are the checkpoints
+// compared, To "" for the worktree now. Diff is File's, when one was asked.
+type ChatChanges struct {
+	Turn  int          `json:"turn"`
+	From  string       `json:"from"`
+	To    string       `json:"to,omitempty"`
+	Files []FileChange `json:"files"`
+	Diff  string       `json:"diff,omitempty"`
+}
+
 type ChatTurnParams struct {
 	ID    string `json:"id"`
 	Turn  int    `json:"turn"`

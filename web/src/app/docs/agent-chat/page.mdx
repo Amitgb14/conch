@@ -47,4 +47,4 @@ Before each turn conch saves the worktree under `refs/conch/checkpoints/`, never
 - **Edit from here:** files back, and the conversation rewound. Claude Code cannot forget turns, so they stay, marked.
 - **Fork from here:** a branch `NAME-fork-N` in its own worktree, its files as that turn left them, and a Chat session carrying the conversation. Claude Code forks only from its latest turn.
 
-Checkpoints last a day; `[chat] no_checkpoints = true` turns them off.
+Checkpoints are kept 14 days; `[chat] no_checkpoints = true` turns them off.

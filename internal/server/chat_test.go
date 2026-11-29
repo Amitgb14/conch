@@ -512,6 +512,26 @@ func TestChatClaudeCheckpointsRestoreAndFork(t *testing.T) {
 	// The turn's edits, as an agent would leave them.
 	os.WriteFile(filepath.Join(cwd, "a.txt"), []byte("v2\n"), 0o644)
 	os.WriteFile(filepath.Join(cwd, "new.txt"), []byte("made\n"), 0o644)
+
+	// What turn 1 changed — the latest, so up to now — and one file's diff.
+	var ch proto.ChatChanges
+	if err := chatCall(t, c, proto.MethodChatChanges, proto.ChatChangesParams{ID: info.ID, Turn: 1}, &ch); err != nil {
+		t.Fatal(err)
+	}
+	codes := map[string]string{}
+	for _, f := range ch.Files {
+		codes[f.Path] = f.Code
+	}
+	if len(ch.Files) != 2 || codes["a.txt"] != "M" || codes["new.txt"] != "A" || ch.From != end.End.Checkpoint || ch.To != "" {
+		t.Fatalf("changes %+v", ch)
+	}
+	var one proto.ChatChanges
+	if err := chatCall(t, c, proto.MethodChatChanges, proto.ChatChangesParams{ID: info.ID, Turn: 1, File: "a.txt"}, &one); err != nil || !strings.Contains(one.Diff, "+v2") {
+		t.Fatalf("diff %q %v", one.Diff, err)
+	}
+	if err := chatCall(t, c, proto.MethodChatChanges, proto.ChatChangesParams{ID: info.ID, Turn: 7}, nil); err == nil {
+		t.Fatal("changes of a turn with no checkpoint")
+	}
 	var res proto.ChatRestoreResult
 	if err := chatCall(t, c, proto.MethodChatRestore, proto.ChatTurnParams{ID: info.ID, Turn: 1}, &res); err != nil {
 		t.Fatal(err)

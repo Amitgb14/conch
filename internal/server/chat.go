@@ -788,6 +788,13 @@ func (s *Server) chatDispatch(c *client, msg proto.Message) (any, *proto.Error, 
 		}
 		info, perr := s.chatFork(p)
 		return info, perr, true
+	case proto.MethodChatChanges:
+		p, perr := decode[proto.ChatChangesParams](msg)
+		if perr != nil {
+			return nil, perr, true
+		}
+		r, perr := s.chatChanges(p)
+		return r, perr, true
 	case proto.MethodChatOutput:
 		p, perr := decode[proto.ChatOutputParams](msg)
 		if perr != nil {

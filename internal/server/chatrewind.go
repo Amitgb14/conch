@@ -353,3 +353,44 @@ func (s *Server) copyClaudeSession(e *entry, id, dir string) (string, error) {
 	}
 	return nid, nil
 }
+
+// chatChanges is what a turn changed: the checkpoint before it against
+// the one before the next turn, or the worktree now when there is none.
+func (s *Server) chatChanges(p proto.ChatChangesParams) (proto.ChatChanges, *proto.Error) {
+	r, perr := s.chatRoomFor(p.ID)
+	if perr != nil {
+		return proto.ChatChanges{}, perr
+	}
+	r.mu.Lock()
+	cwd, key := r.cwd, r.key
+	r.mu.Unlock()
+	if cwd == "" || key == "" {
+		return proto.ChatChanges{}, proto.Errorf(proto.ErrBadRequest, "this chat has no worktree")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	from := chat.CheckpointRef(key, p.Turn)
+	if chat.Resolve(ctx, cwd, from) == "" {
+		return proto.ChatChanges{}, proto.Errorf(proto.ErrNotFound, "there is no checkpoint from before turn %d", p.Turn)
+	}
+	res := proto.ChatChanges{Turn: p.Turn, From: from, Files: []proto.FileChange{}}
+	if next := chat.CheckpointRef(key, p.Turn+1); chat.Resolve(ctx, cwd, next) != "" {
+		res.To = next
+	}
+	if p.File != "" {
+		d, err := chat.FileDiff(ctx, cwd, from, res.To, p.File)
+		if err != nil {
+			return proto.ChatChanges{}, proto.Errorf(proto.ErrInternal, "%v", err)
+		}
+		res.Diff = d
+		return res, nil
+	}
+	files, err := chat.Changes(ctx, cwd, from, res.To)
+	if err != nil {
+		return proto.ChatChanges{}, proto.Errorf(proto.ErrInternal, "%v", err)
+	}
+	if files != nil {
+		res.Files = files
+	}
+	return res, nil
+}
