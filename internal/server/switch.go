@@ -363,6 +363,9 @@ func (s *Server) switchAgent(p proto.AgentSwitchParams) (proto.AgentSwitchResult
 		waits = append(waits, fmt.Sprintf("%d background command(s), up to %v: %s", len(jobs), s.switcher.jobWait, strings.Join(jobs, "; ")))
 	}
 	if len(waits) > 0 {
+		if info.Chat {
+			s.chats.holdQueue(p.ID, true)
+		}
 		s.switcher.set(p, from)
 		log.Printf("switch: %s will switch from %s to %s once it has %s", p.ID, from, p.To, strings.Join(waits, " and "))
 		s.broadcast(proto.EventAgentSwitching, proto.AgentSwitching{Pane: p.ID, From: from, To: p.To, Waits: waits})
@@ -527,6 +530,7 @@ func (s *Server) makeSwitch(e *entry, p proto.AgentSwitchParams) (proto.AgentSwi
 		s.chats.mu.Lock()
 		delete(s.chats.seeds, p.ID)
 		s.chats.mu.Unlock()
+		s.chats.holdQueue(p.ID, false)
 		// The old agent runs on, untouched; what was written for the new
 		// one goes.
 		if record != nil {
@@ -618,11 +622,13 @@ func (s *Server) cancelSwitch(p proto.AgentSwitchCancelParams) *proto.Error {
 		s.withdrawOffer(p.ID, "called off")
 		s.mover.hold(p.ID)
 		s.switcher.forget(p.ID)
+		s.chats.holdQueue(p.ID, false)
 		return nil
 	}
 	if !s.switcher.forget(p.ID) {
 		return proto.Errorf(proto.ErrBadRequest, "%s has no switch waiting", p.ID)
 	}
+	s.chats.holdQueue(p.ID, false)
 	log.Printf("switch: %s stays as it is (switch called off)", p.ID)
 	return nil
 }
@@ -713,6 +719,7 @@ func (s *Server) lookForSwitches(now time.Time) {
 		info := e.info()
 		if info.State != proto.PaneRunning || paneAgent(e, info) == "" || paneAgent(e, info) == p.To {
 			s.switcher.forget(p.ID)
+			s.chats.holdQueue(p.ID, false)
 			s.broadcast(proto.EventAgentSwitched, proto.AgentSwitchResult{Pane: info, From: sw.from, To: p.To,
 				Error: "the agent is no longer running there"})
 			continue
@@ -726,6 +733,7 @@ func (s *Server) lookForSwitches(now time.Time) {
 		s.switcher.forget(p.ID)
 		p.Now = true // waited enough: what still runs stops with it
 		if _, perr := s.makeSwitch(e, p); perr != nil {
+			s.chats.holdQueue(p.ID, false) // the chat carries on with the agent it has
 			log.Printf("switch: %s to %s: %s", p.ID, p.To, perr.Message)
 			s.broadcast(proto.EventAgentSwitched, proto.AgentSwitchResult{Pane: info, From: paneAgent(e, info), To: p.To, Error: perr.Message})
 		}
@@ -751,6 +759,14 @@ func (s *Server) continueChatWhenReady(id, to string) {
 		st := r.state
 		r.mu.Unlock()
 		if st.Attached && st.Agent == to && st.State == proto.ChatIdle {
+			r.mu.Lock()
+			queued := len(r.queue) > 0 || r.sent
+			r.mu.Unlock()
+			if queued {
+				// A message waited for the switch: it carries on, not
+				// "continue".
+				return
+			}
 			if _, perr := s.chatSend(proto.ChatSendParams{ID: id, Text: "continue", By: "conch"}); perr != nil {
 				log.Printf("switch: %s switched, but continue was not sent: %s", id, perr.Message)
 			}

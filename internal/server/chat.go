@@ -64,6 +64,9 @@ type chatRoom struct {
 	term *termRoom
 	// cwd is the agent's folder: where checkpoints are made (chatrewind.go).
 	cwd string
+	// hold keeps the queue while a switch to another agent waits for the
+	// turn to end: its next message is for the agent switched to.
+	hold bool
 }
 
 func newChatHub(configDir string) *chatHub {
@@ -218,7 +221,7 @@ func (r *chatRoom) sendLocked(text string, files []string) bool {
 // drainLocked sends the queue's first message once the agent is free and
 // the queue is not paused.
 func (r *chatRoom) drainLocked() {
-	if len(r.queue) == 0 || r.state.Paused || r.busyLocked() || r.host == nil {
+	if len(r.queue) == 0 || r.state.Paused || r.busyLocked() || r.host == nil || r.hold {
 		return
 	}
 	next := r.queue[0]
@@ -313,7 +316,7 @@ func (s *Server) chatHostAttach(c *client, p proto.ChatHostAttachParams) (proto.
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	key := p.State.Agent + "-" + p.State.Session
-	switched := false
+	switched, seeded := false, false
 	if p.State.Session != "" && key != r.key {
 		switched = true
 		if r.j != nil {
@@ -330,7 +333,9 @@ func (s *Server) chatHostAttach(c *client, p proto.ChatHostAttachParams) (proto.
 			// a conversation continued from its terminal with what the
 			// agent saved (chatterm.go), since its protocol may not
 			// replay it.
-			if !s.chats.plant(p.ID, j) {
+			if s.chats.plant(p.ID, j) {
+				seeded = true
+			} else {
 				s.importTranscript(j, e, p.State.Agent, p.State.Session)
 			}
 		}
@@ -338,17 +343,32 @@ func (s *Server) chatHostAttach(c *client, p proto.ChatHostAttachParams) (proto.
 		if b, err := os.ReadFile(r.queuePath()); err == nil && json.Unmarshal(b, &q) == nil {
 			r.queue = q.Queue
 			r.state.Paused, r.state.PausedWhy = q.Paused, q.PausedWhy
+		} else if seeded {
+			// Switched to another agent: the queue held for it is its own
+			// now, kept under the new conversation.
+			r.saveQueueLocked()
 		}
+		// The agent the switch waited for is here: what was held is its.
+		r.hold = false
 	}
 	opened := r.j != nil && r.key == key && p.State.Session != "" && (r.host == nil || switched)
 	paused, why := r.state.Paused, r.state.PausedWhy
+	if seeded {
+		// Stopped to switch (Now, Stop First): the stop was for the switch,
+		// and what was queued is for the agent that came.
+		paused, why = false, ""
+	}
 	r.state = p.State
 	r.state.Attached, r.state.Paused, r.state.PausedWhy = true, paused, why
 	r.host = c
 	r.cwd = e.dir
 	if p.Fresh {
 		r.sent = false
-		r.pauseLocked("conch chat started again")
+		// A host started again after a crash or a reload waits to be told
+		// to go on; one started by a switch carries on with the queue.
+		if !seeded {
+			r.pauseLocked("conch chat started again")
+		}
 	}
 	if opened {
 		// Whoever subscribed before the host said which conversation this
@@ -816,4 +836,20 @@ func (s *Server) chatPermission(asked string) string {
 		return cfg.Chat.Permission
 	}
 	return proto.ChatPermAsk
+}
+
+// holdQueue holds pane's chat queue while a switch waits for the turn to
+// end, or lets it go again — and sends what is next — when the switch is
+// called off or fails.
+func (h *chatHub) holdQueue(pane string, on bool) {
+	r := h.room(pane, false)
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.hold = on
+	if !on {
+		r.drainLocked()
+	}
 }

@@ -732,3 +732,57 @@ func TestChatSwitchesAgentAndStaysAChat(t *testing.T) {
 		t.Fatalf("Claude Code back without its model: %s", cmd)
 	}
 }
+
+// A switch asked for while the agent works waits for the turn, and holds
+// the chat's queue meanwhile: a message queued behind the turn goes to the
+// agent switched to — in place of "continue" — not to the one being
+// replaced, which the switch would cut off mid-turn. Seen live: the
+// queue's next message started a turn the same second the switch was made.
+func TestChatSwitchWhileWorkingHoldsTheQueue(t *testing.T) {
+	claudeBin, codexBin := buildTool(t, "claudefake"), buildTool(t, "codexfake")
+	c, _, _ := chatServer(t)
+	cwd, _ := filepath.EvalSymlinks(t.TempDir())
+	gitRepo(t, cwd, map[string]string{"a.txt": "v1\n"})
+	bin := filepath.Join(os.Getenv("HOME"), ".local", "bin")
+	os.MkdirAll(bin, 0o700)
+	for name, from := range map[string]string{"claude": claudeBin, "codex": codexBin} {
+		b, _ := os.ReadFile(from)
+		os.WriteFile(filepath.Join(bin, name), b, 0o700)
+	}
+	var info proto.PaneInfo
+	if err := chatCall(t, c, proto.MethodPaneCreate, proto.PaneCreateParams{Agent: "claude", Chat: true, Cwd: cwd}, &info); err != nil {
+		t.Fatal(err)
+	}
+	v := subscribeChat(t, c, info.ID)
+	waitChat(t, "the host", func() bool { return v.st().Attached && v.st().State == proto.ChatIdle })
+	session := v.st().Session
+	project := filepath.Join(os.Getenv("HOME"), ".claude", "projects", encodeClaudeDir(cwd))
+	os.MkdirAll(project, 0o700)
+	os.WriteFile(filepath.Join(project, session+".jsonl"), []byte(
+		`{"type":"user","sessionId":"`+session+`","cwd":"`+cwd+`","timestamp":"2026-11-28T10:00:00Z","message":{"role":"user","content":"slow"}}`+"\n"), 0o600)
+
+	chatCall(t, c, proto.MethodChatSend, proto.ChatSendParams{ID: info.ID, Text: "slow"}, nil)
+	waitChat(t, "working", func() bool { return v.st().State == proto.ChatWorking })
+	var q proto.ChatSendResult
+	chatCall(t, c, proto.MethodChatSend, proto.ChatSendParams{ID: info.ID, Text: "after"}, &q)
+	if q.Done != "queued" {
+		t.Fatalf("a message while it works: %+v", q)
+	}
+	var res proto.AgentSwitchResult
+	if err := chatCall(t, c, proto.MethodAgentSwitch, proto.AgentSwitchParams{ID: info.ID, To: "codex"}, &res); err != nil || !res.Pending {
+		t.Fatalf("switch mid-turn: %+v %v", res, err)
+	}
+	// Now (Stop First): the turn ends, and the switch goes before the queue.
+	chatCall(t, c, proto.MethodChatInterrupt, proto.ChatInterruptParams{ID: info.ID}, nil)
+	waitChat(t, "Codex behind the chat", func() bool { return v.st().Attached && v.st().Agent == "codex" })
+	waitChat(t, "the queued message answered by Codex", hasText(v, "you said: after"))
+	if _, ok := v.find(func(it proto.ChatItem) bool { return it.Text == "you said: after" && it.Meta["agent"] == "claude" }); ok {
+		t.Fatal("Claude Code answered the message queued for after the switch")
+	}
+	if _, ok := v.find(func(it proto.ChatItem) bool { return it.Kind == proto.ChatKindUser && it.Text == "continue" }); ok {
+		t.Fatal("continue sent as well as the queued message")
+	}
+	if st := v.st(); st.Paused {
+		t.Fatalf("the queue paused by the switch: %+v", st)
+	}
+}
