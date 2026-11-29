@@ -21,6 +21,9 @@ const CapChat = "chat.v1"
 // CapChatAsk is chat.ask: a turn's question put to another agent too.
 const CapChatAsk = "chat.ask.v1"
 
+// CapChatSearch is chat.search: every chat's journal searched.
+const CapChatSearch = "chat.search.v1"
+
 const (
 	// MethodChatSubscribe sends the chat's items (all of them, or those
 	// changed since Seq of Epoch) and then chat.batch events.
@@ -68,6 +71,9 @@ const (
 	// before it and then the question. The two panes name each other in
 	// PaneInfo.ChatRace.
 	MethodChatAsk = "chat.ask"
+	// MethodChatSearch finds words in every chat's journal on this server,
+	// open chats and closed (CapChatSearch).
+	MethodChatSearch = "chat.search"
 
 	// The host's own channel: only the pane's own program may use it.
 	MethodChatHostAttach = "chat.host.attach"
@@ -537,6 +543,42 @@ type ChatChanges struct {
 	To    string       `json:"to,omitempty"`
 	Files []FileChange `json:"files"`
 	Diff  string       `json:"diff,omitempty"`
+}
+
+// ChatSearchParams is what chat.search looks for: all of Query's words,
+// any case, in the messages, answers and commands of every chat (Kinds:
+// user, assistant, tool; all when empty), of the Agents named (all when
+// empty), at most Limit hits (100 when 0).
+type ChatSearchParams struct {
+	Query  string   `json:"query"`
+	Agents []string `json:"agents,omitempty"`
+	Kinds  []string `json:"kinds,omitempty"`
+	Limit  int      `json:"limit,omitempty"`
+}
+
+// ChatSearchResult is what was found, newest chat first; More says the
+// limit was reached.
+type ChatSearchResult struct {
+	Hits []ChatSearchHit `json:"hits"`
+	More bool            `json:"more,omitempty"`
+}
+
+// ChatSearchHit is one item found: Chat its journal ("agent-session"),
+// Pane the pane it is open in (else closed), the chat's agent, session,
+// name and folder where known; the item's turn, id and kind, and the
+// words around the hit.
+type ChatSearchHit struct {
+	Chat    string    `json:"chat"`
+	Pane    string    `json:"pane,omitempty"`
+	Agent   string    `json:"agent,omitempty"`
+	Session string    `json:"session,omitempty"`
+	Name    string    `json:"name,omitempty"`
+	Cwd     string    `json:"cwd,omitempty"`
+	Turn    int       `json:"turn"`
+	Item    string    `json:"item"`
+	Kind    string    `json:"kind"`
+	Text    string    `json:"text"`
+	Time    time.Time `json:"time,omitempty"`
 }
 
 // ChatAskParams asks agent To the question of turn Turn of pane ID's chat.

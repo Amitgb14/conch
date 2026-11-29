@@ -475,7 +475,7 @@ var tokenReads = map[string]bool{
 	proto.MethodIntegrationDetect: true, proto.MethodBranchPreviews: true, proto.MethodBranchDeployLog: true,
 	proto.MethodWorktreeStale: true, proto.MethodBranchStale: true, proto.MethodWorktreeDescribe: true,
 	proto.MethodSystemStats: true, proto.MethodAccountList: true, proto.MethodAccountSuggest: true, proto.MethodPaneEndedList: true,
-	proto.MethodChatSubscribe: true, proto.MethodChatUnsubscribe: true, proto.MethodChatOutput: true, proto.MethodChatChanges: true, proto.MethodChatQueueList: true,
+	proto.MethodChatSubscribe: true, proto.MethodChatSearch: true, proto.MethodChatUnsubscribe: true, proto.MethodChatOutput: true, proto.MethodChatChanges: true, proto.MethodChatQueueList: true,
 }
 
 // tokenPrompts send to an agent: what a person replying to it does.

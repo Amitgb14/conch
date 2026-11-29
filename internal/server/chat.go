@@ -38,6 +38,9 @@ type chatHub struct {
 
 	mu    sync.Mutex
 	rooms map[string]*chatRoom // by pane
+	// index is what each chat was, by journal (chatsearch.go), read from
+	// its file when first wanted.
+	index map[string]chatIndexEntry
 }
 
 type chatRoom struct {
@@ -328,6 +331,7 @@ func (s *Server) chatHostAttach(c *client, p proto.ChatHostAttachParams) (proto.
 	e.mu.Lock()
 	e.chat = true
 	e.mu.Unlock()
+	name := e.info().DisplayName() // before the room's lock: e's is taken first elsewhere
 	r := s.chats.room(p.ID, true)
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -376,6 +380,10 @@ func (s *Server) chatHostAttach(c *client, p proto.ChatHostAttachParams) (proto.
 	}
 	r.state = p.State
 	r.state.Attached, r.state.Paused, r.state.PausedWhy = true, paused, why
+	if r.key != "" {
+		// What this chat is, for finding it again once it is closed.
+		s.chats.noteIndex(r.key, chatIndexEntry{Agent: p.State.Agent, Session: p.State.Session, Cwd: e.dir, Name: name})
+	}
 	r.host = c
 	r.cwd = e.dir
 	if p.Fresh {
@@ -824,6 +832,12 @@ func (s *Server) chatDispatch(c *client, msg proto.Message) (any, *proto.Error, 
 		}
 		info, perr := s.chatFork(p)
 		return info, perr, true
+	case proto.MethodChatSearch:
+		p, perr := decode[proto.ChatSearchParams](msg)
+		if perr != nil {
+			return nil, perr, true
+		}
+		return s.chats.search(p), nil, true
 	case proto.MethodChatAsk:
 		p, perr := decode[proto.ChatAskParams](msg)
 		if perr != nil {
