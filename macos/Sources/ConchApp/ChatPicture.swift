@@ -226,7 +226,7 @@ struct ChatPictureThumb: View {
             }
             .buttonStyle(.plain)
             .onHover { hover = $0 }
-            .onAppear { if ChatMediaPlayer.drivePlay.contains(path) { open = true } }
+            .onAppear { if ChatMediaPlayer.drivePlay.remove(path) != nil { open = true } }
             .help((path as NSString).lastPathComponent + " — click to zoom")
             .sheet(isPresented: $open) {
                 ChatMediaViewer(sources: gallery.contains(path) ? gallery : [path], at: (gallery.firstIndex(of: path) ?? 0)) { open = false }
@@ -518,7 +518,7 @@ struct ChatPageView: View {
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }.buttonStyle(.link).font(.ui(size: 12))
             }
         }
-        .onAppear { if ChatMediaPlayer.drivePlay.contains(path) { shown = true } }
+        .onAppear { if ChatMediaPlayer.drivePlay.remove(path) != nil { shown = true } }
         .sheet(isPresented: $large) {
             VStack(spacing: 0) {
                 HStack {
@@ -557,7 +557,8 @@ struct ChatMediaPlayer: View {
     @Environment(\.conchTheme) private var look
     let media: ChatMedia
     @State private var playing = false
-    /// Started by the test drive (CONCH_CHAT_DRIVE), which cannot click.
+    /// Started by the test drive (CONCH_CHAT_DRIVE), which cannot click:
+    /// once each, since a row scrolled away and back appears again.
     @MainActor static var drivePlay: Set<String> = []
 
     var url: URL? { media.online ? URL(string: media.path) : URL(fileURLWithPath: media.path) }
@@ -635,7 +636,7 @@ struct ChatMediaPlayer: View {
                 }
             }
         }
-        .onAppear { if Self.drivePlay.contains(media.path) { playing = true } }
+        .onAppear { if Self.drivePlay.remove(media.path) != nil { playing = true } }
     }
 
     /// The apps that can play it: for a file, those macOS says open its
