@@ -530,3 +530,100 @@ private func step(_ id: String, _ parent: String, _ title: String, _ status: Str
     #expect(!chatIsImage(""))
     #expect(!chatIsImage("archive.png.zip"))
 }
+
+/// A long chat stays fast: thousands of items, then a turn streaming into
+/// its newest one, the whole list read at each change as a redraw reads it.
+@Test func chatLongTranscriptStaysFast() {
+    var t = ChatTranscript()
+    var items: [ChatItem] = []
+    for i in 0..<5000 {
+        var it = ChatItem(id: "i\(i)", turn: i / 10 + 1, kind: i % 10 == 0 ? "user" : "assistant", text: String(repeating: "word ", count: 20))
+        it.ver = 1
+        items.append(it)
+    }
+    t.apply(ChatBatch(id: "p1", epoch: "e", seq: 1, reset: true, items: items))
+    let start = Date()
+    var streaming = ChatItem(id: "live", turn: 501, kind: "assistant", text: "")
+    for n in 0..<2000 {
+        streaming.ver = Int64(n + 1)
+        streaming.text = (streaming.text ?? "") + "x"
+        t.apply(ChatBatch(id: "p1", epoch: "e", seq: Int64(n + 2), items: [streaming]))
+        // What one redraw reads.
+        _ = t.list.count
+        _ = t.waiting
+        _ = t.todos
+        _ = t.rows.count
+    }
+    let took = Date().timeIntervalSince(start)
+    #expect(t.list.count == 5001 && t.list.last?.text?.count == 2000 && t.rows == chatRows(t.list))
+    #expect(took < 2.0, "2000 streamed changes to a 5000-item chat took \(took)s")
+    print("long chat: \(took)s")
+}
+
+/// What the transcript keeps is always what working it out from scratch
+/// gives — the rows above all, regrouped only in the newest turn when it
+/// can be — through work runs, task lists, subagents and their steps, a
+/// waiting ask answered, a steer moved to another turn, and a reset.
+@Test func chatTranscriptKeepsWhatItWouldWorkOut() {
+    var t = ChatTranscript()
+    var seq: Int64 = 0
+    func send(_ items: [ChatItem], reset: Bool = false) {
+        seq += 1
+        t.apply(ChatBatch(id: "p1", epoch: "e", seq: seq, reset: reset, items: items))
+        #expect(t.list == t.order.compactMap { t.items[$0] }, "list at \(seq)")
+        #expect(t.rows == chatRows(t.list), "rows at \(seq)")
+        #expect(t.waiting.map(\.id) == t.list.filter(\.waiting).map(\.id), "waiting at \(seq)")
+        #expect(t.todos?.id == t.list.last { $0.kind == "todos" }?.id, "todos at \(seq)")
+        #expect(t.switched == t.list.contains { $0.kind == "note" && $0.meta?["switch"] == "true" }, "switched at \(seq)")
+        for turn in Set(t.list.map(\.turn)) {
+            let scan = t.list.last { $0.kind == "turn" && $0.turn < turn && $0.end?.context != nil }?.end?.context
+            #expect(t.context(before: turn) == scan, "context before \(turn) at \(seq)")
+            #expect(t.todosByTurn[turn]?.id == t.list.last { $0.turn == turn && $0.kind == "todos" }?.id)
+        }
+    }
+    func it(_ id: String, _ turn: Int, _ kind: String, ver: Int64 = 1, text: String? = nil, parent: String? = nil) -> ChatItem {
+        var i = ChatItem(id: id, turn: turn, kind: kind, ver: ver, text: text)
+        i.parent = parent
+        return i
+    }
+    send([it("u1", 1, "user", text: "hi"), it("r1", 1, "reasoning"), it("t1", 1, "tool")])
+    send([it("a1", 1, "assistant", text: "o")])
+    send([it("a1", 1, "assistant", ver: 2, text: "ok")])
+    var e1 = it("e1", 1, "turn")
+    e1.end = ChatTurnEnd(stop: "done")
+    e1.end?.context = 0.12
+    send([e1])
+    // Turn 2 streams: tools, a task list, a subagent with steps, a reply.
+    send([it("u2", 2, "user", text: "go")])
+    send([it("t2", 2, "tool"), it("d2", 2, "todos")])
+    send([it("s2", 2, "subagent"), it("s2a", 2, "tool", parent: "s2")])
+    send([it("t3", 2, "tool")])
+    for v in 1...5 { send([it("a2", 2, "assistant", ver: Int64(v), text: String(repeating: "x", count: v))]) }
+    var ask = it("q2", 2, "approval")
+    ask.approval = ChatApprovalAsk(title: "Run it?", options: [])
+    send([ask])
+    #expect(t.waiting.count == 1)
+    ask.ver = 2
+    ask.answer = ChatAnswer(option: "yes")
+    send([ask])
+    #expect(t.waiting.isEmpty)
+    var e2 = it("e2", 2, "turn")
+    e2.end = ChatTurnEnd(stop: "done")
+    e2.end?.context = 0.2
+    send([e2])
+    var sw = it("n2", 2, "note", text: "Switched")
+    sw.meta = ["switch": "true"]
+    send([sw])
+    // A change to an older turn, then a steer moved into turn 3.
+    send([it("a1", 1, "assistant", ver: 3, text: "ok!")])
+    send([it("u3", 3, "user", text: "more"), it("s3", 2, "user", text: "steer")])
+    send([it("s3", 3, "user", ver: 2, text: "steer")])
+    send([it("t4", 3, "tool"), it("a3", 3, "assistant", text: "done")])
+    // A turn that ends without its line, then the next starting with work.
+    send([it("u4", 4, "user", text: "x"), it("t5", 4, "tool")])
+    send([it("t6", 5, "tool"), it("a5", 5, "assistant", text: "y")])
+    send([it("a5", 5, "assistant", ver: 2, text: "yy")])
+    // Everything again from the journal.
+    send(t.list, reset: true)
+    send([it("u6", 6, "user", text: "after")])
+}

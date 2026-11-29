@@ -15,8 +15,14 @@ import SwiftUI
 final class AgentChatSession: ObservableObject {
     let key: String
     unowned let store: Store
-    @Published private(set) var t = ChatTranscript()
-    @Published private(set) var rows: [ChatRow] = []
+    /// Not @Published: changing a published value copies it whole, which a
+    /// chat of thousands of items paid at every streamed word. apply says
+    /// when it changed.
+    private(set) var t = ChatTranscript()
+    var rows: [ChatRow] { t.rows }
+    /// Which answers say who gave them (chatAgentMarks), worked out once a
+    /// change rather than at each row.
+    private(set) var marks: [String: String] = [:]
     @Published var draft = ""
     @Published var error = ""
     /// Said under the composer: why a message was queued, a refusal.
@@ -110,11 +116,10 @@ final class AgentChatSession: ObservableObject {
     }
 
     func apply(_ b: ChatBatch) {
-        var next = t
         let waitingBefore = t.waiting.first?.id
-        guard next.apply(b) else { return }
-        t = next
-        rows = chatRows(t.list)
+        guard t.apply(b) else { return }
+        objectWillChange.send()
+        marks = t.switched ? chatAgentMarks(t.list, current: t.state.agent) : [:]
         if t.waiting.first?.id != waitingBefore {
             // Something new asks: its first choice highlighted, its first question shown.
             cursor = 0
@@ -782,7 +787,7 @@ struct AgentChatView: View {
     }
 
     /// Which answers say who gave them, once the chat has changed hands.
-    var marks: [String: String] { chatAgentMarks(model.t.list, current: model.state.agent) }
+    var marks: [String: String] { model.marks }
 
     var chat: some View {
         let st = model.state
@@ -1073,7 +1078,7 @@ struct AgentChatView: View {
                     HStack(spacing: 4) {
                         Text(chatTurnLine(e)).font(.ui(size: 12)).foregroundStyle(bad ? Theme.err : Theme.muted)
                             .lineLimit(2).multilineTextAlignment(.leading)
-                        if let c = chatContextLine(e.context, previous: model.t.list.last(where: { $0.kind == "turn" && $0.turn < it.turn && $0.end?.context != nil })?.end?.context) {
+                        if let c = chatContextLine(e.context, previous: model.t.context(before: it.turn)) {
                             Text("· " + c).font(.ui(size: 12)).foregroundStyle(Theme.muted)
                                 .help("How much of the model's context the conversation fills as this turn ended, and what the turn added")
                         }
@@ -1093,7 +1098,7 @@ struct AgentChatView: View {
                     }
                     .buttonStyle(.plain).help("What this turn changed, file by file, beside the chat")
                 }
-                if let tasks = chatTurnTasks(model.t.list, turn: it.turn) {
+                if let tasks = chatTurnTasks(model.t.todosByTurn[it.turn].map { [$0] } ?? [], turn: it.turn) {
                     let key = "tasks:\(it.turn)"
                     Button {
                         if model.opened.contains(key) { model.opened.remove(key) } else { model.opened.insert(key) }
@@ -1108,7 +1113,7 @@ struct AgentChatView: View {
                 }
                 Spacer(minLength: 8)
             }
-            if let tasks = chatTurnTasks(model.t.list, turn: it.turn), model.opened.contains("tasks:\(it.turn)") {
+            if let tasks = chatTurnTasks(model.t.todosByTurn[it.turn].map { [$0] } ?? [], turn: it.turn), model.opened.contains("tasks:\(it.turn)") {
                 TaskList(todos: tasks.todos, live: false)
             }
             Line().stroke(Theme.line, style: StrokeStyle(lineWidth: 1, dash: [4, 3])).frame(height: 1)

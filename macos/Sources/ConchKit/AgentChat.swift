@@ -364,14 +364,59 @@ public struct ChatTranscript: Equatable, Sendable {
 
     public init() {}
 
+    // What a redraw reads, kept as items arrive rather than worked out at
+    // every read: a long chat streaming into its newest turn changes one
+    // item at a time, and reading thousands at each change made it stall.
+
+    /// The items in order.
+    public private(set) var list: [ChatItem] = []
+    private var pos: [String: Int] = [:]
+    /// What waits on the person, oldest first: pinned above the composer.
+    public private(set) var waiting: [ChatItem] = []
+    /// The newest todo list.
+    public private(set) var todos: ChatItem?
+    /// Each turn's newest todo list, for its closing line.
+    public private(set) var todosByTurn: [Int: ChatItem] = [:]
+    /// How full the context was at each turn's end, where the agent said.
+    public private(set) var contexts: [Int: Double] = [:]
+    /// The chat has changed hands (a switch's note): its answers say who.
+    public private(set) var switched = false
+
+    /// How full the context was at the end of the turn before turn, if
+    /// any turn before it said.
+    public func context(before turn: Int) -> Double? {
+        var n = turn - 1
+        while n >= 0 {
+            if let c = contexts[n] { return c }
+            if n < turn - 50 { break } // far enough: none said
+            n -= 1
+        }
+        return nil
+    }
+    /// The rows the chat draws (chatRows of list).
+    public private(set) var rows: [ChatRow] = []
+    /// Equal when they hold the same: what is kept from it is not compared.
+    public static func == (a: ChatTranscript, b: ChatTranscript) -> Bool {
+        a.epoch == b.epoch && a.seq == b.seq && a.items == b.items && a.order == b.order &&
+            a.state == b.state && a.queue == b.queue && a.loaded == b.loaded
+    }
+
+    /// Where the newest turn starts, in list and in rows, when its rows
+    /// can be grouped again alone; nil when every change regroups all.
+    private var tail: (item: Int, row: Int)?
+
     /// Applies a batch for this chat; true when anything changed.
     @discardableResult
     public mutating func apply(_ b: ChatBatch) -> Bool {
         var changed = false
+        var whole = false // the order changed: everything is worked out again
+        var touched: [Int] = []
+        var waitingDirty = false, todosDirty = false
         if b.reset == true {
             if !items.isEmpty { changed = true }
             items = [:]
             order = []
+            whole = true
         }
         if b.reset == true || epoch != b.epoch {
             (epoch, seq) = (b.epoch, b.seq)
@@ -387,19 +432,53 @@ public struct ChatTranscript: Equatable, Sendable {
                     order.remove(at: at)
                     let to = order.firstIndex { (items[$0]?.turn ?? 0) >= it.turn } ?? order.count
                     order.insert(it.id, at: to)
+                    whole = true
+                } else if !whole, let i = pos[it.id] {
+                    list[i] = it
+                    touched.append(i)
                 }
+                if old.waiting || it.waiting { waitingDirty = true }
             } else if b.reset == true, let last = order.last, (items[last]?.turn ?? 0) > it.turn {
                 // A whole load in the journal's order, where a moved item
                 // is where it was first written: into its turn, after
                 // what that turn has so far.
                 let to = order.firstIndex { (items[$0]?.turn ?? 0) > it.turn } ?? order.count
                 order.insert(it.id, at: to)
+                whole = true
             } else {
                 order.append(it.id)
+                if !whole {
+                    pos[it.id] = list.count
+                    touched.append(list.count)
+                    list.append(it)
+                }
+                if it.waiting { waitingDirty = true }
             }
+            if it.kind == "todos" { todosDirty = true }
+            if it.kind == "turn", let c = it.end?.context { contexts[it.turn] = c }
+            if it.kind == "note", it.meta?["switch"] == "true" { switched = true }
             items[it.id] = it
             changed = true
         }
+        if b.reset == true {
+            contexts = [:]
+            switched = false
+            for it in items.values {
+                if it.kind == "turn", let c = it.end?.context { contexts[it.turn] = c }
+                if it.kind == "note", it.meta?["switch"] == "true" { switched = true }
+            }
+        }
+        if whole {
+            list = order.compactMap { items[$0] }
+            pos = Dictionary(uniqueKeysWithValues: list.enumerated().map { ($1.id, $0) })
+        }
+        if whole || waitingDirty { waiting = list.filter(\.waiting) }
+        if whole || todosDirty {
+            todos = list.last { $0.kind == "todos" }
+            todosByTurn = [:]
+            for it in list where it.kind == "todos" { todosByTurn[it.turn] = it }
+        }
+        if whole || !touched.isEmpty { regroup(whole: whole, from: touched.min() ?? 0) }
         if let s = b.state, s != state {
             state = s
             changed = true
@@ -415,14 +494,34 @@ public struct ChatTranscript: Equatable, Sendable {
         return changed
     }
 
-    /// The items in order.
-    public var list: [ChatItem] { order.compactMap { items[$0] } }
+    /// Rows again after a change: only the newest turn's when nothing
+    /// before it changed and it is the turn the change was in, else all.
+    private mutating func regroup(whole: Bool, from: Int) {
+        if !whole, let t = tail, from >= t.item, t.item < list.count, list[t.item].turn == list[list.count - 1].turn {
+            rows.removeSubrange(t.row...)
+            rows.append(contentsOf: chatRows(Array(list[t.item...])))
+            return
+        }
+        rows = chatRows(list)
+        tail = splitTail()
+    }
 
-    /// What waits on the person, oldest first: pinned above the composer.
-    public var waiting: [ChatItem] { list.filter(\.waiting) }
-
-    /// The newest todo list.
-    public var todos: ChatItem? { list.last { $0.kind == "todos" } }
+    /// Where the newest turn can be grouped on its own: its items are the
+    /// last ones together, the run of work before it has ended (a turn's
+    /// line ends one), none of it belongs to anything before it, and no
+    /// earlier item is of its turn — so grouping it alone gives the rows
+    /// grouping everything would.
+    private func splitTail() -> (item: Int, row: Int)? {
+        guard let last = list.last else { return nil }
+        var s = list.count - 1
+        while s > 0, list[s - 1].turn == last.turn { s -= 1 }
+        if s == 0 { return (0, 0) }
+        if let before = list[..<s].last(where: { $0.kind != "todos" }), ["tool", "reasoning", "subagent"].contains(before.kind) { return nil }
+        let earlier = Set(list[..<s].map(\.id))
+        if list[s...].contains(where: { ($0.parent).map(earlier.contains) ?? false }) { return nil }
+        if list[..<s].contains(where: { $0.turn == last.turn }) { return nil }
+        return (s, rows.count - chatRows(Array(list[s...])).count)
+    }
 }
 
 // MARK: - the rows a chat draws as

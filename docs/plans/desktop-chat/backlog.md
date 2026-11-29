@@ -89,11 +89,18 @@ does.
       message, answered "Red". Found on the way: a chat cleared with
       /clear lost its history at a reload — fixed (the journal named on
       reattach). The sheet itself not yet seen live.*
-- [ ] **Two agents on one question**: Ask Another Agent on a message —
+- [ ] **Two agents on one question** *(mock: board 12 on the canvas,
+      waiting for review)*: Ask Another Agent on a message —
       the same question to Codex beside Claude Code in a split, each on a
       fork of its own, to compare (conch-team's race, from the chat).
-- [ ] **Long chats stay fast**: a chat of thousands of items scrolls and
-      updates without stalling (measured, with a fixture).
+- [x] **Long chats stay fast**: a chat of thousands of items scrolls and
+      updates without stalling (measured, with a fixture). *Done
+      2026-11-29: 2,000 streamed changes to a 5,000-item chat took 50s
+      (25 ms each, debug); now 0.03s. The transcript keeps its list, what
+      waits, the task lists, each turn's context and its rows, regrouping
+      only the newest turn when it can (a test checks it always equals
+      working it out whole); the model no longer copies it at each change,
+      and rows no longer scan the chat. Live: chats drawn as before.*
 - [x] **Every agent with an ACP mode is a chat** (asked 2026-11-29): 14
       agents' own ACP modes, the rest greyed out with the reason. Live:
       OpenCode answered; Antigravity started; Gemini CLI's account refused
