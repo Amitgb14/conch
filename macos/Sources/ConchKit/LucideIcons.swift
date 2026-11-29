@@ -97,6 +97,7 @@ public enum LucideIcons {
         "log-in": ["M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4", "m10 17 5-5-5-5", "M15 12H3"],
         "circle-alert": [svgCircle(12, 12, 10), svgLine(12, 8, 12, 12), svgLine(12, 16, 12.01, 16)],
         "maximize-2": ["M15 3h6v6", "M9 21H3v-6", svgLine(21, 3, 14, 10), svgLine(3, 21, 10, 14)],
+        "eraser": ["m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21", "M22 21H7", "m5 11 9 9"],
         "minimize-2": ["M4 14h6v6", "M20 10h-6V4", svgLine(14, 10, 21, 3), svgLine(3, 21, 10, 14)],
         "copy": [svgRect(8, 8, 14, 14, 2), "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"],
         "chevron-up": ["m18 15-6-6-6 6"],

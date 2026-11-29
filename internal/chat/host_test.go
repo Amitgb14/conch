@@ -338,6 +338,29 @@ func TestHostUnresponsiveThenForce(t *testing.T) {
 	}
 }
 
+// /clear leaves the agent remembering nothing of the chat above: a new
+// session, said where it happened, so what is above is not read as if the
+// agent still knew it. A session first named, or the same again, is not.
+func TestHostSaysAClearedContext(t *testing.T) {
+	r := runHost(t, "claude", "claudefake", HostOptions{})
+	r.link.waitState(t, proto.ChatIdle)
+	first := r.link.state().Session
+	r.send("hello")
+	waitFor(t, "the answer", func() bool { _, ok := r.link.find(func(it proto.ChatItem) bool { return it.Text == "Hello" }); return ok })
+	if _, ok := r.link.find(func(it proto.ChatItem) bool { return it.Meta["cleared"] != "" }); ok {
+		t.Fatal("a note with no clearing")
+	}
+	r.send("/clear")
+	waitFor(t, "the note", func() bool {
+		_, ok := r.link.find(func(it proto.ChatItem) bool { return it.Kind == proto.ChatKindNote && it.Meta["cleared"] == "true" })
+		return ok
+	})
+	n, _ := r.link.find(func(it proto.ChatItem) bool { return it.Meta["cleared"] == "true" })
+	if n.Turn != 2 || !strings.Contains(n.Text, "remembers nothing above") || r.link.state().Session == first {
+		t.Fatalf("note %+v, session %q", n, r.link.state().Session)
+	}
+}
+
 func TestHostStreamsPartials(t *testing.T) {
 	r := runHost(t, "codex", "codexfake", HostOptions{Flush: 2 * time.Millisecond})
 	r.link.waitState(t, proto.ChatIdle)

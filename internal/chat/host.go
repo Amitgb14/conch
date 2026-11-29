@@ -281,6 +281,18 @@ func (h *host) event(ev Event) {
 
 func (h *host) info(in Info) {
 	if in.Session != "" {
+		// The same agent in a session of its own making — Claude Code's
+		// /clear — remembers nothing of the chat above: said where it
+		// happened, or what is above reads as if it still knew it.
+		if was := h.state.Session; was != "" && was != in.Session {
+			label := h.state.Label
+			if label == "" {
+				label = "The agent"
+			}
+			h.item(proto.ChatItem{ID: h.ids.next("cleared"), Kind: proto.ChatKindNote, Time: time.Now(),
+				Text: "Context cleared — " + label + " remembers nothing above",
+				Meta: map[string]string{"cleared": "true", "from": was, "to": in.Session}})
+		}
 		h.state.Session = in.Session
 	}
 	if in.Version != "" {

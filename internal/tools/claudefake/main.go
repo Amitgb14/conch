@@ -20,6 +20,7 @@
 // With --replay-user-messages each message is echoed, with its uuid, when
 // it is taken in.
 //
+//	/clear  starts a new session, as Claude Code's /clear does
 //	exit    exits mid-turn, saying why on stderr
 //	fail    ends the turn with an error
 //	*       "you said: ..."
@@ -352,6 +353,11 @@ func turn(text string) {
 		stream(0, "text", "about to")
 		fmt.Fprintln(os.Stderr, "boom: the fake fell over")
 		os.Exit(3)
+	case "/clear":
+		// As Claude Code's /clear: a new session, nothing remembered.
+		session = fmt.Sprintf("cleared-%d", edits.Add(1))
+		send(map[string]any{"type": "system", "subtype": "init", "session_id": session, "model": "opus", "permissionMode": m, "apiKeySource": src})
+		result("success", false, "")
 	case "fail":
 		result("error_max_turns", true, "too many turns")
 	default:

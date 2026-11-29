@@ -926,6 +926,22 @@ struct AgentChatView: View {
         case .note(let it) where it.meta?["switch"] == "true":
             SwitchDivider(item: it, store: store, back: model.move == nil && model.state.agent == it.meta?["to"] && !model.state.busy
                           ? { model.switchTo(it.meta?["from"] ?? "") } : nil)
+        case .note(let it) where it.meta?["cleared"] == "true":
+            // The agent remembers nothing above this line.
+            HStack(spacing: 10) {
+                Rectangle().fill(Theme.warn.opacity(0.5)).frame(height: 1)
+                HStack(spacing: 6) {
+                    LucideIcon("eraser", color: Theme.warn, size: 11)
+                    Text(it.text ?? "Context cleared").font(.ui(size: 12)).foregroundStyle(Theme.text2).lineLimit(1)
+                }
+                .padding(.horizontal, 10).padding(.vertical, 3)
+                .background(Capsule().fill(Theme.warn.opacity(0.08)))
+                .overlay(Capsule().stroke(Theme.warn.opacity(0.4)))
+                .fixedSize()
+                Rectangle().fill(Theme.warn.opacity(0.5)).frame(height: 1)
+            }
+            .padding(.vertical, 6)
+            .help("A new session: what is above is still here to read, but the agent no longer has it")
         case .note(let it):
             HStack {
                 Spacer()

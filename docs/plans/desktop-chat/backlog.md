@@ -51,9 +51,12 @@ does.
       (CIFailurePrompt, as fix-ci sends), else `chatCIPrompt`. Live: with
       no GitHub CI it says why and sends nothing; a real red check is
       still to see with gh.*
-- [ ] **A cleared context said**: `/clear` (or Codex's new thread) puts
+- [x] **A cleared context said**: `/clear` (or Codex's new thread) puts
       a divider in the chat, "Context cleared — the agent remembers
       nothing above", rather than the old messages reading as if it did.
+      *Done 2026-11-29: the host notes the agent taking a session of its
+      own making (claudefake learnt /clear). Live: real Claude (haiku),
+      hi then /clear — the divider where it happened.*
 - [ ] **Live command output**: a running command's output streams into
       its row as it comes, not only once it ends.
 
