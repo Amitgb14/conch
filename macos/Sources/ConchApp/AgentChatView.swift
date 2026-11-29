@@ -182,6 +182,8 @@ final class AgentChatSession: ObservableObject {
         case .submit:
             guard let qs = it.question?.questions else { return false }
             submit(it, qs)
+        case .editLast:
+            return false
         case .close:
             return false
         }
@@ -953,6 +955,23 @@ struct AgentChatView: View {
         }
     }
 
+    /// ⌘↑ in an empty box: the newest queued message, edited where it
+    /// waits, or the newest one sent, by Edit from here.
+    func editLast() -> Bool {
+        switch chatLastEdit(queue: model.t.queue, items: model.t.list) {
+        case .queued(let id, let text)?:
+            model.editing = id
+            model.editText = text
+            return true
+        case .sent(let id)?:
+            guard !model.terminal, let it = model.t.items[id] else { return false }
+            editFromHere(it)
+            return true
+        case nil:
+            return false
+        }
+    }
+
     /// Edit from here, asked in plain words: what can be undone for this
     /// turn, and why not the rest.
     func editFromHere(_ it: ChatItem) {
@@ -1443,7 +1462,7 @@ struct AgentChatView: View {
                               return true
                           },
                           onCursor: { text, at in model.cursorMoved(text, at) },
-                          onPicker: { model.menuKey($0) || model.pinnedKey($0) },
+                          onPicker: { k in k == .editLast ? editLast() : (model.menuKey(k) || model.pinnedKey(k)) },
                           onPasteFiles: { urls in model.files += urls.filter(\.isFileURL).map(\.path).filter { !model.files.contains($0) } },
                           onPasteImage: { model.pasteImage($0) },
                           onPasteText: { model.pasteText($0) },

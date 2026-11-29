@@ -1174,3 +1174,17 @@ public func chatOutputTail(_ out: String, lines: Int = 6) -> String {
     while let last = out.last, last.trimmingCharacters(in: .whitespaces).isEmpty { out.removeLast() }
     return out.suffix(lines).joined(separator: "\n")
 }
+
+/// What ⌘↑ in an empty composer edits: the newest queued message where it
+/// waits, else the newest message sent (by Edit from here) — not one a
+/// rewind took back, nor one from before the chat began.
+public enum ChatLastEdit: Equatable, Sendable {
+    case queued(String, String) // its id and text
+    case sent(String) // the item's id
+}
+
+public func chatLastEdit(queue: [ChatQueued], items: [ChatItem]) -> ChatLastEdit? {
+    if let q = queue.last { return .queued(q.id, q.text) }
+    if let u = items.last(where: { $0.kind == "user" && $0.turn >= 1 && $0.meta?["rewound"] != "true" }) { return .sent(u.id) }
+    return nil
+}

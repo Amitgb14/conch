@@ -67,8 +67,12 @@ does.
 
 ## Ahead of them
 
-- [ ] **⌘↑ edits the last message** you sent (queued: in place; sent:
-      Edit from here), ⌘K finds a turn by its words.
+- [x] **⌘↑ edits the last message** you sent (queued: in place; sent:
+      Edit from here), ⌘K finds a turn by its words. *Done 2026-11-29: ⌘↑
+      in an empty box (`chatLastEdit`): the newest queued message opened
+      where it waits, else Edit from here on the newest sent. ⌘K stays
+      the app's own search; finding in a chat is its ⌘F. Live: a message
+      queued behind real Claude's turn, opened for editing by ⌘↑.*
 - [ ] **Per-turn cost of context**: the context meter's change each turn,
       and a warning before the window fills, with /compact one click.
 - [ ] **Pictures in messages**: a pasted or attached image shown as a

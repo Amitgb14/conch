@@ -474,3 +474,19 @@ private func step(_ id: String, _ parent: String, _ title: String, _ status: Str
     // A carriage return's progress line: the newest of it.
     #expect(chatOutputTail("10%\r50%\r100%") == "100%")
 }
+
+@Test func chatLastEditPicksWhatWasLastWritten() {
+    var u1 = ChatItem(id: "u1", turn: 1, kind: "user", text: "first")
+    var u2 = ChatItem(id: "u2", turn: 2, kind: "user", text: "second")
+    let a = ChatItem(id: "a2", turn: 2, kind: "assistant", text: "ok")
+    // Something queued: that, edited where it waits.
+    #expect(chatLastEdit(queue: [ChatQueued(id: "q1", text: "later"), ChatQueued(id: "q2", text: "latest")], items: [u1, u2, a]) == .queued("q2", "latest"))
+    // Nothing queued: the last message sent.
+    #expect(chatLastEdit(queue: [], items: [u1, u2, a]) == .sent("u2"))
+    // One rewound past is not there to edit, nor one before the chat began.
+    u2.meta = ["rewound": "true"]
+    #expect(chatLastEdit(queue: [], items: [u1, u2, a]) == .sent("u1"))
+    u1.turn = 0
+    #expect(chatLastEdit(queue: [], items: [u1, u2]) == nil)
+    #expect(chatLastEdit(queue: [], items: []) == nil)
+}

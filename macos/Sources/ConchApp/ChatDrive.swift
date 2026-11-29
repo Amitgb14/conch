@@ -134,6 +134,15 @@ enum ChatDrive {
         case "unpaste":
             if let chat, let f = chat.pastes.keys.first { chat.unpaste(f); return "back as text: \(chat.draft.count) characters" }
             return "no paste"
+        case "editlast":
+            // ⌘↑ in an empty composer, for a queued message
+            guard let chat else { return "no chat" }
+            if case .queued(let id, let text)? = chatLastEdit(queue: chat.t.queue, items: chat.t.list) {
+                chat.editing = id
+                chat.editText = text
+                return "editing \(id): \(text)"
+            }
+            return "would edit: \(String(describing: chatLastEdit(queue: chat.t.queue, items: chat.t.list)))"
         case "snap":
             // snap PATH: the window drawn into a PNG by the app itself — no
             // screen recording needed, and it works with the screen locked.
