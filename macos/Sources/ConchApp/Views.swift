@@ -2306,6 +2306,18 @@ struct PaneCard: View {
                         Button("Continue in Terminal") { store.continueOtherKind(pane) }
                     } label: { LucideIcon("ellipsis", color: Theme.text2, size: 11) }
                         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                } else if let why = store.chatUnsupportedReason(pane) {
+                    // An agent conch cannot speak to as a chat: the option
+                    // is there, greyed out, and says why.
+                    Button { store.say(why, .err) } label: {
+                        HStack(spacing: 3) {
+                            LucideIcon("message-square", color: Theme.muted, size: 11)
+                            Text("Chat").font(.ui(size: 11))
+                        }
+                        .opacity(0.45)
+                    }
+                    .buttonStyle(.plain).foregroundStyle(Theme.muted)
+                    .help(why)
                 } else if store.readsAsChat(pane) {
                     // A Terminal session: its chat, read from what it
                     // saves, in place of the terminal and back (⌘⇧J).

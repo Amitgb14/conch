@@ -1209,3 +1209,11 @@ public func chatContextWarning(_ c: Double?) -> String? {
     guard let c, c >= 0.8 else { return nil }
     return "Context \(Int((c * 100).rounded()))% full: compact it before it fills, or the agent compacts on its own"
 }
+
+/// Why an agent cannot open as a chat, said where the option is greyed
+/// out — on hover and when it is clicked; nil when it can.
+public func chatUnsupported(title: String, chat: String?, noChat: String?) -> String? {
+    guard (chat ?? "").isEmpty else { return nil }
+    let why = (noChat ?? "").trimmingCharacters(in: .whitespaces)
+    return "\(title) can't open as a chat: " + (why.isEmpty ? "it has no protocol conch speaks, so it runs in its terminal" : why)
+}

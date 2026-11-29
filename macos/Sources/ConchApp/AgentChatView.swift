@@ -1603,6 +1603,12 @@ struct AgentChatView: View {
                 }
                 .buttonStyle(.plain)
                 .help("The same conversation as a Chat session: steering, a queue, plan mode, approvals as cards. Its terminal closes")
+            } else if let why = store.chatUnsupportedReason(model.key) {
+                Button { store.say(why, .err) } label: {
+                    pill("Chat Not Supported", icon: "message-square", menu: false).opacity(0.45)
+                }
+                .buttonStyle(.plain)
+                .help(why)
             } else {
                 Text("Typed into its terminal").font(.ui(size: 12)).foregroundStyle(Theme.muted)
             }
@@ -2526,6 +2532,16 @@ extension Store {
             return false
         }
         return true
+    }
+
+    /// Why pane k's agent cannot be a chat at all — no protocol conch
+    /// speaks — for the greyed-out Chat option; nil when it can, when the
+    /// pane is no agent's, or while its machine's agents are not known.
+    func chatUnsupportedReason(_ k: String) -> String? {
+        let m = unkey(k).machine
+        guard let p = pane(k), p.chat != true, let a = p.agent,
+              let av = (agentStatus[m] ?? agents[m])?.first(where: { $0.name == a.name }) else { return nil }
+        return chatUnsupported(title: agentTitle(a.name), chat: av.chat, noChat: av.noChat)
     }
 
     /// Whether pane k's agent could be continued as a Chat session: one

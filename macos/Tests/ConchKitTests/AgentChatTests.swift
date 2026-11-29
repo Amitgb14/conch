@@ -508,3 +508,15 @@ private func step(_ id: String, _ parent: String, _ title: String, _ status: Str
     #expect(chatContextWarning(0.84) == "Context 84% full: compact it before it fills, or the agent compacts on its own")
     #expect(chatContextWarning(nil) == nil)
 }
+
+@Test func chatUnsupportedSaysWhy() {
+    // The server's own words where it gave them.
+    #expect(chatUnsupported(title: "Droid", chat: nil, noChat: "conch speaks no protocol of Droid's: it runs in its terminal")
+        == "Droid can't open as a chat: conch speaks no protocol of Droid's: it runs in its terminal")
+    // An older server says nothing: still a reason.
+    #expect(chatUnsupported(title: "Aider", chat: nil, noChat: nil)
+        == "Aider can't open as a chat: it has no protocol conch speaks, so it runs in its terminal")
+    #expect(chatUnsupported(title: "Aider", chat: "", noChat: " ") == "Aider can't open as a chat: it has no protocol conch speaks, so it runs in its terminal")
+    // One that can is not unsupported.
+    #expect(chatUnsupported(title: "Gemini CLI", chat: "acp", noChat: nil) == nil)
+}
