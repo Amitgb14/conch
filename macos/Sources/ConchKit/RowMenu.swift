@@ -303,14 +303,14 @@ extension Snapshot {
                      among: [MachineEntry] = [], folders: [String: [Folder]] = [:], savedHosts: [SavedHost] = [],
                      canGroup: Bool = true, canGroupTask: Bool = true, offerCloud: Bool = false,
                      mobile: Set<String> = [], teams: [AgentTeam] = [], canTeam: Bool = false,
-                     integrations: Bool = false) -> [RowMenuItem] {
+                     integrations: Bool = false, in ws: Workspace? = nil) -> [RowMenuItem] {
         var out: [RowMenuItem] = []
         switch node.kind {
         case .agent(let k), .terminal(let k):
             guard let p = pane(unkey(k).id) else { return [] }
             let agent = p.agent != nil
             out = [RowMenuItem("Open", .open), RowMenuItem("Rename…", .rename(pane: k))]
-            if agent && canTeam { out.append(teamMenu(p, key: k, teams: teams)) }
+            if agent && canTeam { out.append(teamMenu(p, key: k, teams: teams, in: ws, machine: machine)) }
             if agent && p.running {
                 out.append(RowMenuItem(p.agent?.state == .blocked ? "Prompt… (It Is Waiting for an Answer)" : "Prompt…", .prompt(pane: k)))
                 out.append(RowMenuItem("Open Workbench", .workbench(pane: k)))
@@ -532,9 +532,18 @@ extension Snapshot {
     /// out of them when it is in one, and a new folder for it.
     /// An agent's Team ▸: the teams, the one it is in ticked; a new one;
     /// none; and, for one put in a team by hand, back to the rules.
-    func teamMenu(_ p: PaneInfo, key k: String, teams: [AgentTeam]) -> RowMenuItem {
+    /// In a workspace, only its teams: those made in it, those its own
+    /// agents are in, and the one this agent is in — another workspace's
+    /// teams are that workspace's (as its empty team rows are).
+    func teamMenu(_ p: PaneInfo, key k: String, teams: [AgentTeam], in ws: Workspace? = nil, machine: String = "local") -> RowMenuItem {
         let now = teamFor(teams, set: p.team, project: p.projectID.flatMap { project($0)?.name }, branch: p.branch)
-        var kids = teamNames(teams, panes: panes).map { RowMenuItem(($0 == now ? "✓ " : "") + $0, .setTeam(pane: k, team: $0)) }
+        var names = teamNames(teams, panes: panes)
+        if let ws {
+            let mine = shown(in: ws, machine: machine)
+            let used = Set(mine.compactMap { q in teamFor(teams, set: q.team, project: q.projectID.flatMap { project($0)?.name }, branch: q.branch) })
+            names = names.filter { ws.shows(team: $0) || used.contains($0) || $0 == now }
+        }
+        var kids = names.map { RowMenuItem(($0 == now ? "✓ " : "") + $0, .setTeam(pane: k, team: $0)) }
         if !kids.isEmpty { kids.append(.divider) }
         kids.append(RowMenuItem("New Team…", .newTeam(pane: k)))
         if now != nil { kids.append(RowMenuItem("No Team", .setTeam(pane: k, team: AgentTeam.none))) }
