@@ -658,3 +658,63 @@ func TestChatCodexRewindAndFork(t *testing.T) {
 		t.Fatalf("%+v", end.End)
 	}
 }
+
+// Switching a Chat session to another agent keeps it a chat: the same
+// pane, the new agent behind conch chat resuming what was written for it,
+// the conversation so far still there with who said each answer, a note
+// where it changed hands, and "continue" sent in the chat. An agent conch
+// speaks no protocol of is refused rather than turning the pane into a
+// terminal.
+func TestChatSwitchesAgentAndStaysAChat(t *testing.T) {
+	claudeBin, codexBin := buildTool(t, "claudefake"), buildTool(t, "codexfake")
+	c, _, _ := chatServer(t)
+	cwd, _ := filepath.EvalSymlinks(t.TempDir())
+	gitRepo(t, cwd, map[string]string{"a.txt": "v1\n"})
+	bin := filepath.Join(os.Getenv("HOME"), ".local", "bin")
+	os.MkdirAll(bin, 0o700)
+	for name, from := range map[string]string{"claude": claudeBin, "codex": codexBin} {
+		b, _ := os.ReadFile(from)
+		os.WriteFile(filepath.Join(bin, name), b, 0o700)
+	}
+	var info proto.PaneInfo
+	if err := chatCall(t, c, proto.MethodPaneCreate, proto.PaneCreateParams{Agent: "claude", Chat: true, Cwd: cwd}, &info); err != nil {
+		t.Fatal(err)
+	}
+	v := subscribeChat(t, c, info.ID)
+	waitChat(t, "the host", func() bool { return v.st().Attached && v.st().State == proto.ChatIdle })
+	session := v.st().Session
+	chatCall(t, c, proto.MethodChatSend, proto.ChatSendParams{ID: info.ID, Text: "hello"}, nil)
+	waitChat(t, "the answer", hasText(v, "Hello"))
+	waitChat(t, "idle", func() bool { return v.st().State == proto.ChatIdle })
+	// What Claude Code saved of it, as the real one would have.
+	project := filepath.Join(os.Getenv("HOME"), ".claude", "projects", encodeClaudeDir(cwd))
+	os.MkdirAll(project, 0o700)
+	os.WriteFile(filepath.Join(project, session+".jsonl"), []byte(
+		`{"type":"user","sessionId":"`+session+`","cwd":"`+cwd+`","timestamp":"2026-11-28T10:00:00Z","message":{"role":"user","content":"hello"}}`+"\n"+
+			`{"type":"assistant","sessionId":"`+session+`","cwd":"`+cwd+`","timestamp":"2026-11-28T10:00:02Z","message":{"content":[{"type":"text","text":"Hello"}]}}`+"\n"), 0o600)
+
+	if err := chatCall(t, c, proto.MethodAgentSwitch, proto.AgentSwitchParams{ID: info.ID, To: "gemini"}, nil); err == nil || !strings.Contains(err.Error(), "terminal") {
+		t.Fatalf("a chat switched to an agent with no chat protocol: %v", err)
+	}
+	var res proto.AgentSwitchResult
+	if err := chatCall(t, c, proto.MethodAgentSwitch, proto.AgentSwitchParams{ID: info.ID, To: "codex"}, &res); err != nil {
+		t.Fatal(err)
+	}
+	if res.Pane.ID != info.ID || !res.Pane.Chat {
+		t.Fatalf("switched pane %+v", res.Pane)
+	}
+	waitChat(t, "Codex behind the chat", func() bool { return v.st().Attached && v.st().Agent == "codex" })
+	waitChat(t, "continue answered", hasText(v, "you said: continue"))
+	hello, ok := v.find(func(it proto.ChatItem) bool { return it.Kind == proto.ChatKindAssistant && it.Text == "Hello" })
+	if !ok || hello.Meta["agent"] != "claude" {
+		t.Fatalf("the earlier answer %+v", hello)
+	}
+	note, ok := v.find(func(it proto.ChatItem) bool { return it.Kind == proto.ChatKindNote && it.Meta["switch"] == "true" })
+	if !ok || note.Meta["from"] != "claude" || note.Meta["to"] != "codex" || !strings.Contains(note.Text, "Claude Code to Codex") {
+		t.Fatalf("the switch's note %+v", note)
+	}
+	cont, _ := v.find(func(it proto.ChatItem) bool { return it.Kind == proto.ChatKindUser && it.Text == "continue" })
+	if cont.Turn <= note.Turn {
+		t.Fatalf("continue in turn %d, the note in %d", cont.Turn, note.Turn)
+	}
+}

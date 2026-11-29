@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/Amitgb14/conch/internal/accounts"
 	"github.com/Amitgb14/conch/internal/adapter"
+	"github.com/Amitgb14/conch/internal/chat"
 	"github.com/Amitgb14/conch/internal/gitx"
 	"github.com/Amitgb14/conch/internal/proto"
 	"github.com/Amitgb14/conch/internal/sessions"
@@ -203,6 +205,14 @@ func (s *Server) paneSession(e *entry, info proto.PaneInfo, agent string) (sessi
 	if info.Agent != nil {
 		id = info.Agent.SessionID
 	}
+	// A Chat session's host names its conversation itself.
+	if id == "" && info.Chat {
+		if r := s.chats.room(info.ID, false); r != nil {
+			r.mu.Lock()
+			id = r.state.Session
+			r.mu.Unlock()
+		}
+	}
 	env := s.accountEnv(s.sessionEnv(), agent, e.accountName())
 	e.evalMu.Lock()
 	tr := e.transcript
@@ -308,6 +318,13 @@ func (s *Server) switchAgent(p proto.AgentSwitchParams) (proto.AgentSwitchResult
 	}
 	if perr := s.notInstalled(ad); perr != nil {
 		return res, perr
+	}
+	// A Chat session stays one: the agent it goes to has to be one conch
+	// speaks to, or the pane would become a terminal under the person.
+	if info.Chat {
+		if b, why := adapter.ChatBackend(ad); b == "" {
+			return res, proto.Errorf(proto.ErrBadRequest, "%s: switch it in a terminal session instead", why)
+		}
 	}
 	pl, perr := s.planSwitch(e, info, from, p)
 	if perr != nil {
@@ -439,14 +456,42 @@ func (s *Server) makeSwitch(e *entry, p proto.AgentSwitchParams) (proto.AgentSwi
 	if !info.CustomName && keep == from {
 		keep = ""
 	}
+	cp := proto.PaneCreateParams{Agent: p.To, Account: accounts.Label(acct.Account), AgentArgs: args, Prompt: prompt,
+		Cwd: e.dir, Name: name, Cols: info.Cols, Rows: info.Rows, NoProject: info.ProjectID == ""}
+	if info.Chat {
+		// The same pane, still a chat: the new agent behind conch chat,
+		// resuming what was written for it (or given the handoff as its
+		// first message), its chat starting with everything said so far.
+		cp.Chat, cp.AgentArgs = true, ""
+		if pl.native {
+			cp.ChatResume = res.Session
+		}
+		if r := s.chats.room(p.ID, false); r != nil {
+			r.mu.Lock()
+			cp.ChatPermission = r.state.Permission
+			key := r.key
+			r.mu.Unlock()
+			how := "the conversation carried over"
+			if !pl.native {
+				how = "handed over as a summary, its first message"
+			}
+			note := proto.ChatItem{ID: "switch-" + stamp, Kind: proto.ChatKindNote, Time: time.Now(),
+				Text: "Switched from " + sessions.AgentName(from) + " to " + sessions.AgentName(p.To) + " · " + how,
+				Meta: map[string]string{"switch": "true", "from": from, "to": p.To, "crossed": string(res.Crossed)}}
+			if key != "" {
+				s.chats.mu.Lock()
+				s.chats.seeds[p.ID] = forkSeed{from: chat.Path(s.chats.dir, key), turn: math.MaxInt, agent: from, note: &note}
+				s.chats.mu.Unlock()
+			}
+		}
+	}
 	origin := &proto.SwitchOrigin{Agent: from, Session: pl.session.ID, At: time.Now(), Crossing: res.Crossing}
 	// Back to the agent it came from, by the round trip's own way: a
 	// switch made after that one is a new trip, not a way back.
 	if was := info.SwitchedFrom; was != nil && !was.Back && was.Agent == p.To {
 		origin.Back = true
 	}
-	nw, perr := s.start(proto.PaneCreateParams{Agent: p.To, Account: accounts.Label(acct.Account), AgentArgs: args, Prompt: prompt,
-		Cwd: e.dir, Name: name, Cols: info.Cols, Rows: info.Rows, NoProject: info.ProjectID == ""}, e,
+	nw, perr := s.start(cp, e,
 		func(ne *entry) {
 			ne.switchedFrom = origin
 			if keep != "" {
@@ -454,6 +499,9 @@ func (s *Server) makeSwitch(e *entry, p proto.AgentSwitchParams) (proto.AgentSwi
 			}
 		})
 	if perr != nil {
+		s.chats.mu.Lock()
+		delete(s.chats.seeds, p.ID)
+		s.chats.mu.Unlock()
 		// The old agent runs on, untouched; what was written for the new
 		// one goes.
 		if record != nil {
@@ -473,7 +521,11 @@ func (s *Server) makeSwitch(e *entry, p proto.AgentSwitchParams) (proto.AgentSwi
 	log.Printf("switch: %s switched from %s to %s (%s, %s%s)", p.ID, from, p.To, reason, res.Crossed, map[bool]string{true: ": " + res.Why, false: ""}[res.Why != ""])
 	s.broadcast(proto.EventAgentSwitched, res)
 	if pl.native && !p.NoContinue {
-		s.continueLater(p.ID, "continue after a switch")
+		if info.Chat {
+			goSafe("continue after a chat's switch", func() { s.continueChatWhenReady(p.ID, p.To) })
+		} else {
+			s.continueLater(p.ID, "continue after a switch")
+		}
 	}
 	return res, nil
 }
@@ -653,4 +705,32 @@ func (s *Server) lookForSwitches(now time.Time) {
 			s.broadcast(proto.EventAgentSwitched, proto.AgentSwitchResult{Pane: info, From: paneAgent(e, info), To: p.To, Error: perr.Message})
 		}
 	}
+}
+
+// continueChatWhenReady sends "continue" in a chat once the agent it was
+// switched to is attached and at rest: the chat's own message, so it is
+// in the conversation as every other is.
+func (s *Server) continueChatWhenReady(id, to string) {
+	deadline := time.Now().Add(time.Minute)
+	for time.Now().Before(deadline) {
+		select {
+		case <-s.quit:
+			return
+		case <-time.After(500 * time.Millisecond):
+		}
+		r := s.chats.room(id, false)
+		if r == nil {
+			continue
+		}
+		r.mu.Lock()
+		st := r.state
+		r.mu.Unlock()
+		if st.Attached && st.Agent == to && st.State == proto.ChatIdle {
+			if _, perr := s.chatSend(proto.ChatSendParams{ID: id, Text: "continue", By: "conch"}); perr != nil {
+				log.Printf("switch: %s switched, but continue was not sent: %s", id, perr.Message)
+			}
+			return
+		}
+	}
+	log.Printf("switch: %s switched, but its chat was not ready for continue within a minute", id)
 }

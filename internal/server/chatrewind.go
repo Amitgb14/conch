@@ -284,10 +284,15 @@ func (s *Server) chatFork(p proto.ChatTurnParams) (proto.PaneInfo, *proto.Error)
 }
 
 // forkSeed is what a fork's chat starts with: the journal it was forked
-// from, through turn.
+// from, through turn. A switch to another agent seeds the same way, with
+// every turn, the agent that said each answer, and a note saying so.
 type forkSeed struct {
 	from string
 	turn int
+	// agent stamps the answers carried over with who gave them.
+	agent string
+	// note is put after them: where the conversation changed hands.
+	note *proto.ChatItem
 }
 
 // plant writes pane's fork seed — the items of the chat it came from
@@ -312,6 +317,13 @@ func (h *chatHub) plant(pane string, j *chat.Journal) bool {
 			continue
 		}
 		it.Ver = 0
+		if seed.agent != "" && it.Kind == proto.ChatKindAssistant && it.Meta["agent"] == "" {
+			m := map[string]string{"agent": seed.agent}
+			for k, v := range it.Meta {
+				m[k] = v
+			}
+			it.Meta = m
+		}
 		if it.End != nil && it.End.Checkpoint != "" {
 			// That checkpoint is the other chat's: this one cannot
 			// restore or fork from it, so its line does not say it has one.
@@ -322,6 +334,11 @@ func (h *chatHub) plant(pane string, j *chat.Journal) bool {
 		if _, err := j.Put(it); err != nil {
 			return true
 		}
+	}
+	if seed.note != nil {
+		n := *seed.note
+		n.Turn = j.Turn()
+		_, _ = j.Put(n)
 	}
 	return true
 }
