@@ -120,7 +120,7 @@ var scoped = map[string]scopeKind{
 	proto.MethodChatSend: scopePane, proto.MethodChatAnswer: scopePane, proto.MethodChatInterrupt: scopePane, proto.MethodChatSet: scopePane,
 	proto.MethodChatQueueEdit: scopePane, proto.MethodChatQueueMove: scopePane, proto.MethodChatQueueDrop: scopePane, proto.MethodChatQueueResume: scopePane,
 	proto.MethodChatHostAttach: scopePane, proto.MethodChatHostEvent: scopePane,
-	proto.MethodChatRestore: scopePane, proto.MethodChatRewind: scopePane, proto.MethodChatFork: scopePane,
+	proto.MethodChatRestore: scopePane, proto.MethodChatRewind: scopePane, proto.MethodChatFork: scopePane, proto.MethodChatAsk: scopePane,
 	// Ending what an agent left running is changing that pane.
 	proto.MethodAgentBackgroundStop: scopePane,
 	// An agent's hook asks for its own pane, and only its own.
@@ -478,7 +478,7 @@ var verbs = map[string]string{
 	proto.MethodChatSend: "send a message to", proto.MethodChatAnswer: "answer for", proto.MethodChatInterrupt: "stop", proto.MethodChatSet: "change the settings of",
 	proto.MethodChatQueueEdit: "change the queue of", proto.MethodChatQueueMove: "change the queue of", proto.MethodChatQueueDrop: "change the queue of", proto.MethodChatQueueResume: "resume the queue of",
 	proto.MethodChatHostAttach: "speak for", proto.MethodChatHostEvent: "speak for",
-	proto.MethodChatRestore: "restore the files of", proto.MethodChatRewind: "rewind", proto.MethodChatFork: "fork",
+	proto.MethodChatRestore: "restore the files of", proto.MethodChatRewind: "rewind", proto.MethodChatFork: "fork", proto.MethodChatAsk: "ask another agent in",
 	proto.MethodAgentBroadcast: "send a message to", proto.MethodMailSend: "send mail to", proto.MethodViewShow: "put on screen", proto.MethodSessionShare: "hand a session to",
 	proto.MethodAgentPermission:  "answer a permission request for",
 	proto.MethodPaneEndedDismiss: "dismiss an ended agent", proto.MethodPaneEndedResume: "resume an ended agent",

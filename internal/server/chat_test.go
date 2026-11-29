@@ -788,3 +788,100 @@ func TestChatSwitchWhileWorkingHoldsTheQueue(t *testing.T) {
 		t.Fatalf("the queue paused by the switch: %+v", st)
 	}
 }
+
+// Ask Another Agent: the question of a chat's turn put to another agent
+// too, on a branch of its own from the files as they were before that
+// turn, given what was said before it and then the question; its chat
+// shows the turns before, a note, and the question alone. The two panes
+// name each other.
+func TestChatAskAnotherAgent(t *testing.T) {
+	fake := buildTool(t, "claudefake")
+	c, dir, _ := chatServer(t)
+	cwd, _ := filepath.EvalSymlinks(t.TempDir())
+	gitRepo(t, cwd, map[string]string{"a.txt": "v1\n"})
+	bin := filepath.Join(os.Getenv("HOME"), ".local", "bin")
+	os.MkdirAll(bin, 0o700)
+	b, _ := os.ReadFile(fake)
+	os.WriteFile(filepath.Join(bin, "claude"), b, 0o700)
+	var info proto.PaneInfo
+	if err := chatCall(t, c, proto.MethodPaneCreate, proto.PaneCreateParams{Agent: "claude", Chat: true, Cwd: cwd}, &info); err != nil {
+		t.Fatal(err)
+	}
+	v := subscribeChat(t, c, info.ID)
+	waitChat(t, "the host", func() bool { return v.st().Attached && v.st().State == proto.ChatIdle })
+	turnDone := func(n int) {
+		waitChat(t, fmt.Sprintf("turn %d", n), func() bool {
+			_, ok := v.find(func(it proto.ChatItem) bool { return it.Kind == proto.ChatKindTurn && it.Turn == n })
+			return ok && v.st().State == proto.ChatIdle
+		})
+	}
+	chatCall(t, c, proto.MethodChatSend, proto.ChatSendParams{ID: info.ID, Text: "hello"}, nil)
+	turnDone(1)
+	os.WriteFile(filepath.Join(cwd, "a.txt"), []byte("v2\n"), 0o644) // turn 1's edit
+	chatCall(t, c, proto.MethodChatSend, proto.ChatSendParams{ID: info.ID, Text: "which file changed?"}, nil)
+	turnDone(2)
+	os.WriteFile(filepath.Join(cwd, "a.txt"), []byte("v3\n"), 0o644) // turn 2's own edit
+
+	// Refused: an agent that cannot be a chat, and a turn that is not there.
+	if err := chatCall(t, c, proto.MethodChatAsk, proto.ChatAskParams{ID: info.ID, Turn: 2, To: "aider"}, nil); err == nil || !strings.Contains(err.Error(), "terminal") {
+		t.Fatalf("aider: %v", err)
+	}
+	if err := chatCall(t, c, proto.MethodChatAsk, proto.ChatAskParams{ID: info.ID, Turn: 9, To: "fake"}, nil); err == nil {
+		t.Fatal("asked a turn that is not there")
+	}
+
+	var other proto.PaneInfo
+	if err := chatCall(t, c, proto.MethodChatAsk, proto.ChatAskParams{ID: info.ID, Turn: 2, To: "fake"}, &other); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(other.Command, " "), " chat -agent fake ") || !other.Chat || other.ChatRace == nil ||
+		other.ChatRace.With != info.ID || other.ChatRace.Turn != 2 || other.ChatRace.Question != "which file changed?" {
+		t.Fatalf("%+v %+v", other, other.ChatRace)
+	}
+	// Its files: as they were before turn 2 — turn 1's edit, not turn 2's.
+	if b, _ := os.ReadFile(filepath.Join(other.Cwd, "a.txt")); string(b) != "v2\n" {
+		t.Fatalf("the other's a.txt %q", b)
+	}
+	if other.Cwd == cwd || !strings.Contains(other.Branch, "-fake") {
+		t.Fatalf("not a branch of its own: %s %s", other.Cwd, other.Branch)
+	}
+	// This chat names it back.
+	var list []proto.PaneInfo
+	chatCall(t, c, proto.MethodPaneList, nil, &list)
+	for _, p := range list {
+		if p.ID == info.ID && (p.ChatRace == nil || p.ChatRace.With != other.ID) {
+			t.Fatalf("the asking chat does not name the other: %+v", p.ChatRace)
+		}
+	}
+
+	first := subscribeChat(t, c, other.ID)
+	waitChat(t, "the other's host", func() bool { return first.st().Attached })
+	// A view taken once it has attached: one taken before can have its
+	// reply applied after the reset the attach sent.
+	o := subscribeChat(t, dialAgain(t, dir), other.ID)
+	waitChat(t, "the other's answer", func() bool {
+		_, ok := o.find(func(it proto.ChatItem) bool {
+			return it.Kind == proto.ChatKindAssistant && strings.HasPrefix(it.Text, "you said:")
+		})
+		return ok
+	})
+	ans, _ := o.find(func(it proto.ChatItem) bool {
+		return it.Kind == proto.ChatKindAssistant && strings.HasPrefix(it.Text, "you said:")
+	})
+	// Given the conversation before, and then the question.
+	if !strings.Contains(ans.Text, "hello") || !strings.HasSuffix(strings.TrimSpace(ans.Text), "which file changed?") {
+		t.Fatalf("the other was given %q", ans.Text)
+	}
+	// Its chat: turn 1 carried, a note, the question alone.
+	if u, ok := o.find(func(it proto.ChatItem) bool { return it.Kind == proto.ChatKindUser && it.Text == "hello" }); !ok || u.Turn != 1 {
+		t.Fatalf("turn 1 not carried: %+v", u)
+	}
+	if _, ok := o.find(func(it proto.ChatItem) bool {
+		return it.Kind == proto.ChatKindUser && it.Text == "which file changed?" && it.Meta["context"] == "carried"
+	}); !ok {
+		t.Fatal("the question is not there alone")
+	}
+	if n, ok := o.find(func(it proto.ChatItem) bool { return it.Kind == proto.ChatKindNote && it.Meta["asked"] == "true" }); !ok || !strings.Contains(n.Text, "Claude Code") {
+		t.Fatalf("no note: %+v", n)
+	}
+}

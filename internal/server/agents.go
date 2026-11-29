@@ -119,6 +119,8 @@ type entry struct {
 	// (continueWhenReady), guarded by mu: carried through a reload, whose
 	// new process has none of the old one's goroutines.
 	continuing bool
+	// chatRace is the chat answering the same question (chat.ask).
+	chatRace *proto.ChatRace
 	// agentArgs are the flags its agent was started with, as the person
 	// (or a switch back) gave them: a switch away keeps their model and
 	// effort for the way back. Set at start, carried through a reload.
@@ -150,6 +152,10 @@ func (e *entry) info() proto.PaneInfo {
 	if e.switchedFrom != nil {
 		sf := *e.switchedFrom
 		info.SwitchedFrom = &sf
+	}
+	if e.chatRace != nil {
+		cr := *e.chatRace
+		info.ChatRace = &cr
 	}
 	turns := e.turns
 	subs := append([]proto.Subagent(nil), e.subagents.list...)

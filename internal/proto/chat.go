@@ -18,6 +18,9 @@ import "time"
 // CapChat is the chat.* methods and events.
 const CapChat = "chat.v1"
 
+// CapChatAsk is chat.ask: a turn's question put to another agent too.
+const CapChatAsk = "chat.ask.v1"
+
 const (
 	// MethodChatSubscribe sends the chat's items (all of them, or those
 	// changed since Seq of Epoch) and then chat.batch events.
@@ -59,6 +62,12 @@ const (
 	// from the checkpoint before it to the one before the next turn, or to
 	// the files as they are now for the latest; with File, that file's diff.
 	MethodChatChanges = "chat.changes"
+	// MethodChatAsk puts the question of a chat's turn to another agent
+	// too (CapChatAsk): a new Chat session of To on a branch of its own,
+	// from the files as they were before the turn, given what was said
+	// before it and then the question. The two panes name each other in
+	// PaneInfo.ChatRace.
+	MethodChatAsk = "chat.ask"
 
 	// The host's own channel: only the pane's own program may use it.
 	MethodChatHostAttach = "chat.host.attach"
@@ -528,6 +537,22 @@ type ChatChanges struct {
 	To    string       `json:"to,omitempty"`
 	Files []FileChange `json:"files"`
 	Diff  string       `json:"diff,omitempty"`
+}
+
+// ChatAskParams asks agent To the question of turn Turn of pane ID's chat.
+type ChatAskParams struct {
+	ID   string `json:"id"`
+	Turn int    `json:"turn"`
+	To   string `json:"to"`
+}
+
+// ChatRace says a chat answers the same question as another (chat.ask):
+// With is the other pane, Turn the turn of the chat that asked, Question
+// what was asked.
+type ChatRace struct {
+	With     string `json:"with"`
+	Turn     int    `json:"turn"`
+	Question string `json:"question,omitempty"`
 }
 
 type ChatTurnParams struct {
