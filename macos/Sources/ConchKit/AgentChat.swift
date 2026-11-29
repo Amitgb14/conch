@@ -1217,3 +1217,10 @@ public func chatUnsupported(title: String, chat: String?, noChat: String?) -> St
     let why = (noChat ?? "").trimmingCharacters(in: .whitespaces)
     return "\(title) can't open as a chat: " + (why.isEmpty ? "it has no protocol conch speaks, so it runs in its terminal" : why)
 }
+
+/// Whether an attached file is a picture, shown on its message as one
+/// rather than by its name.
+public func chatIsImage(_ path: String) -> Bool {
+    let ext = (path as NSString).pathExtension.lowercased()
+    return ["png", "jpg", "jpeg", "gif", "webp", "heic", "tif", "tiff", "bmp"].contains(ext)
+}

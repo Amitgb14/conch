@@ -910,7 +910,7 @@ struct AgentChatView: View {
     func row(_ r: ChatRow) -> some View {
         switch r {
         case .user(let it):
-            UserBubble(item: it, squared: squared, clock: clock(_:), copy: copy(_:),
+            UserBubble(item: it, squared: squared, local: unkey(model.key).machine == "local", clock: clock(_:), copy: copy(_:),
                        edit: model.terminal || it.turn < 1 ? nil : { editFromHere(it) })
         case .assistant(let it):
             let latest = it.id == model.t.list.last(where: { $0.kind == "assistant" })?.id
@@ -1453,7 +1453,11 @@ struct AgentChatView: View {
                         HStack(spacing: 6) {
                             ForEach(model.files, id: \.self) { f in
                                 HStack(spacing: 4) {
-                                    Image(systemName: model.pastes[f] != nil ? "doc.plaintext" : "paperclip").font(.system(size: 10)).foregroundStyle(Theme.muted)
+                                    if chatIsImage(f), unkey(model.key).machine == "local", ChatPicture.image(f) != nil {
+                                        ChatPictureThumb(path: f, height: 22)
+                                    } else {
+                                        Image(systemName: model.pastes[f] != nil ? "doc.plaintext" : "paperclip").font(.system(size: 10)).foregroundStyle(Theme.muted)
+                                    }
                                     if let text = model.pastes[f] {
                                         Text("Pasted text · \(chatSize(text.utf8.count))").font(.ui(size: 12)).foregroundStyle(Theme.text).lineLimit(1)
                                         Button("As Text") { model.unpaste(f) }
@@ -1747,6 +1751,9 @@ struct UserBubble: View {
     @Environment(\.conchTheme) private var look
     let item: ChatItem
     let squared: Bool
+    /// The pane is on this Mac, so its files can be read here and a
+    /// picture shown; on another machine they keep their names.
+    var local = true
     let clock: (Date) -> String
     let copy: (String) -> Void
     /// Edit from here; nil where the session cannot (a Terminal session).
@@ -1764,10 +1771,20 @@ struct UserBubble: View {
                     .background(RoundedRectangle(cornerRadius: squared ? 6 : 12).fill(Theme.raise))
                     .overlay(RoundedRectangle(cornerRadius: squared ? 6 : 12).stroke(Theme.line.opacity(0.6)))
                 if !(item.files ?? []).isEmpty {
-                    HStack(spacing: 4) {
-                        ForEach(item.files ?? [], id: \.self) { f in
-                            Label((f as NSString).lastPathComponent, systemImage: "paperclip")
-                                .font(.ui(size: 11)).foregroundStyle(Theme.text2).lineLimit(1)
+                    let files = item.files ?? []
+                    let pictures = local ? files.filter { chatIsImage($0) && ChatPicture.image($0) != nil } : []
+                    if !pictures.isEmpty {
+                        HStack(spacing: 6) {
+                            ForEach(pictures, id: \.self) { f in ChatPictureThumb(path: f, height: 110) }
+                        }
+                    }
+                    let named = files.filter { !pictures.contains($0) }
+                    if !named.isEmpty {
+                        HStack(spacing: 4) {
+                            ForEach(named, id: \.self) { f in
+                                Label((f as NSString).lastPathComponent, systemImage: "paperclip")
+                                    .font(.ui(size: 11)).foregroundStyle(Theme.text2).lineLimit(1)
+                            }
                         }
                     }
                 }

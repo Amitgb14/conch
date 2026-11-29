@@ -143,6 +143,11 @@ enum ChatDrive {
                 return "editing \(id): \(text)"
             }
             return "would edit: \(String(describing: chatLastEdit(queue: chat.t.queue, items: chat.t.list)))"
+        case "attach":
+            // a file on the next message, as + or a drop puts it there
+            guard let chat else { return "no chat" }
+            chat.files.append(arg)
+            return "attached \(arg)"
         case "snap":
             // snap PATH: the window drawn into a PNG by the app itself — no
             // screen recording needed, and it works with the screen locked.

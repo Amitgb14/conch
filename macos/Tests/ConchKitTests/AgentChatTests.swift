@@ -520,3 +520,13 @@ private func step(_ id: String, _ parent: String, _ title: String, _ status: Str
     // One that can is not unsupported.
     #expect(chatUnsupported(title: "Gemini CLI", chat: "acp", noChat: nil) == nil)
 }
+
+@Test func chatImageFilesAreKnownByTheirName() {
+    #expect(chatIsImage("/tmp/Screenshot 2026-11-28 at 10.17.41 PM.png"))
+    #expect(chatIsImage("a/b/photo.JPEG"))
+    #expect(chatIsImage("x.webp") && chatIsImage("x.heic") && chatIsImage("x.gif"))
+    #expect(!chatIsImage("notes.txt"))
+    #expect(!chatIsImage("png"))
+    #expect(!chatIsImage(""))
+    #expect(!chatIsImage("archive.png.zip"))
+}
