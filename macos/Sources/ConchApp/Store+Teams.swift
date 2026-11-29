@@ -36,6 +36,14 @@ extension Store {
         }
     }
 
+    /// Moves team name to workspace i (Settings → Teams): offered there,
+    /// with nobody in it, and not in the others.
+    func moveTeam(_ name: String, to i: Int) {
+        guard workspaces.indices.contains(i) else { return }
+        let id = i == 0 ? "first" : workspaces[i].id
+        _ = editUI("move the team") { try movingTeam(name, to: id, in: $0) }
+    }
+
     /// Asks a new team's name and puts the pane in it. A team made here
     /// lives on the pane; Settings → Teams gives it a colour and rules.
     func newTeam(_ k: String) {

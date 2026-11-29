@@ -78,6 +78,7 @@ struct TableList: View {
             }
             Spacer(minLength: 8)
             TeamAgentMarks(store: model.store, team: name)
+            TeamWorkspaceMenu(store: model.store, team: name)
             Button("Give It a Colour and Rules") {
                 withAnimation(.easeOut(duration: 0.15)) {
                     guard let i = model.form?.addRow(section, field),
@@ -118,6 +119,7 @@ struct TableList: View {
                 Spacer(minLength: 8)
                 if field.key == "teams", let name = row["name"]?.string, !name.isEmpty {
                     TeamAgentMarks(store: model.store, team: name)
+                    TeamWorkspaceMenu(store: model.store, team: name)
                 }
                 if ordered {
                     iconButton("arrow.up", "Move up", disabled: i == 0) { model.form?.moveRow(section, field, at: i, by: -1); swap(i, i - 1) }
@@ -292,6 +294,31 @@ struct KeyedList: View {
 
 /// A team's agents as their marks, one per kind with how many, not
 /// their names: a spinner round a mark while any of that kind works.
+/// Which workspace a team is: teams are config.toml's, for every
+/// workspace, and this one Settings page lists them all — so each says
+/// which workspace it is offered in, and moves to another from here.
+/// Nothing while there is one workspace.
+struct TeamWorkspaceMenu: View {
+    @ObservedObject var store: Store
+    let team: String
+
+    var body: some View {
+        let spaces = store.workspaces
+        if spaces.count > 1 {
+            let at = teamWorkspace(team, in: spaces)
+            Menu {
+                ForEach(Array(spaces.enumerated()), id: \.offset) { i, ws in
+                    Button((i == at ? "✓ " : "") + workspaceTitle(ws, at: i)) { store.moveTeam(team, to: i) }
+                }
+            } label: {
+                Text(workspaceTitle(spaces[at], at: at)).font(.ui(size: 11.5)).foregroundStyle(Theme.text2)
+            }
+            .menuStyle(.borderlessButton).fixedSize()
+            .help("The workspace this team is offered in; pick another to move it")
+        }
+    }
+}
+
 struct TeamAgentMarks: View {
     @ObservedObject var store: Store
     let team: String

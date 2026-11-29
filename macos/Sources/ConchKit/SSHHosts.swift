@@ -146,6 +146,27 @@ public func changingInSpaces(_ field: String, _ item: String, to new: String?, i
     return try FolderEdit.write(ui)
 }
 
+/// The workspace team t belongs to: the first later one that lists it,
+/// else the first (index 0) — a team none made, from before teams were
+/// kept per workspace, or made in Settings, is the first's.
+public func teamWorkspace(_ t: String, in spaces: [Workspace]) -> Int {
+    spaces.indices.dropFirst().first { spaces[$0].teams.contains(t) } ?? 0
+}
+
+/// ui.json with team t moved to workspace ws ("first" for the first): out
+/// of every workspace's list, then into ws's, unless that is the first,
+/// which has every team no other workspace lists.
+public func movingTeam(_ t: String, to ws: String, in data: Data?) throws -> Data {
+    let out = try changingInSpaces("teams", t, to: nil, in: data)
+    return ws == "first" ? out : try joiningTeam(t, workspace: ws, in: out)
+}
+
+/// What a workspace is called where it is picked: its name, else its
+/// place ("Workspace 2").
+public func workspaceTitle(_ ws: Workspace, at i: Int) -> String {
+    ws.name.trimmingCharacters(in: .whitespaces).isEmpty ? "Workspace \(i + 1)" : ws.name
+}
+
 extension PaneInfo {
     /// The host an ssh session is logged in to: the word after `--`, last
     /// on its command, as conch ssh starts one (the TUI's sshTarget).
