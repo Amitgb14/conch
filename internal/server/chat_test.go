@@ -336,9 +336,9 @@ func TestChatRefusals(t *testing.T) {
 		t.Fatal("sent nothing")
 	}
 	// An agent with no protocol conch speaks cannot open as Chat.
-	err := chatCall(t, c, proto.MethodPaneCreate, proto.PaneCreateParams{Agent: "gemini", Chat: true, Cwd: cwd}, nil)
+	err := chatCall(t, c, proto.MethodPaneCreate, proto.PaneCreateParams{Agent: "aider", Chat: true, Cwd: cwd}, nil)
 	if err == nil {
-		t.Fatal("gemini opened as Chat")
+		t.Fatal("aider opened as Chat")
 	}
 }
 
@@ -421,7 +421,7 @@ func TestChatClaudeEndToEnd(t *testing.T) {
 // cannot, and how each opens here ([agents.opens_as]).
 func TestAgentStatusSaysChat(t *testing.T) {
 	_, dir, _ := chatServer(t)
-	os.WriteFile(filepath.Join(dir, "config.toml"), []byte("[agents.opens_as]\nclaude = \"chat\"\ngemini = \"chat\"\n"), 0o600)
+	os.WriteFile(filepath.Join(dir, "config.toml"), []byte("[agents.opens_as]\nclaude = \"chat\"\naider = \"chat\"\ngemini = \"chat\"\n"), 0o600)
 	c := dialAgain(t, dir)
 	var st proto.AgentStatusResult
 	if err := chatCall(t, c, proto.MethodAgentStatus, nil, &st); err != nil {
@@ -433,8 +433,10 @@ func TestAgentStatusSaysChat(t *testing.T) {
 	}
 	for name, want := range map[string][3]string{
 		"claude": {"claude", "", "chat"}, "codex": {"codex", "", "terminal"}, "fake": {"acp", "", "terminal"},
+		// Through its own ACP mode.
+		"gemini": {"acp", "", "chat"},
 		// It cannot, so it opens a terminal whatever config.toml says.
-		"gemini": {"", "x", "terminal"},
+		"aider": {"", "x", "terminal"},
 	} {
 		a := got[name]
 		if a.Chat != want[0] || (a.NoChat != "") != (want[1] != "") || a.OpensAs != want[2] {
@@ -693,7 +695,7 @@ func TestChatSwitchesAgentAndStaysAChat(t *testing.T) {
 		`{"type":"user","sessionId":"`+session+`","cwd":"`+cwd+`","timestamp":"2026-11-28T10:00:00Z","message":{"role":"user","content":"hello"}}`+"\n"+
 			`{"type":"assistant","sessionId":"`+session+`","cwd":"`+cwd+`","timestamp":"2026-11-28T10:00:02Z","message":{"content":[{"type":"text","text":"Hello"}]}}`+"\n"), 0o600)
 
-	if err := chatCall(t, c, proto.MethodAgentSwitch, proto.AgentSwitchParams{ID: info.ID, To: "gemini"}, nil); err == nil || !strings.Contains(err.Error(), "terminal") {
+	if err := chatCall(t, c, proto.MethodAgentSwitch, proto.AgentSwitchParams{ID: info.ID, To: "aider"}, nil); err == nil || !strings.Contains(err.Error(), "terminal") {
 		t.Fatalf("a chat switched to an agent with no chat protocol: %v", err)
 	}
 	var res proto.AgentSwitchResult
