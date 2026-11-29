@@ -1156,3 +1156,21 @@ public func chatMentionLines(_ text: String, _ mentions: [String: String]) -> St
         return false
     }.map { "\n" + mentions[$0]! }.joined()
 }
+
+/// The last lines of a running command's output, as plain text: what its
+/// row shows while it runs. Terminal escapes are taken out, a line redrawn
+/// with \r is its newest, and the line being written is kept.
+public func chatOutputTail(_ out: String, lines: Int = 6) -> String {
+    var s = out
+    // CSI sequences (colours, erases, cursor moves) and other escapes.
+    if let re = try? NSRegularExpression(pattern: "\u{1B}\\[[0-9;?]*[ -/]*[@-~]|\u{1B}[@-Z\\\\-_]") {
+        s = re.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "")
+    }
+    var out: [String] = []
+    for raw in s.split(separator: "\n", omittingEmptySubsequences: false) {
+        let line = raw.split(separator: "\r", omittingEmptySubsequences: false).last(where: { !$0.isEmpty }).map(String.init) ?? ""
+        out.append(line)
+    }
+    while let last = out.last, last.trimmingCharacters(in: .whitespaces).isEmpty { out.removeLast() }
+    return out.suffix(lines).joined(separator: "\n")
+}

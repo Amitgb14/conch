@@ -1248,6 +1248,18 @@ struct AgentChatView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
+            if running, !open, it.kind != "reasoning", case let tail = chatOutputTail(out), !tail.isEmpty {
+                // Its output as it comes: the newest lines, folded away
+                // once it ends (a click shows all of it then).
+                Text(tail)
+                    .font(.ui(size: 11.5, design: .monospaced)).foregroundStyle(Theme.text2)
+                    .lineLimit(6).truncationMode(.head)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 8).padding(.vertical, 5)
+                    .background(RoundedRectangle(cornerRadius: 7).fill(Theme.raise.opacity(0.7)))
+                    .padding(.leading, 22)
+                    .transition(.opacity)
+            }
             if open, !out.isEmpty {
                 ScrollView {
                     Text(out.count > 20000 ? String(out.suffix(20000)) : out)

@@ -461,3 +461,16 @@ private func step(_ id: String, _ parent: String, _ title: String, _ status: Str
     #expect(chatTurnTasks(items, turn: 2) == nil)
     #expect(chatTurnTasks([ChatItem(id: "td", turn: 1, kind: "todos", todos: [])], turn: 1) == nil)
 }
+
+@Test func chatOutputTailIsTheLastLinesPlain() {
+    let out = (1...20).map { "line \($0)" }.joined(separator: "\n") + "\n"
+    #expect(chatOutputTail(out) == "line 15\nline 16\nline 17\nline 18\nline 19\nline 20")
+    // Colours and cursor moves a command prints for a terminal are not text.
+    #expect(chatOutputTail("\u{1B}[32mok\u{1B}[0m  pkg\t0.2s\n\u{1B}[2K\rdone") == "ok  pkg\t0.2s\ndone")
+    // A line still being written is shown as it stands.
+    #expect(chatOutputTail("a\nb\npartial", lines: 2) == "b\npartial")
+    #expect(chatOutputTail("") == "")
+    #expect(chatOutputTail("\n\n") == "")
+    // A carriage return's progress line: the newest of it.
+    #expect(chatOutputTail("10%\r50%\r100%") == "100%")
+}

@@ -57,8 +57,13 @@ does.
       *Done 2026-11-29: the host notes the agent taking a session of its
       own making (claudefake learnt /clear). Live: real Claude (haiku),
       hi then /clear — the divider where it happened.*
-- [ ] **Live command output**: a running command's output streams into
-      its row as it comes, not only once it ends.
+- [x] **Live command output**: a running command's output streams into
+      its row as it comes, not only once it ends. *Done 2026-11-29: Codex's
+      outputDelta already reached the item; the row now shows its newest
+      lines while it runs (`chatOutputTail`: escapes out, a \r line at its
+      newest), folded once it ends. Seen in the render with a fixture;
+      not live — Codex's account is out of quota, and Claude Code's
+      stream-json gives a command's output only at its end.*
 
 ## Ahead of them
 
