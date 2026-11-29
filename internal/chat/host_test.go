@@ -346,7 +346,10 @@ func TestHostSaysAClearedContext(t *testing.T) {
 	r.link.waitState(t, proto.ChatIdle)
 	first := r.link.state().Session
 	r.send("hello")
-	waitFor(t, "the answer", func() bool { _, ok := r.link.find(func(it proto.ChatItem) bool { return it.Text == "Hello" }); return ok })
+	waitFor(t, "the answer", func() bool {
+		_, ok := r.link.find(func(it proto.ChatItem) bool { return it.Text == "Hello" })
+		return ok
+	})
 	if _, ok := r.link.find(func(it proto.ChatItem) bool { return it.Meta["cleared"] != "" }); ok {
 		t.Fatal("a note with no clearing")
 	}
