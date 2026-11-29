@@ -689,6 +689,7 @@ func TestChatSwitchesAgentAndStaysAChat(t *testing.T) {
 	chatCall(t, c, proto.MethodChatSend, proto.ChatSendParams{ID: info.ID, Text: "hello"}, nil)
 	waitChat(t, "the answer", hasText(v, "Hello"))
 	waitChat(t, "idle", func() bool { return v.st().State == proto.ChatIdle })
+	os.WriteFile(filepath.Join(cwd, "a.txt"), []byte("v2\n"), 0o644) // turn 1's edit
 	// What Claude Code saved of it, as the real one would have.
 	project := filepath.Join(os.Getenv("HOME"), ".claude", "projects", encodeClaudeDir(cwd))
 	os.MkdirAll(project, 0o700)
@@ -719,6 +720,21 @@ func TestChatSwitchesAgentAndStaysAChat(t *testing.T) {
 	cont, _ := v.find(func(it proto.ChatItem) bool { return it.Kind == proto.ChatKindUser && it.Text == "continue" })
 	if cont.Turn <= note.Turn {
 		t.Fatalf("continue in turn %d, the note in %d", cont.Turn, note.Turn)
+	}
+	// The turns from before the switch still show what they changed: the
+	// same worktree, their checkpoints kept under the agent's they began
+	// with, and named on their lines.
+	end1, _ := v.find(func(it proto.ChatItem) bool { return it.Kind == proto.ChatKindTurn && it.Turn == 1 })
+	if end1.End == nil || !strings.Contains(end1.End.Checkpoint, "claude-") {
+		t.Fatalf("turn 1's line lost its checkpoint: %+v", end1.End)
+	}
+	waitChat(t, "turn 2 begun", func() bool {
+		_, ok := v.find(func(it proto.ChatItem) bool { return it.Kind == proto.ChatKindTurn && it.Turn == cont.Turn })
+		return ok
+	})
+	var ch proto.ChatChanges
+	if err := chatCall(t, c, proto.MethodChatChanges, proto.ChatChangesParams{ID: info.ID, Turn: 1}, &ch); err != nil || len(ch.Files) != 1 || ch.Files[0].Path != "a.txt" {
+		t.Fatalf("turn 1's changes after the switch: %+v %v", ch, err)
 	}
 
 	// Back to Claude Code: on the model the chat last ran it on, not its

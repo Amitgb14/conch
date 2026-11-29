@@ -76,6 +76,16 @@ func (r *chatRoom) markCheckpointLocked(it *proto.ChatItem) {
 	}
 }
 
+// checkpointRefLocked is the ref of the files before turn: the one its line
+// names — kept under the agent the turn began with, should the chat have
+// switched since — else the one this chat's key gives.
+func (r *chatRoom) checkpointRefLocked(turn int) string {
+	if end, ok := r.turnEndLocked(turn); ok && end.End.Checkpoint != "" {
+		return end.End.Checkpoint
+	}
+	return chat.CheckpointRef(r.key, turn)
+}
+
 // turnEnd is turn's line in the journal, if it has one.
 func (r *chatRoom) turnEndLocked(turn int) (proto.ChatItem, bool) {
 	if r.j == nil {
@@ -98,7 +108,7 @@ func (r *chatRoom) restoreLocked(turn int) (string, *proto.Error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	sha := chat.Resolve(ctx, r.cwd, chat.CheckpointRef(r.key, turn))
+	sha := chat.Resolve(ctx, r.cwd, r.checkpointRefLocked(turn))
 	if sha == "" {
 		return "", proto.Errorf(proto.ErrNotFound, "there is no checkpoint from before turn %d: checkpoints are kept 14 days, and only where the chat's folder is a git repository", turn)
 	}
@@ -197,6 +207,7 @@ func (s *Server) chatFork(p proto.ChatTurnParams) (proto.PaneInfo, *proto.Error)
 	r.mu.Lock()
 	st, key, cwd := r.state, r.key, r.cwd
 	latest := r.state.Turn
+	after := r.checkpointRefLocked(p.Turn + 1)
 	var forkAt string
 	if end, ok := r.turnEndLocked(p.Turn); ok {
 		forkAt = end.End.Ref
@@ -227,7 +238,7 @@ func (s *Server) chatFork(p proto.ChatTurnParams) (proto.PaneInfo, *proto.Error)
 	defer cancel()
 	// The files as the turn left them: the next turn's checkpoint, or the
 	// worktree as it is after the newest.
-	files := chat.Resolve(ctx, cwd, chat.CheckpointRef(key, p.Turn+1))
+	files := chat.Resolve(ctx, cwd, after)
 	if p.Turn >= latest || files == "" {
 		if p.Turn < latest {
 			return proto.PaneInfo{}, proto.Errorf(proto.ErrNotFound, "there is no checkpoint of the files after turn %d", p.Turn)
@@ -293,6 +304,9 @@ type forkSeed struct {
 	agent string
 	// note is put after them: where the conversation changed hands.
 	note *proto.ChatItem
+	// sameTree is a switch's: the same pane and worktree, so the turns
+	// carried keep their checkpoints, which are still there to read.
+	sameTree bool
 }
 
 // plant writes pane's fork seed — the items of the chat it came from
@@ -324,7 +338,7 @@ func (h *chatHub) plant(pane string, j *chat.Journal) bool {
 			}
 			it.Meta = m
 		}
-		if it.End != nil && it.End.Checkpoint != "" {
+		if it.End != nil && it.End.Checkpoint != "" && !seed.sameTree {
 			// That checkpoint is the other chat's: this one cannot
 			// restore or fork from it, so its line does not say it has one.
 			e := *it.End
@@ -386,12 +400,14 @@ func (s *Server) chatChanges(p proto.ChatChangesParams) (proto.ChatChanges, *pro
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	from := chat.CheckpointRef(key, p.Turn)
+	r.mu.Lock()
+	from, next := r.checkpointRefLocked(p.Turn), r.checkpointRefLocked(p.Turn+1)
+	r.mu.Unlock()
 	if chat.Resolve(ctx, cwd, from) == "" {
 		return proto.ChatChanges{}, proto.Errorf(proto.ErrNotFound, "there is no checkpoint from before turn %d", p.Turn)
 	}
 	res := proto.ChatChanges{Turn: p.Turn, From: from, Files: []proto.FileChange{}}
-	if next := chat.CheckpointRef(key, p.Turn+1); chat.Resolve(ctx, cwd, next) != "" {
+	if chat.Resolve(ctx, cwd, next) != "" {
 		res.To = next
 	}
 	if p.File != "" {

@@ -520,7 +520,7 @@ func (s *Server) makeSwitch(e *entry, p proto.AgentSwitchParams) (proto.AgentSwi
 				Meta: map[string]string{"switch": "true", "from": from, "to": p.To, "crossed": string(res.Crossed)}}
 			if key != "" {
 				s.chats.mu.Lock()
-				s.chats.seeds[p.ID] = forkSeed{from: chat.Path(s.chats.dir, key), turn: math.MaxInt, agent: from, note: &note}
+				s.chats.seeds[p.ID] = forkSeed{from: chat.Path(s.chats.dir, key), turn: math.MaxInt, agent: from, note: &note, sameTree: true}
 				s.chats.mu.Unlock()
 			}
 		}
