@@ -81,13 +81,23 @@ does.
       from 80% a warning over the box with Compact where the agent has
       /compact. Live: real Claude (haiku), two turns at 3%; the warning in
       the render at 84%.*
-- [ ] **Pictures in messages**: a pasted or attached image shown as a
-      thumbnail on its message, opening full size.
+- [x] **Pictures in messages**: a pasted or attached image shown as a
+      thumbnail on its message, opening full size. *Done 2026-11-29: a
+      thumbnail on the message and on the composer's chip, a sheet whole
+      on a click (`chatIsImage`, `ChatPicture`); on another machine the
+      name as before. Live: a red square to Claude (haiku), shown on the
+      message, answered "Red". Found on the way: a chat cleared with
+      /clear lost its history at a reload — fixed (the journal named on
+      reattach). The sheet itself not yet seen live.*
 - [ ] **Two agents on one question**: Ask Another Agent on a message —
       the same question to Codex beside Claude Code in a split, each on a
       fork of its own, to compare (conch-team's race, from the chat).
 - [ ] **Long chats stay fast**: a chat of thousands of items scrolls and
       updates without stalling (measured, with a fixture).
+- [x] **Every agent with an ACP mode is a chat** (asked 2026-11-29): 14
+      agents' own ACP modes, the rest greyed out with the reason. Live:
+      OpenCode answered; Antigravity started; Gemini CLI's account refused
+      by Google.
 - [ ] **Not yet seen live**: the out-of-plan card in a chat at a real
       limit; a handoff to an ACP agent (Gemini CLI over ACP); Pixel style
       in the app; a real pull request in the panel.
