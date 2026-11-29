@@ -30,6 +30,8 @@ final class AgentChatSession: ObservableObject {
     /// Of those, the long pastes made files, with their text, so a chip
     /// can put one back as text.
     @Published var pastes: [String: String] = [:]
+    /// A switch to another agent on its way, while the chat shows it.
+    @Published var move: ChatMove?
     /// The git panel beside the chat, and whether it is open.
     @Published var gitOpen = false
     lazy var git = ChatGitModel(machine: machine, pane: pane, store: store, chat: self)
@@ -538,6 +540,46 @@ final class AgentChatSession: ObservableObject {
         }
     }
 
+    /// Carries the conversation to another agent: when the turn ends, the
+    /// server says if it waits; the moving card shows it on its way.
+    func switchTo(_ agent: String) {
+        guard let c = conn, let from = state.agent, agent != from else { return }
+        move = ChatMove(from: from, to: agent, began: Date(), pending: state.busy)
+        Task {
+            do {
+                let r = try await c.call("agent.switch", AgentSwitchParams(id: pane, to: agent), as: AgentSwitchResult.self)
+                if r.pending == true {
+                    store.switchingAgents[key] = AgentSwitching(pane: pane, from: r.from, to: agent, waits: r.waits)
+                    move?.pending = true
+                } else {
+                    moved(r)
+                }
+            } catch {
+                move = nil
+                note = "Not switched: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    /// The server's word that it switched (agent.switched, or the answer).
+    func moved(_ r: AgentSwitchResult) {
+        guard move != nil || r.to != state.agent else { return }
+        if move == nil { move = ChatMove(from: r.from, to: r.to, began: Date(), pending: false) }
+        move?.pending = false
+        move?.switched = true
+        move?.handoff = r.crossed == SwitchWay.handoff
+        if let e = r.error {
+            move = nil
+            note = "The switch to \(store.agentTitle(r.to)) failed: \(e)"
+        }
+    }
+
+    /// A waiting switch called off.
+    func cancelMove() {
+        store.cancelSwitch(key)
+        move = nil
+    }
+
     /// The files back to before turn, the conversation as it is.
     func restoreFiles(turn: Int) {
         guard let c = conn else { return }
@@ -679,6 +721,53 @@ struct AgentChatView: View {
         .onChange(of: model.git.operation) { _ in model.git.watchConflicts() }
     }
 
+    /// The strip over the box while a switch waits for the turn to end.
+    func switchWaiting(_ w: AgentSwitching) -> some View {
+        HStack(spacing: 10) {
+            Text("⇄").foregroundStyle(Theme.spot)
+            Text(chatSwitchWaiting(to: store.agentTitle(w.to), waits: w.waits ?? []))
+                .font(.ui(size: 12.5)).foregroundStyle(Theme.text)
+            Spacer(minLength: 6)
+            if model.state.busy {
+                Button("Now (Stop First)") { model.stop() }.buttonStyle(.link).font(.ui(size: 12))
+                    .help("Stop this turn: the switch is made as it ends")
+            }
+            Button("Cancel") { model.cancelMove() }.buttonStyle(.link).font(.ui(size: 12))
+        }
+        .padding(.horizontal, 12).padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 9).fill(Theme.spot.opacity(0.08)))
+        .overlay(RoundedRectangle(cornerRadius: 9).stroke(Theme.spot.opacity(0.45)))
+    }
+
+    /// The card over the chat while it changes agents, gone a moment
+    /// after the new one has picked up.
+    func movingCard(_ m: ChatMove) -> some View {
+        let picked = model.t.list.contains { $0.kind == "user" && $0.text == "continue" && ($0.time ?? .distantPast) > m.began }
+            || (model.state.agent == m.to && model.state.state == "working")
+        let done = chatMoveDone(m, state: model.state, pickedUp: picked || (m.handoff && model.state.agent == m.to && model.state.attached == true))
+        // The conversation's own count: the agent coming in says 0 until it has one.
+        let turns = max(model.t.list.map(\.turn).max() ?? 0, model.state.turn ?? 0)
+        let mm = model.machine
+        return ChatMovingCard(move: m, done: done, turns: turns, fromTitle: store.agentTitle(m.from), toTitle: store.agentTitle(m.to),
+                              fromColor: agentColor(m.from).map(Theme.color) ?? Theme.muted, toColor: agentColor(m.to).map(Theme.color) ?? Theme.spot,
+                              cancel: nil)
+            .frame(maxWidth: 640).padding(24)
+            .onChange(of: done) { d in
+                if d >= 4 { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { if model.move == m || model.move?.began == m.began { model.move = nil } } }
+            }
+            .task(id: m.began) {
+                // Never stuck: a minute on, the chat says what it has.
+                // A card taken away (the switch now waiting) cancels this:
+                // a cancelled sleep returns at once, and is no minute.
+                guard (try? await Task.sleep(nanoseconds: 60_000_000_000)) != nil, !Task.isCancelled else { return }
+                if model.move?.began == m.began {
+                    model.move = nil
+                    if model.state.agent != m.to { model.note = "The switch to \(store.agentTitle(m.to)) has not shown here yet: see \(store.label(mm))'s log" }
+                }
+            }
+            .transition(.opacity)
+    }
+
     /// The git panel on a turn's changes, at a file.
     func openInPanel(turn: Int, path: String?) {
         model.gitOpen = true
@@ -688,12 +777,20 @@ struct AgentChatView: View {
         if let path { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { model.git.selectTurnFile(path) } }
     }
 
+    /// Which answers say who gave them, once the chat has changed hands.
+    var marks: [String: String] { chatAgentMarks(model.t.list, current: model.state.agent) }
+
     var chat: some View {
         let st = model.state
         return VStack(spacing: 0) {
             messages(st)
+                .overlay {
+                    if let m = model.move, !m.pending { movingCard(m) }
+                }
             VStack(spacing: 8) {
                 BaseMovedLine(git: model.git) { model.gitOpen = true; model.git.tab = .changes }
+                if let w = store.switchingAgents[model.key] { switchWaiting(w) }
+                if let offer = store.limitCard, offer.pane == model.key { LimitCardView(store: store, card: offer).padding(-16) }
                 if let live = chatLive(model.t.list, turn: st.turn ?? 0, working: st.state == "working", blocked: st.state == "blocked") {
                     LiveLine(live: live, color: agentColor(st.agent).map(Theme.color) ?? Theme.spot, waiting: st.state == "blocked")
                 }
@@ -799,6 +896,13 @@ struct AgentChatView: View {
                        edit: model.terminal || it.turn < 1 ? nil : { editFromHere(it) })
         case .assistant(let it):
             let latest = it.id == model.t.list.last(where: { $0.kind == "assistant" })?.id
+            if let who = marks[it.id] {
+                HStack(spacing: 6) {
+                    Mark(agent: who)
+                    Text(store.agentTitle(who)).font(.ui(size: 12)).foregroundStyle(Theme.muted)
+                }
+                .padding(.bottom, -8)
+            }
             ReplyText(item: it, latest: latest, copy: copy(_:),
                       fork: model.terminal || it.turn < 1 ? nil : { forkFromHere(it.turn) },
                       forkWhy: chatForkWhy(turn: it.turn, latest: model.state.turn ?? 0, busy: model.state.busy, caps: model.state.caps))
@@ -817,6 +921,9 @@ struct AgentChatView: View {
             PlanCard(item: it, model: model)
         case .end(let it):
             if let e = it.end { footer(it, e) }
+        case .note(let it) where it.meta?["switch"] == "true":
+            SwitchDivider(item: it, store: store, back: model.move == nil && model.state.agent == it.meta?["to"] && !model.state.busy
+                          ? { model.switchTo(it.meta?["from"] ?? "") } : nil)
         case .note(let it):
             HStack {
                 Spacer()
@@ -1409,6 +1516,7 @@ struct AgentChatView: View {
     /// colour, so what the agent may do unasked shows at a glance.
     @ViewBuilder
     func pills(_ st: ChatSessionState) -> some View {
+        if !model.terminal, let a = st.agent { agentPill(a) }
         if model.terminal {
             // A Terminal session's model, plan mode and permissions are its
             // own interface's: the way to them here is a Chat session.
@@ -1487,6 +1595,40 @@ struct AgentChatView: View {
         .padding(.horizontal, 8).padding(.vertical, 3)
         .background(RoundedRectangle(cornerRadius: 6).fill(filled ? (tint ?? Theme.accent).opacity(0.12) : Theme.window))
         .overlay(RoundedRectangle(cornerRadius: 6).stroke(tint.map { $0.opacity(filled ? 0.55 : 0.35) } ?? Theme.line))
+    }
+
+    /// The agent it runs, and the others the conversation could go to.
+    func agentPill(_ a: String) -> some View {
+        let m = model.machine
+        let targets = chatSwitchTargets(store.agentStatus[m] ?? [], current: a)
+        let canSwitch = store.canSwitchAgents(on: m)
+        return Menu {
+            Section("Carry This Conversation To") {
+                ForEach(targets, id: \.name) { t in
+                    if t.current {
+                        Button("✓ \(t.title) — this one") {}.disabled(true)
+                    } else if let why = t.why {
+                        Button("\(t.title) — \(why)") {}.disabled(true)
+                    } else {
+                        Button("\(t.title) — \(t.detail)") { model.switchTo(t.name) }.disabled(!canSwitch || model.move != nil)
+                    }
+                }
+            }
+            if !canSwitch { Text("conch on \(store.label(m)) can't switch agents: reload its server") }
+            if targets.count <= 1 { Text("No other agent here can carry it as a chat") }
+        } label: {
+            HStack(spacing: 5) {
+                Mark(agent: a)
+                Text(store.agentTitle(a)).font(.ui(size: 12, weight: .medium)).foregroundStyle(Theme.text)
+                LucideIcon("chevron-down", color: Theme.muted, size: 9)
+            }
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .background(RoundedRectangle(cornerRadius: 6).fill(Theme.window))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.line))
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .help("Carry this conversation to another agent, when this turn ends")
+        .onAppear { if (store.agentStatus[m] ?? []).isEmpty { store.checkAgents(on: m) } }
     }
 
     func placeholder(_ st: ChatSessionState) -> String {
@@ -2455,5 +2597,41 @@ struct ChatGitHeader: View {
 
     var body: some View {
         ChatGitButton(git: chat.git, open: chat.gitOpen) { chat.gitOpen.toggle() }
+    }
+}
+
+/// Where a chat changed hands: who it went from and to, how, and the way
+/// back.
+struct SwitchDivider: View {
+    @Environment(\.conchTheme) private var look
+    let item: ChatItem
+    @ObservedObject var store: Store
+    let back: (() -> Void)?
+
+    var body: some View {
+        let _ = look
+        let from = item.meta?["from"] ?? "", to = item.meta?["to"] ?? ""
+        HStack(spacing: 10) {
+            Rectangle().fill(Theme.spot.opacity(0.45)).frame(height: 1)
+            HStack(spacing: 6) {
+                Text("⇄").foregroundStyle(Theme.spot)
+                Text("Switched from").foregroundStyle(Theme.text2)
+                Mark(agent: from)
+                Text(store.agentTitle(from)).foregroundStyle(Theme.text)
+                Text("to").foregroundStyle(Theme.text2)
+                Mark(agent: to)
+                Text(store.agentTitle(to)).foregroundStyle(Theme.text)
+                Text(item.meta?["crossed"] == SwitchWay.handoff ? "· handed over as a summary" : "· the conversation carried over").foregroundStyle(Theme.muted)
+                if let at = item.time { Text("· " + chatClock(at)).foregroundStyle(Theme.muted) }
+                if let back { Button("Switch Back", action: back).buttonStyle(.link) }
+            }
+            .font(.ui(size: 12)).lineLimit(1)
+            .padding(.horizontal, 12).padding(.vertical, 4)
+            .background(Capsule().fill(Theme.spot.opacity(0.08)))
+            .overlay(Capsule().stroke(Theme.spot.opacity(0.45)))
+            .fixedSize()
+            Rectangle().fill(Theme.spot.opacity(0.45)).frame(height: 1)
+        }
+        .padding(.vertical, 6)
     }
 }

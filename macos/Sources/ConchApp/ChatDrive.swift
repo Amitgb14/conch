@@ -23,6 +23,8 @@ import ConchKit
 //	restore|rewind|rewindfiles TURN   what Edit from here's buttons call
 //	fork TURN           what Fork from here calls; note says what came of either
 //	paste BYTES         a paste of that much text; unpaste puts the first back
+//	snap PATH           the window, drawn by the app into a PNG
+//	switch AGENT        the agent pill: carry the conversation to AGENT
 //	git …               the git panel: open|close|changes|pr|turn N|branch|rebase|merge|continue|abort|resolve|conflict FILE|take N ours|theirs|both
 //	size W H            the window's size
 @MainActor
@@ -132,6 +134,19 @@ enum ChatDrive {
         case "unpaste":
             if let chat, let f = chat.pastes.keys.first { chat.unpaste(f); return "back as text: \(chat.draft.count) characters" }
             return "no paste"
+        case "snap":
+            // snap PATH: the window drawn into a PNG by the app itself — no
+            // screen recording needed, and it works with the screen locked.
+            guard let w = NSApp.windows.filter({ $0.isVisible && $0.contentView != nil }).max(by: { $0.frame.width < $1.frame.width }),
+                  let v = w.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return "no window" }
+            v.cacheDisplay(in: v.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: arg))
+            return "snapped \(arg)"
+        case "switch":
+            // switch AGENT: the composer's agent pill, choosing AGENT
+            guard let chat else { return "no chat" }
+            chat.switchTo(arg)
+            return "switching to \(arg): move \(String(describing: chat.move))"
         case "git":
             // git open|close|changes|pr|turn N|branch|rebase|merge|continue|abort|resolve|conflict FILE|take N ours|theirs|both
             guard let chat else { return "no chat" }

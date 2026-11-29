@@ -574,6 +574,7 @@ struct SectionForm: View {
                 if !pick(["background"]).isEmpty {
                     BackgroundCard(model: model, section: section, fields: pick(Array(BackgroundCard.keys.dropFirst())))
                 }
+                SwitchAnimationCard()
             case "trackers":
                 if !model.trackersFailure.isEmpty {
                     Text(model.trackersFailure).font(.ui(size: 12)).foregroundStyle(Theme.warn)

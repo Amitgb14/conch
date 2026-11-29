@@ -124,12 +124,43 @@ enum RenderChat {
         rested.turn = 2
         shot(store, dir, "8-done", after, rested)
 
+        // The characters that carry a switch, smooth and in pixels, mid-way.
+        let grid = VStack(spacing: 10) {
+            ForEach([false, true], id: \.self) { px in
+                HStack(spacing: 10) {
+                    ForEach(ChatCharacter.allCases, id: \.self) { c in
+                        VStack(spacing: 4) {
+                            MoveScene(character: c, from: Color(red: 0.85, green: 0.47, blue: 0.34), to: Color(red: 0.06, green: 0.64, blue: 0.5), pixel: px, still: !px)
+                                .frame(width: 300, height: 150)
+                            Text(c.title + (px ? " · pixel" : "")).font(.system(size: 12)).foregroundStyle(.white)
+                        }
+                    }
+                }
+            }
+        }
+        .padding(12).background(Color.black)
+        shotView(dir, "11-characters", AnyView(grid), CGSize(width: 1900, height: 400))
+
         var ended = state
         ended.state = "ended"
         ended.stop = "agent_ended"
         ended.error = "the agent exited (exit status 1): API Error: 529 overloaded"
         shot(store, dir, "6-ended", Array(base.prefix(10)), ended)
         exit(0)
+    }
+
+    static func shotView(_ dir: String, _ name: String, _ view: AnyView, _ size: CGSize) {
+        let host = NSHostingView(rootView: view.noFocusRings())
+        host.frame = NSRect(origin: .zero, size: size)
+        let w = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        w.contentView = host
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return }
+        host.cacheDisplay(in: host.bounds, to: rep)
+        let path = (dir as NSString).appendingPathComponent("chat-\(name).png")
+        try? rep.representation(using: NSBitmapImageRep.FileType.png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+        print(path)
     }
 
     static func shot(_ store: Store, _ dir: String, _ name: String, _ items: [ChatItem], _ state: ChatSessionState, queue: [ChatQueued] = []) {

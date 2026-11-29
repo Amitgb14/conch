@@ -2366,7 +2366,8 @@ struct PaneCard: View {
                 AnswerStrip(store: store, pane: pane, question: q)
             }
             // Where its conversation came from, after a switch.
-            if let text = store.switchBannerText(pane) {
+            // A chat says it with its own divider, in the conversation.
+            if !store.showsChat(pane), let text = store.switchBannerText(pane) {
                 SwitchBannerView(store: store, pane: pane, text: text)
             }
             if store.showsChat(pane) {
