@@ -750,7 +750,7 @@ extension Snapshot {
         let listedHosts = machine == "local" ? savedHosts.filter { ws?.shows(host: $0.host) ?? true } : []
         let idle = idleSavedHosts(listedHosts, panes: panes)
         let cli = cliSections(loose: loose, idle: idle, saved: Set(listedHosts.map(\.host)),
-                              machine: machine, ws: ws, shown: shown, folders: folders)
+                              machine: machine, ws: ws, shown: shown, folders: folders, teams: teams)
         if !cli.isEmpty {
             // Its count is what it lists: panes and saved hosts both.
             top.append(TreeNode(id: "cli:\(machine)", kind: .cli(machine), title: "CLI", badge: "\(loose.count + idle.count)",
@@ -859,7 +859,7 @@ extension Snapshot {
     /// place is settled before any session's (sshSectionRows). A section
     /// with nothing in it, not even an empty folder, is left out.
     func cliSections(loose: [PaneInfo], idle: [SavedHost], saved: Set<String>, machine: String, ws: Workspace?, shown: [PaneInfo],
-                     folders: [String: [Folder]]) -> [TreeNode] {
+                     folders: [String: [Folder]], teams: [AgentTeam] = []) -> [TreeNode] {
         let agents = loose.filter { $0.agent != nil }
         let ssh = loose.filter { $0.agent == nil && $0.isSSH }
         let terms = loose.filter { $0.agent == nil && !$0.isSSH }
@@ -890,7 +890,14 @@ extension Snapshot {
                 let mine = f.claim(panes, taken: &taken)
                 kids.append(folderNode(sec, f, paneForest(mine, machine), count: mine.count))
             }
-            kids += paneForest(panes.filter { !taken.contains($0.id) }, machine)
+            let rest = paneForest(panes.filter { !taken.contains($0.id) }, machine)
+            // CLI's agents under their teams too, as a project's are: an
+            // agent of a project the workspace does not show is listed
+            // here, and its team was nowhere in the workspace's tree.
+            kids += sec == .agents
+                ? byTeam(rest, panes: panes, machine: machine, project: key(machine, "cli"), name: nil, teams: teams,
+                         fold: "m:\(machine)/agents", in: ws)
+                : rest
             section(sec, kids, count: panes.count)
         }
         // SSH: a saved host's folder first, then each folder's own panes.
@@ -931,12 +938,16 @@ extension Snapshot {
     /// any team put on a pane by hand, then "No team" — or as they are
     /// when none of them is in a team, so a project nobody sorted looks
     /// as it always did. Helpers stay under the agent that started them.
-    func byTeam(_ roots: [TreeNode], panes: [PaneInfo], machine: String, project pk: String, name: String,
+    /// name nil: CLI's agents, each in its own project (or none) and
+    /// matched by that; a team is drawn there only with an agent in it,
+    /// since a CLI team row has no project to start a new agent in.
+    func byTeam(_ roots: [TreeNode], panes: [PaneInfo], machine: String, project pk: String, name: String?,
                 teams: [AgentTeam], fold: String, in ws: Workspace? = nil) -> [TreeNode] {
         let byKey = Dictionary(panes.map { (key(machine, $0.id), $0) }, uniquingKeysWith: { a, _ in a })
         func team(_ n: TreeNode) -> String? {
             guard case .agent(let k) = n.kind, let p = byKey[k] else { return nil }
-            return teamFor(teams, set: p.team, project: name, branch: p.branch)
+            let projectName = name ?? p.projectID.flatMap { project($0)?.name }
+            return teamFor(teams, set: p.team, project: projectName, branch: p.branch)
         }
         let placed = roots.map { (node: $0, team: team($0)) }
         guard placed.contains(where: { $0.team != nil }) else { return roots }
@@ -950,6 +961,7 @@ extension Snapshot {
         // or it was made in another workspace: teams are config.toml's, for
         // every workspace, and one made in workspace 2 was offered in 1.
         func belongs(_ t: String) -> Bool {
+            guard let name else { return false } // CLI: only teams with agents here
             if let ws, !ws.shows(team: t) { return false }
             guard let rule = teams.first(where: { $0.name == t }) else { return false }
             return rule.projects.isEmpty || rule.projects.contains { $0.caseInsensitiveCompare(name) == .orderedSame }
