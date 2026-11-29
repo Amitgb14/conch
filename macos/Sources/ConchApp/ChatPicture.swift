@@ -88,6 +88,14 @@ struct ChatMediaView: View {
             ChatMediaProbe(media: media)
         case .page:
             ChatPageView(path: media.path)
+        case .table:
+            ChatTableView(path: media.path)
+        case .office:
+            ChatQuickLook(path: media.path)
+        case .json:
+            ChatJSONView(path: media.path)
+        case .database:
+            ChatDatabaseView(path: media.path)
         }
     }
 }

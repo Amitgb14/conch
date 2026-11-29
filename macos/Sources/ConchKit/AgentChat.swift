@@ -1331,7 +1331,9 @@ public struct ChatMedia: Equatable, Sendable {
     /// asked of its server only when the person asks to see it.
     /// page: an HTML file on this disk — an interactive chart (Plotly,
     /// Bokeh, Vega) as tools save one — shown live.
-    public enum Kind: Equatable, Sendable { case image, video, audio, document, unknown, page }
+    /// table: CSV or TSV; office: what Quick Look draws (spreadsheets,
+    /// documents, slides); json; database: SQLite.
+    public enum Kind: Equatable, Sendable { case image, video, audio, document, unknown, page, table, office, json, database }
     /// A file's path, or a URL when online.
     public var path: String
     public var kind: Kind
@@ -1405,8 +1407,13 @@ public func chatMedia(in text: String, cwd: String?, home: String) -> [ChatMedia
         "mp3": .audio, "wav": .audio, "m4a": .audio,
         "pdf": .document,
         "html": .page, "htm": .page,
+        "csv": .table, "tsv": .table,
+        "xlsx": .office, "xls": .office, "numbers": .office, "docx": .office, "doc": .office, "pages": .office,
+        "pptx": .office, "ppt": .office, "key": .office, "rtf": .office, "odt": .office, "ods": .office,
+        "json": .json, "jsonl": .json, "ndjson": .json,
+        "sqlite": .database, "sqlite3": .database, "db": .database,
     ]
-    guard let re = try? NSRegularExpression(pattern: #"(?:!\[[^\]]*\]\(([^)\s]+)\))|((?:~/|/|\.{0,2}/?)?[A-Za-z0-9_@%+.\-/]+\.[A-Za-z0-9]{2,4})"#) else { return [] }
+    guard let re = try? NSRegularExpression(pattern: #"(?:!\[[^\]]*\]\(([^)\s]+)\))|((?:~/|/|\.{0,2}/?)?[A-Za-z0-9_@%+.\-/]+\.[A-Za-z0-9]{2,7})"#) else { return [] }
     var found: [(at: Int, media: ChatMedia)] = []
     var seen = Set<String>()
     let ns = text as NSString
@@ -1459,4 +1466,183 @@ public enum ChatZoom {
     public static func zoomIn(_ z: Double) -> Double { steps.first { $0 > z + 0.001 } ?? steps.last! }
     public static func zoomOut(_ z: Double) -> Double { steps.last { $0 < z - 0.001 } ?? steps.first! }
     public static func label(_ z: Double) -> String { "\(Int((z * 100).rounded()))%" }
+}
+
+/// CSV (or TSV) as rows: quoted fields may hold the separator, newlines
+/// and doubled quotes; a trailing newline adds no row.
+public func chatCSV(_ text: String, separator: Character) -> [[String]] {
+    var rows: [[String]] = []
+    var row: [String] = []
+    var field = ""
+    var quoted = false
+    var chars = Array(text)
+    // "\r\n" is one Character to Swift.
+    if chars.last == "\n" || chars.last == "\r\n" { chars.removeLast() }
+    if chars.last == "\r" { chars.removeLast() }
+    if chars.isEmpty { return [] }
+    var i = 0
+    while i < chars.count {
+        let c = chars[i]
+        if quoted {
+            if c == "\"" {
+                if i + 1 < chars.count, chars[i + 1] == "\"" { field.append("\""); i += 1 } else { quoted = false }
+            } else {
+                field.append(c)
+            }
+        } else if c == "\"" && field.isEmpty {
+            quoted = true
+        } else if c == separator {
+            row.append(field); field = ""
+        } else if c == "\n" || c == "\r\n" {
+            row.append(field); field = ""
+            rows.append(row); row = []
+        } else if c == "\r" {
+            // a lone CR, or the CR of CRLF read as two
+        } else {
+            field.append(c)
+        }
+        i += 1
+    }
+    row.append(field)
+    rows.append(row)
+    return rows
+}
+
+/// The rows under the header sorted by a column: numbers as numbers, then
+/// the rest as text.
+public func chatSortRows(_ rows: [[String]], column: Int, ascending: Bool) -> [[String]] {
+    guard let head = rows.first, column >= 0, column < head.count else { return rows }
+    let body = rows.dropFirst().sorted { a, b in
+        let x = column < a.count ? a[column] : "", y = column < b.count ? b[column] : ""
+        let less: Bool
+        switch (Double(x), Double(y)) {
+        case let (p?, q?): less = p < q
+        case (.some, nil): less = true
+        case (nil, .some): less = false
+        default: less = x.localizedStandardCompare(y) == .orderedAscending
+        }
+        return ascending ? less : !less && x != y
+    }
+    return [head] + body
+}
+
+/// A JSON value as a tree to fold: its key, a one-line summary, and its
+/// children, in the file's own order. JSON Lines (one value a line) is a
+/// list of lines.
+public struct ChatJSONNode: Identifiable, Sendable {
+    public var id: String
+    public var key: String
+    public var summary: String
+    public var children: [ChatJSONNode]
+
+    public static func parse(_ data: Data) -> ChatJSONNode? {
+        let bytes = [UInt8](data)
+        var r = JSONReader(b: bytes)
+        if let n = r.value(key: "", path: "$"), r.atEnd() { return n }
+        // JSON Lines.
+        var kids: [ChatJSONNode] = []
+        var lineNo = 0
+        for line in bytes.split(separator: UInt8(ascii: "\n")) {
+            var lr = JSONReader(b: Array(line))
+            lr.space()
+            if lr.atEnd() { continue }
+            lineNo += 1
+            guard let n = lr.value(key: String(lineNo), path: "$\(lineNo)"), lr.atEnd() else { return nil }
+            kids.append(n)
+        }
+        guard !kids.isEmpty else { return nil }
+        return ChatJSONNode(id: "$", key: "", summary: "[\(kids.count) lines]", children: kids)
+    }
+}
+
+/// A small JSON reader that keeps an object's keys in order.
+struct JSONReader {
+    let b: [UInt8]
+    var i = 0
+    var depth = 0
+
+    mutating func space() { while i < b.count, [0x20, 0x09, 0x0A, 0x0D].contains(b[i]) { i += 1 } }
+    mutating func atEnd() -> Bool { space(); return i >= b.count }
+
+    mutating func value(key: String, path: String) -> ChatJSONNode? {
+        space()
+        guard i < b.count, depth < 200 else { return nil }
+        switch b[i] {
+        case UInt8(ascii: "{"):
+            i += 1; depth += 1; defer { depth -= 1 }
+            var kids: [ChatJSONNode] = []
+            space()
+            if i < b.count, b[i] == UInt8(ascii: "}") { i += 1; return ChatJSONNode(id: path, key: key, summary: "{0 keys}", children: []) }
+            while true {
+                space()
+                guard let k = string() else { return nil }
+                space()
+                guard i < b.count, b[i] == UInt8(ascii: ":") else { return nil }
+                i += 1
+                guard let v = value(key: k, path: path + "." + k) else { return nil }
+                kids.append(v)
+                space()
+                guard i < b.count else { return nil }
+                if b[i] == UInt8(ascii: ",") { i += 1; continue }
+                if b[i] == UInt8(ascii: "}") { i += 1; break }
+                return nil
+            }
+            return ChatJSONNode(id: path, key: key, summary: "{\(kids.count) \(kids.count == 1 ? "key" : "keys")}", children: kids)
+        case UInt8(ascii: "["):
+            i += 1; depth += 1; defer { depth -= 1 }
+            var kids: [ChatJSONNode] = []
+            space()
+            if i < b.count, b[i] == UInt8(ascii: "]") { i += 1; return ChatJSONNode(id: path, key: key, summary: "[0 items]", children: []) }
+            while true {
+                guard let v = value(key: String(kids.count), path: path + "[\(kids.count)]") else { return nil }
+                kids.append(v)
+                space()
+                guard i < b.count else { return nil }
+                if b[i] == UInt8(ascii: ",") { i += 1; continue }
+                if b[i] == UInt8(ascii: "]") { i += 1; break }
+                return nil
+            }
+            return ChatJSONNode(id: path, key: key, summary: "[\(kids.count) \(kids.count == 1 ? "item" : "items")]", children: kids)
+        case UInt8(ascii: "\""):
+            guard let s = string() else { return nil }
+            return ChatJSONNode(id: path, key: key, summary: "\"" + (s.count > 200 ? String(s.prefix(200)) + "…" : s) + "\"", children: [])
+        default:
+            let start = i
+            while i < b.count, !",]} \t\r\n".utf8.contains(b[i]) { i += 1 }
+            guard let word = String(bytes: b[start..<i], encoding: .utf8), !word.isEmpty else { return nil }
+            guard ["true", "false", "null"].contains(word) || Double(word) != nil else { return nil }
+            return ChatJSONNode(id: path, key: key, summary: word, children: [])
+        }
+    }
+
+    /// A string at i, its escapes read.
+    mutating func string() -> String? {
+        guard i < b.count, b[i] == UInt8(ascii: "\"") else { return nil }
+        let start = i
+        i += 1
+        var escaped = false
+        while i < b.count {
+            if escaped { escaped = false } else if b[i] == UInt8(ascii: "\\") { escaped = true } else if b[i] == UInt8(ascii: "\"") { break }
+            i += 1
+        }
+        guard i < b.count else { return nil }
+        i += 1
+        return (try? JSONSerialization.jsonObject(with: Data(b[start..<i]), options: [.fragmentsAllowed])) as? String
+    }
+}
+
+/// A fenced block drawn as a diagram rather than code: Mermaid's.
+public func chatIsDiagram(_ fence: String) -> Bool { fence.lowercased() == "mermaid" }
+
+/// The page that draws a Mermaid diagram: its text escaped so it cannot
+/// be markup of the page, mermaid pinned and strict.
+public func chatDiagramHTML(_ code: String, dark: Bool) -> String {
+    let esc = code.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
+    return """
+    <!doctype html><meta charset="utf-8">
+    <style>html,body{margin:0;background:transparent}body{display:flex;justify-content:center;padding:12px}</style>
+    <pre class="mermaid">\(esc)</pre>
+    <script src="https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js"></script>
+    <script>mermaid.initialize({ startOnLoad: true, theme: '\(dark ? "dark" : "default")', securityLevel: 'strict' });</script>
+    """
 }

@@ -2,6 +2,7 @@ import AppKit
 import ConchKit
 import ImageIO
 import SwiftUI
+import WebKit
 import UniformTypeIdentifiers
 
 /// An agent's conversation, read from what it saves (agent.chat), kept up
@@ -1300,6 +1301,10 @@ struct CodeBlock: View {
     let code: String
     @State private var copied = false
     @State private var unfolded = false
+    /// A Mermaid block: drawn, or its code.
+    @State private var drawn = true
+    @State private var large = false
+    @Environment(\.colorScheme) private var scheme
 
     /// The code coloured as the editor colours it, by the fence's language.
     func coloured(_ s: String) -> AttributedString {
@@ -1324,6 +1329,11 @@ struct CodeBlock: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(language.isEmpty ? "code" : language).font(.ui(size: 10.5, design: .monospaced)).foregroundStyle(Theme.muted)
+                if chatIsDiagram(language) {
+                    Picker("", selection: $drawn) { Text("Diagram").tag(true); Text("Code").tag(false) }
+                        .pickerStyle(.segmented).labelsHidden().fixedSize().controlSize(.mini)
+                    if drawn { Button("Larger") { large = true }.buttonStyle(.link).font(.ui(size: 10.5)) }
+                }
                 Spacer()
                 Button {
                     NSPasteboard.general.clearContents()
@@ -1337,6 +1347,9 @@ struct CodeBlock: View {
             }
             .padding(.horizontal, 10).padding(.vertical, 4)
             Rectangle().fill(Theme.line).frame(height: 1)
+            if chatIsDiagram(language) && drawn {
+                DiagramBox(html: chatDiagramHTML(code, dark: scheme == .dark)).frame(height: 320)
+            } else {
             let fold = codeFold(code)
             ScrollView(.horizontal) {
                 Text(coloured(unfolded ? code : fold.shown)).font(.ui(size: 12, design: .monospaced)).foregroundStyle(Theme.text)
@@ -1348,6 +1361,20 @@ struct CodeBlock: View {
                     .buttonStyle(.plain).font(.ui(size: 11)).foregroundStyle(Theme.text2)
                     .padding(.horizontal, 10).padding(.vertical, 5)
             }
+            }
+        }
+        .sheet(isPresented: $large) {
+            VStack(spacing: 0) {
+                HStack {
+                    Text("Diagram").font(.ui(size: 13)).foregroundStyle(Theme.text)
+                    Spacer()
+                    Button("Close") { large = false }.keyboardShortcut(.cancelAction)
+                }
+                .padding(12)
+                DiagramBox(html: chatDiagramHTML(code, dark: scheme == .dark))
+            }
+            .frame(minWidth: 900, idealWidth: 1100, minHeight: 600, idealHeight: 800)
+            .background(Theme.window).noFocusRings()
         }
         .background(RoundedRectangle(cornerRadius: Theme.style == .jetbrains ? 4 : 7).fill(Theme.well))
         .overlay(RoundedRectangle(cornerRadius: Theme.style == .jetbrains ? 4 : 7).stroke(Theme.line))
@@ -1598,4 +1625,17 @@ extension NSTextView {
         get { (value(forKey: "placeholderString") as? String) ?? "" }
         set { setValue(newValue, forKey: "placeholderString") }
     }
+}
+
+/// A diagram's page in a web view of its own, pinch to zoom.
+struct DiagramBox: NSViewRepresentable {
+    let html: String
+    func makeNSView(context: Context) -> WKWebView {
+        let w = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        w.setValue(false, forKey: "drawsBackground")
+        w.allowsMagnification = true
+        w.loadHTMLString(html, baseURL: URL(string: "https://localhost/"))
+        return w
+    }
+    func updateNSView(_ w: WKWebView, context: Context) {}
 }

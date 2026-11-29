@@ -702,3 +702,53 @@ private func step(_ id: String, _ parent: String, _ title: String, _ status: Str
     #expect(m.map(\.path) == ["/w/chart.html", "/tmp/x/report.htm"])
     #expect(m.allSatisfy { $0.kind == .page })
 }
+
+@Test func chatMediaDevFiles() {
+    let m = chatMedia(in: "See out/sales.csv, data.tsv, report.xlsx, plan.numbers, notes.docx, conf.json, app.sqlite and dev.db", cwd: "/w", home: "/h")
+    #expect(m.map(\.kind) == [.table, .table, .office, .office, .office, .json, .database, .database])
+}
+
+@Test func chatCSVParses() {
+    let rows = chatCSV("name,qty,note\n\"Widget, large\",3,\"says \"\"hi\"\"\"\nBolt,10,\n\"multi\nline\",1,x\r\n", separator: ",")
+    #expect(rows == [["name", "qty", "note"], ["Widget, large", "3", "says \"hi\""], ["Bolt", "10", ""], ["multi\nline", "1", "x"]])
+    #expect(chatCSV("a\tb\n1\t2", separator: "\t") == [["a", "b"], ["1", "2"]])
+    #expect(chatCSV("", separator: ",").isEmpty)
+    // Numbers sort as numbers, the rest as text; a header stays on top.
+    let sorted = chatSortRows([["n"], ["10"], ["9"], ["x"]], column: 0, ascending: true)
+    #expect(sorted == [["n"], ["9"], ["10"], ["x"]])
+    #expect(chatSortRows([["n"], ["1"], ["2"]], column: 0, ascending: false) == [["n"], ["2"], ["1"]])
+    #expect(chatSortRows([["n"]], column: 3, ascending: true) == [["n"]])
+}
+
+@Test func chatJSONTree() throws {
+    let n = try #require(ChatJSONNode.parse(Data(#"{"name":"conch","tags":["a","b"],"n":3,"ok":true,"x":null}"#.utf8)))
+    #expect(n.summary == "{5 keys}")
+    #expect(n.children.map(\.key) == ["name", "tags", "n", "ok", "x"])
+    #expect(n.children.map(\.summary) == ["\"conch\"", "[2 items]", "3", "true", "null"])
+    #expect(n.children[1].children.map(\.key) == ["0", "1"])
+    #expect(ChatJSONNode.parse(Data("not json".utf8)) == nil)
+    // JSON Lines: each line a node.
+    let l = try #require(ChatJSONNode.parse(Data("{\"a\":1}\n{\"a\":2}\n".utf8)))
+    #expect(l.summary == "[2 lines]")
+}
+
+@Test func chatSQLiteReads() throws {
+    let path = NSTemporaryDirectory() + "conch-test-\(UUID().uuidString).db"
+    defer { try? FileManager.default.removeItem(atPath: path) }
+    try ChatSQLite.execForTest(path: path, sql: "CREATE TABLE users(id INTEGER, name TEXT); INSERT INTO users VALUES(1,'ada'),(2,'bo'); CREATE TABLE empty(x);")
+    let db = try ChatSQLite(path: path)
+    #expect(db.tables() == ["empty", "users"])
+    let r = db.rows(table: "users", limit: 1)
+    #expect(r.columns == ["id", "name"] && r.rows == [["1", "ada"]] && r.total == 2)
+    #expect(db.rows(table: "nope\"; DROP", limit: 5).rows.isEmpty)
+    #expect(throws: (any Error).self) { try ChatSQLite(path: path + ".missing") }
+}
+
+@Test func chatDiagramPage() {
+    #expect(chatIsDiagram("mermaid") && chatIsDiagram("Mermaid") && !chatIsDiagram("go") && !chatIsDiagram(""))
+    let html = chatDiagramHTML("graph TD\n  A[<b>x</b>] --> B & C", dark: true)
+    // The diagram's text cannot become markup of the page.
+    #expect(html.contains("A[&lt;b&gt;x&lt;/b&gt;] --&gt; B &amp; C") && !html.contains("<b>x</b>"))
+    #expect(html.contains("mermaid@11.4.1") && html.contains("theme: 'dark'") && html.contains("securityLevel: 'strict'"))
+    #expect(chatDiagramHTML("graph TD", dark: false).contains("theme: 'default'"))
+}
