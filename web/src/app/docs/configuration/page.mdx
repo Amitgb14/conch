@@ -170,7 +170,8 @@ background_fireworks = true # fireworks over the scene when a pull request merge
 ports = true           # the ports a pane's programs listen on, in its header
 scratch_key = false    # option-space shows the scratch layer with Conch.app in the background
 prefix_keys = true     # the TUI's prefix keys ([keys]) in the app's panes too
-check_updates = true   # Conch.app asks GitHub daily for a newer release of itself
+check_updates = true   # Conch.app asks GitHub for a newer release of itself, at launch and hourly
+update_check_hours = 1 # how many hours apart it asks, 1 to 168
 auto_update = false    # and installs it without asking, to run from the next launch
 text_size = 100        # the window's own text, in percent (80–160); ⇧⌘+ / ⇧⌘− step it
 font_size = 14         # the terminal's font in every pane, in points (9–28); ⌘+ / ⌘− step it
@@ -363,7 +364,8 @@ How the [Mac app](/docs/mac-app) draws its window — **Settings → Mac App**, 
 | `ports` | `true` | the TCP ports a pane's programs listen on, in its header — a click opens one in the browser, or on another machine copies the ssh tunnel to it |
 | `scratch_key` | `false` | option-space shows the scratch layer from anywhere, Conch.app in the background or not, as Ghostty's quick terminal does; off, it works in the window only |
 | `prefix_keys` | `true` | `[keys] prefix` and the keys after it work in the app's panes as in the TUI, from the same table; off, the prefix goes to the program |
-| `check_updates` | `true` | Conch.app asks GitHub once a day whether a newer release of itself is out and says so in the status bar; **Conch → Check for Updates…** asks now. `[update]` is the command line's. A build from source never asks |
+| `check_updates` | `true` | Conch.app asks GitHub whether a newer release of itself is out — at every launch, then every `update_check_hours` — and says so in the status bar and once in a notification (again if installing it failed); **Conch → Check for Updates…** asks now. `[update]` is the command line's. A build from source never asks |
+| `update_check_hours` | `1` | how many hours apart the app asks, 1 to 168 (a week); each asking is one small request to GitHub |
 | `auto_update` | `false` | install that release as soon as the check finds one — downloaded, verified (checksum, signature, Team ID, notarization) and put in place of the app — to run from the next launch; off, the app asks first |
 | `text_size` | `100` | the window's own text — the sidebar, tabs, the git tab, the status bar — in percent, 80 to 160; **View → Bigger / Smaller Window Text** (⇧⌘+ / ⇧⌘−) steps it through 80, 90, 100, 110, 125, 140, 160 and ⌃⇧⌘0 puts it back, writing it here. The sidebar widens with it |
 | `icons` | `""` | the icons beside each section of Settings and each row of the window's sidebar (machines, workspace, projects, branches, terminals, Sessions and Files; agents keep their own marks): `""` Lucide's outlines, or the Mac's own SF Symbols, `"sf"` in line or `"sf-fill"` filled. Chosen in **Settings → Appearance → Icons**, from a card of each set's icons: the pointer on one shows it in the sidebar, a click chooses it |

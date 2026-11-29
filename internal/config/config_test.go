@@ -330,9 +330,9 @@ func TestAppUpdateSettings(t *testing.T) {
 	if a := (AppCfg{}); !a.ChecksUpdates() || a.AutoUpdate {
 		t.Fatalf("defaults: %+v", a)
 	}
-	os.WriteFile(filepath.Join(home, "config.toml"), []byte("[app]\ncheck_updates = false\nauto_update = true\n"), 0o644)
+	os.WriteFile(filepath.Join(home, "config.toml"), []byte("[app]\ncheck_updates = false\nauto_update = true\nupdate_check_hours = 6\n"), 0o644)
 	got, err := Load()
-	if err != nil || got.App.ChecksUpdates() || !got.App.AutoUpdate {
+	if err != nil || got.App.ChecksUpdates() || !got.App.AutoUpdate || got.App.UpdateCheckHours != 6 {
 		t.Fatalf("read: %+v %v", got.App, err)
 	}
 	if err := Save(Default()); err != nil {
@@ -341,6 +341,19 @@ func TestAppUpdateSettings(t *testing.T) {
 	b, _ := os.ReadFile(filepath.Join(home, "config.toml"))
 	if strings.Contains(string(b), "check_updates") || strings.Contains(string(b), "auto_update") {
 		t.Fatalf("default config wrote them:\n%s", b)
+	}
+	// update_check_hours is written as 0 (the encoder keeps a zero number,
+	// as it does text_size), which the app reads as every hour.
+	if cfg, err := Load(); err != nil || cfg.App.UpdateCheckHours != 0 {
+		t.Fatalf("default read back: %+v %v", cfg.App, err)
+	}
+	// Kept through a save, as the settings page writes it.
+	t.Setenv("CONCH_HOME", t.TempDir())
+	if err := Save(got); err != nil {
+		t.Fatal(err)
+	}
+	if again, err := Load(); err != nil || again.App.UpdateCheckHours != 6 {
+		t.Fatalf("after save: %+v %v", again.App, err)
 	}
 }
 
