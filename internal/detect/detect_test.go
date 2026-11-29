@@ -508,3 +508,61 @@ func TestCodexHookWorkingFollowsTheScreen(t *testing.T) {
 		t.Fatalf("after Interrupt: %+v", s)
 	}
 }
+
+// A permission hook says the agent waits, and nothing says when it stops
+// if nobody types into the pane: auto mode approves it, or it is answered
+// somewhere conch does not see, and a long tool then runs with no hook
+// until it ends. The screen showing work again retires the hook's
+// "blocked", or the app's waiting card stayed up over an agent at work.
+func TestTrackerHookBlockedRetiredByWork(t *testing.T) {
+	tr := NewTracker(manifests(t), "")
+	tr.Hook(HookEvent{Event: "PermissionRequest"}, t0)
+	// The hook comes before the dialog is drawn, while the spinner is
+	// still on screen: not yet a sign the question was answered.
+	tr.Observe(obs(t0, claudeProc, false, "✢ Effecting… (32s · ↓ 1.5k tokens)"))
+	if s := tr.Status(); s.State != StateBlocked {
+		t.Fatalf("spinner left from before the hook: want blocked, got %+v", s)
+	}
+	tr.Observe(obs(t0.Add(time.Second), claudeProc, false, "Do you want to proceed?", "❯ 1. Yes"))
+	if s := tr.Status(); s.State != StateBlocked {
+		t.Fatalf("dialog: %+v", s)
+	}
+	// Answered, and the tool runs: working, with no hook to say so.
+	tr.Observe(obs(t0.Add(5*time.Second), claudeProc, false, "✢ Running… (3s · ↓ 1.5k tokens)"))
+	if s := tr.Status(); s.State != StateWorking {
+		t.Fatalf("at work again: want working, got %+v", s)
+	}
+	// And it stays retired when the spinner goes between frames.
+	tr.Observe(obs(t0.Add(6*time.Second), claudeProc, false, "⎿ output"))
+	if s := tr.Status(); s.State == StateBlocked {
+		t.Fatalf("blocked came back: %+v", s)
+	}
+
+	// A dialog conch has no rule for: the hook alone says it waits, and
+	// an idle screen says nothing against it.
+	tr2 := NewTracker(manifests(t), "")
+	tr2.Hook(HookEvent{Event: "PermissionRequest"}, t0)
+	tr2.Observe(obs(t0.Add(10*time.Second), claudeProc, false, "a question conch has no rule for"))
+	if s := tr2.Status(); s.State != StateBlocked {
+		t.Fatalf("unrecognised dialog: want blocked, got %+v", s)
+	}
+}
+
+// The same for a program that reports its own state (OSC 7501): working,
+// said after the hook asked, is the question answered.
+func TestTrackerHookBlockedRetiredByProgram(t *testing.T) {
+	tr := NewTracker(manifests(t), "")
+	tr.Hook(HookEvent{Event: "PermissionRequest"}, t0)
+	o := obs(t0.Add(time.Second), claudeProc, false, "a question conch has no rule for")
+	o.Program = &ProgramReport{State: "working", At: t0.Add(-time.Second)}
+	tr.Observe(o)
+	if s := tr.Status(); s.State != StateBlocked {
+		t.Fatalf("report older than the hook: want blocked, got %+v", s)
+	}
+	o = obs(t0.Add(3*time.Second), claudeProc, false, "tool output")
+	o.Program = &ProgramReport{State: "working", At: t0.Add(2 * time.Second)}
+	tr.Observe(o)
+	if s := tr.Status(); s.State != StateWorking {
+		t.Fatalf("working reported after the hook: want working, got %+v", s)
+	}
+}
