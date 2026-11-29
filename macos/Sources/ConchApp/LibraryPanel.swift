@@ -187,9 +187,7 @@ final class LibraryModel: ObservableObject {
             : lib.skills.first { $0.name == name }?.agents.contains(agent) == true
     }
 
-    func agentName(_ a: String) -> String {
-        ["claude": "Claude Code", "codex": "Codex", "gemini": "Gemini CLI", "opencode": "OpenCode", "devin": "Devin"][a] ?? a
-    }
+    func agentName(_ a: String) -> String { agentTitle(a) }
 }
 
 /// The server form's fields; old is the name being edited, nil when new.
@@ -411,19 +409,56 @@ struct LibraryPanel: View {
     }
 }
 
-/// Ticks for the agents a server or skill is given to.
+/// Ticks for the agents a server or skill is given to: "Give it to", how
+/// many are ticked and All/None, then the agents down columns
+/// (agentTickColumns), each its mark and whole name — laid across one
+/// line they ran off the sheet and were cut off.
 struct AgentTicks: View {
+    @Environment(\.conchTheme) private var look
     let agents: [String]
     @Binding var on: Set<String>
     let name: (String) -> String
 
     var body: some View {
-        HStack(spacing: 12) {
-            ForEach(agents, id: \.self) { a in
-                Toggle(name(a), isOn: Binding(get: { on.contains(a) }, set: { if $0 { on.insert(a) } else { on.remove(a) } }))
-                    .toggleStyle(.checkbox)
+        let _ = look
+        let ticked = agents.filter(on.contains).count
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Text("Give it to").font(.ui(size: 12, weight: .medium))
+                Text("\(ticked) of \(agents.count)").font(.ui(size: 11.5)).foregroundStyle(Theme.muted)
+                Spacer()
+                Button("All") { on.formUnion(agents) }.buttonStyle(.link).font(.ui(size: 11.5))
+                    .disabled(ticked == agents.count)
+                Button("None") { on.subtract(agents) }.buttonStyle(.link).font(.ui(size: 11.5))
+                    .disabled(ticked == 0)
+            }
+            if agents.isEmpty {
+                Text("No agents on this machine yet.").font(.ui(size: 11.5)).foregroundStyle(Theme.muted)
+            } else {
+                HStack(alignment: .top, spacing: 16) {
+                    ForEach(Array(agentTickColumns(agents).enumerated()), id: \.offset) { _, column in
+                        VStack(alignment: .leading, spacing: 6) {
+                            ForEach(column, id: \.self) { a in row(a) }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
             }
         }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.raise))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line))
+    }
+
+    func row(_ a: String) -> some View {
+        Toggle(isOn: Binding(get: { on.contains(a) }, set: { if $0 { on.insert(a) } else { on.remove(a) } })) {
+            HStack(spacing: 6) {
+                Mark(agent: a)
+                Text(name(a)).font(.ui(size: 12.5)).lineLimit(1).fixedSize()
+            }
+        }
+        .toggleStyle(.checkbox)
+        .help(name(a))
     }
 }
 
@@ -452,7 +487,6 @@ struct ServerFormView: View {
                 }
                 Toggle("The URL speaks SSE rather than streamable HTTP", isOn: $form.sse)
             }
-            Text("Give it to").font(.ui(size: 12, weight: .medium))
             AgentTicks(agents: agents, on: $form.agents, name: model.agentName)
             if model.takesTokens {
                 Text(model.canKeepTokens
@@ -613,7 +647,6 @@ struct SkillFormView: View {
                     TextField("Name", text: $form.name, prompt: Text("the folder's name"))
                 }
             }
-            Text("Give it to").font(.ui(size: 12, weight: .medium))
             AgentTicks(agents: agents, on: $form.agents, name: model.agentName)
             if !problem.isEmpty { Text(problem).font(.ui(size: 11.5)).foregroundStyle(Theme.err).fixedSize(horizontal: false, vertical: true) }
             HStack {

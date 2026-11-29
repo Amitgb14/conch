@@ -507,3 +507,14 @@ extension LibraryServer {
             || (args ?? []).contains { $0.contains(named) }
     }
 }
+
+/// The agents of a "Give it to" list, as the columns they are drawn in,
+/// each filled top to bottom: one column for up to four, two for up to
+/// eight, then three that grow longer. Laid across a single line they
+/// ran off the sheet's edge and the names were cut off.
+public func agentTickColumns(_ agents: [String]) -> [[String]] {
+    guard !agents.isEmpty else { return [] }
+    let columns = agents.count <= 4 ? 1 : agents.count <= 8 ? 2 : 3
+    let rows = (agents.count + columns - 1) / columns
+    return stride(from: 0, to: agents.count, by: rows).map { Array(agents[$0..<min($0 + rows, agents.count)]) }
+}
