@@ -10,7 +10,13 @@ Each machine runs its own conch server, so its agents keep working when your lap
 
 conch probes the machine over ssh, installs itself to `~/.local/bin/conch` there if it is missing or older, and connects.
 
-**How:** press `M` in the TUI, or:
+**In Conch.app:**
+
+1. Press ⇧⌘M (**File → Add Machine…**).
+2. Type the **SSH target** (an alias, `user@host`) and an optional **Label**, then click **Add**.
+3. A terminal shows the install; the machine then appears in the sidebar.
+
+**In the TUI:** press `M`, or:
 
 ```sh
 conch machine add gpu-box      # an alias from ~/.ssh/config, user@host or ssh://user@host:port
@@ -51,7 +57,7 @@ No machine of your own? A [sandbox](/docs/sandboxes) is one made in the cloud.
 
 Connections to other machines are compressed, since they mostly carry pane frames.
 
-**How:** turn it off with **Settings → Agents → Compress what a machine's panes send**. It applies to connections the next conch you start opens.
+**How:** turn it off with **Settings → Agents → Compress what a machine's panes send** (Conch.app: **Settings → Remote Machines → Don't compress ssh**). It applies to connections the next conch you start opens.
 
 ## Dropping files on a remote pane
 
@@ -79,7 +85,7 @@ Move a task to a machine that stays up. conch finds or clones the project there,
 
 Moves every task worktree, its agents and their conversations at once; a project with no origin is copied whole. Uncommitted changes in the main checkout and terminals stay here.
 
-**How:** `T` on a project's row, right-click → **Move to another machine…** in Conch.app, or:
+**How:** `T` on a project's row, right-click → **Move to Another Machine…** in Conch.app, or:
 
 ```sh
 conch project move daos -to busybox        # -plan to see what would move, -y not to be asked
