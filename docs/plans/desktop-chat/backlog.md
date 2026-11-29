@@ -138,8 +138,13 @@ does.
       latest turn's line when it failed, was stopped or its agent ended
       (`chatRetry`: its own message, not a steer). Live: Codex out of
       quota, Retry sent "Say ok." again as turn 2.*
-- [ ] **Drafts kept**: what is half-written in a chat's box stays there
-      across switching chats and the app starting again.
+- [x] **Drafts kept**: what is half-written in a chat's box stays there
+      across switching chats and the app starting again. *Done
+      2026-11-29: kept by conversation (agent and session — a pane's id
+      is given again after a server restart), following the chat to a new
+      one at a switch or /clear, forgotten when sent or emptied, a month
+      at most (`ChatDrafts`). Live: typed, the app started again, the
+      text back in the box.*
 - [ ] **Export a chat** as Markdown: copied or saved, each turn's
       question, answer and the files it changed.
 - [ ] **Find across every chat**: one search over all the chats'

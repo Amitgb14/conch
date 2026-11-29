@@ -75,6 +75,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        var drafts = ChatDrafts()
+        drafts.prune() // chats' half-written messages, a month at most
         NSApp.setActivationPolicy(.regular)
         #if DEBUG
         ChatDrive.start(store)

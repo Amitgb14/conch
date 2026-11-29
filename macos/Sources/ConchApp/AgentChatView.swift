@@ -23,7 +23,7 @@ final class AgentChatSession: ObservableObject {
     /// Which answers say who gave them (chatAgentMarks), worked out once a
     /// change rather than at each row.
     private(set) var marks: [String: String] = [:]
-    @Published var draft = ""
+    @Published var draft = "" { didSet { keepDraft() } }
     @Published var error = ""
     /// Said under the composer: why a message was queued, a refusal.
     @Published var note = ""
@@ -32,7 +32,40 @@ final class AgentChatSession: ObservableObject {
     /// Turns whose work is folded away under their footer.
     @Published var folded: Set<Int> = []
     /// Files on the message being written: absolute paths on this Mac.
-    @Published var files: [String] = []
+    @Published var files: [String] = [] { didSet { keepDraft() } }
+    /// The conversation a draft is kept under, once the chat names it, and
+    /// whether its draft was put back.
+    private var draftKey: String?
+    private var draftRestored = false
+
+    /// Keeps what is half-written, by conversation, for the app's next run.
+    private func keepDraft() {
+        guard let k = draftKey, draftRestored else { return }
+        var d = ChatDrafts()
+        d.save(ChatDraft(text: draft, files: files), for: k)
+    }
+
+    /// Once the chat names its conversation: the draft kept for it, unless
+    /// something is typed already.
+    private func restoreDraft() {
+        guard let s = t.state.session, !s.isEmpty else { return }
+        let k = (t.state.agent ?? "") + "-" + s
+        if draftRestored, let old = draftKey, old != k {
+            // The chat took another conversation (a switch, /clear): the
+            // draft goes with it rather than staying with the one it left.
+            var d = ChatDrafts()
+            d.move(from: old, to: k)
+            draftKey = k
+            return
+        }
+        guard !draftRestored else { return }
+        draftKey = k
+        draftRestored = true
+        if draft.isEmpty, files.isEmpty, let d = ChatDrafts().draft(for: draftKey!) {
+            draft = d.text
+            files = d.files
+        }
+    }
     /// Of those, the long pastes made files, with their text, so a chip
     /// can put one back as text.
     @Published var pastes: [String: String] = [:]
@@ -119,6 +152,7 @@ final class AgentChatSession: ObservableObject {
         let waitingBefore = t.waiting.first?.id
         guard t.apply(b) else { return }
         objectWillChange.send()
+        restoreDraft()
         marks = t.switched ? chatAgentMarks(t.list, current: t.state.agent) : [:]
         if t.waiting.first?.id != waitingBefore {
             // Something new asks: its first choice highlighted, its first question shown.

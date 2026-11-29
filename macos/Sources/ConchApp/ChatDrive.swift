@@ -144,6 +144,10 @@ enum ChatDrive {
                 return "editing \(id): \(text)"
             }
             return "would edit: \(String(describing: chatLastEdit(queue: chat.t.queue, items: chat.t.list)))"
+        case "draft":
+            // what is in the box
+            guard let chat else { return "no chat" }
+            return "draft: \(chat.draft) files: \(chat.files)"
         case "retry":
             // the latest turn's Retry
             guard let chat else { return "no chat" }

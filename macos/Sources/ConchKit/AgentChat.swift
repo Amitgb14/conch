@@ -1732,3 +1732,71 @@ public func chatRetry(_ items: [ChatItem], turn: Int) -> (text: String, files: [
           !(u.text ?? "").isEmpty || !(u.files ?? []).isEmpty else { return nil }
     return (u.text ?? "", u.files ?? [])
 }
+
+/// What is half-written in a chat's box.
+public struct ChatDraft: Codable, Equatable, Sendable {
+    public var text: String
+    public var files: [String]
+    public var at: Date?
+
+    public init(text: String, files: [String], at: Date? = nil) {
+        self.text = text
+        self.files = files
+        self.at = at
+    }
+
+    public static func == (a: ChatDraft, b: ChatDraft) -> Bool { a.text == b.text && a.files == b.files }
+}
+
+/// Drafts kept across the app starting again, by the conversation they
+/// belong to (the chat's agent and session) — a pane's id is the server's
+/// and is given again after it restarts. Old ones are forgotten.
+public struct ChatDrafts {
+    let defaults: UserDefaults
+    static let key = "chatDrafts"
+
+    public init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+
+    private func all() -> [String: ChatDraft] {
+        guard let d = defaults.data(forKey: Self.key) else { return [:] }
+        return (try? JSONDecoder().decode([String: ChatDraft].self, from: d)) ?? [:]
+    }
+
+    private func put(_ m: [String: ChatDraft]) {
+        defaults.set(try? JSONEncoder().encode(m), forKey: Self.key)
+    }
+
+    public func draft(for conversation: String) -> ChatDraft? { all()[conversation] }
+
+    /// Kept, or forgotten when empty.
+    public mutating func save(_ d: ChatDraft, for conversation: String, now: Date = Date()) {
+        var m = all()
+        if d.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && d.files.isEmpty {
+            guard m.removeValue(forKey: conversation) != nil else { return }
+        } else {
+            var d = d
+            d.at = now
+            m[conversation] = d
+        }
+        put(m)
+    }
+
+    /// The chat took another conversation (a switch, /clear): its draft
+    /// goes with it.
+    public mutating func move(from: String, to: String) {
+        var m = all()
+        guard from != to, let d = m.removeValue(forKey: from) else { return }
+        m[to] = d
+        put(m)
+    }
+
+    /// Forgets drafts older than keep, and all but the newest max.
+    public mutating func prune(now: Date = Date(), keep: TimeInterval = 30 * 86400, max: Int = 200) {
+        var m = all().filter { now.timeIntervalSince($0.value.at ?? now) <= keep }
+        if m.count > max {
+            let newest = m.sorted { ($0.value.at ?? .distantPast) > ($1.value.at ?? .distantPast) }.prefix(max).map(\.key)
+            m = m.filter { newest.contains($0.key) }
+        }
+        put(m)
+    }
+}

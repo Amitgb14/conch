@@ -862,3 +862,42 @@ private func step(_ id: String, _ parent: String, _ title: String, _ status: Str
     #expect(chatRetry([failed], turn: 2) == nil)
     #expect(chatRetry(items, turn: 7) == nil)
 }
+
+@Test func chatDraftsKeptByConversation() throws {
+    let suite = "conch-drafts-test-\(UUID().uuidString)"
+    let d = try #require(UserDefaults(suiteName: suite))
+    defer { d.removePersistentDomain(forName: suite) }
+    var drafts = ChatDrafts(defaults: d)
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    drafts.save(ChatDraft(text: "half a thought", files: ["/w/a.png"]), for: "claude-s1", now: now)
+    // Another app run reads it back.
+    let again = ChatDrafts(defaults: d)
+    #expect(again.draft(for: "claude-s1") == ChatDraft(text: "half a thought", files: ["/w/a.png"]))
+    #expect(again.draft(for: "claude-s2") == nil)
+    // Sent or emptied: gone.
+    drafts.save(ChatDraft(text: "  ", files: []), for: "claude-s1", now: now)
+    #expect(ChatDrafts(defaults: d).draft(for: "claude-s1") == nil)
+    // Old ones are forgotten, and only so many are kept.
+    drafts.save(ChatDraft(text: "old", files: []), for: "old", now: now.addingTimeInterval(-40 * 86400))
+    drafts.save(ChatDraft(text: "new", files: []), for: "new", now: now)
+    drafts.prune(now: now, keep: 30 * 86400, max: 200)
+    #expect(drafts.draft(for: "old") == nil && drafts.draft(for: "new")?.text == "new")
+    for i in 0..<5 { drafts.save(ChatDraft(text: "\(i)", files: []), for: "k\(i)", now: now.addingTimeInterval(Double(i))) }
+    drafts.prune(now: now, keep: 30 * 86400, max: 3)
+    #expect(drafts.draft(for: "k4") != nil && drafts.draft(for: "k0") == nil)
+}
+
+@Test func chatDraftFollowsTheChat() throws {
+    let suite = "conch-drafts-move-\(UUID().uuidString)"
+    let d = try #require(UserDefaults(suiteName: suite))
+    defer { d.removePersistentDomain(forName: suite) }
+    var drafts = ChatDrafts(defaults: d)
+    drafts.save(ChatDraft(text: "keep me", files: []), for: "codex-s1")
+    // The chat switched agents (or cleared): its draft goes with it.
+    drafts.move(from: "codex-s1", to: "claude-s2")
+    #expect(drafts.draft(for: "codex-s1") == nil && drafts.draft(for: "claude-s2")?.text == "keep me")
+    // Nothing to move: nothing changes; a draft already there is kept.
+    drafts.save(ChatDraft(text: "mine", files: []), for: "x")
+    drafts.move(from: "none", to: "x")
+    #expect(drafts.draft(for: "x")?.text == "mine")
+}
