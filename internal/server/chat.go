@@ -205,13 +205,13 @@ func (r *chatRoom) busyLocked() bool {
 }
 
 // sendLocked hands a message to the host as a turn of its own.
-func (r *chatRoom) sendLocked(text string, files []string) bool {
+func (r *chatRoom) sendLocked(text string, files []string, context string) bool {
 	if r.host == nil {
 		return false
 	}
 	// The files as they are before the turn, for it to be undone.
 	r.checkpointLocked(r.state.Turn + 1)
-	if !r.commandLocked(proto.ChatHostCommand{Op: proto.ChatCmdSend, Text: text, Files: files}) {
+	if !r.commandLocked(proto.ChatHostCommand{Op: proto.ChatCmdSend, Text: text, Files: files, Context: context}) {
 		return false
 	}
 	r.sent, r.sentAt = true, r.state.Turn
@@ -225,7 +225,7 @@ func (r *chatRoom) drainLocked() {
 		return
 	}
 	next := r.queue[0]
-	if !r.sendLocked(next.Text, next.Files) {
+	if !r.sendLocked(next.Text, next.Files, next.Context) {
 		return
 	}
 	r.queue = r.queue[1:]
@@ -509,7 +509,7 @@ func (s *Server) chatSend(p proto.ChatSendParams) (proto.ChatSendResult, *proto.
 	defer r.mu.Unlock()
 	queue := func(why string) proto.ChatSendResult {
 		r.queueN++
-		q := proto.ChatQueued{ID: "q" + strconv.FormatInt(time.Now().UnixNano(), 36) + strconv.Itoa(r.queueN), Text: p.Text, Files: p.Files, Time: time.Now(), By: p.By}
+		q := proto.ChatQueued{ID: "q" + strconv.FormatInt(time.Now().UnixNano(), 36) + strconv.Itoa(r.queueN), Text: p.Text, Files: p.Files, Time: time.Now(), By: p.By, Context: p.Context}
 		r.queue = append(r.queue, q)
 		r.saveQueueLocked()
 		r.broadcastLocked(nil, false, true)
@@ -520,7 +520,7 @@ func (s *Server) chatSend(p proto.ChatSendParams) (proto.ChatSendResult, *proto.
 		if r.busyLocked() {
 			return proto.ChatSendResult{}, proto.Errorf(proto.ErrAgentBlocked, "the agent is working: queue the message or steer with it")
 		}
-		if !r.sendLocked(p.Text, p.Files) {
+		if !r.sendLocked(p.Text, p.Files, p.Context) {
 			return proto.ChatSendResult{}, proto.Errorf(proto.ErrBadRequest, "the chat's host is not connected")
 		}
 		return proto.ChatSendResult{Done: "sent"}, nil
@@ -549,7 +549,7 @@ func (s *Server) chatSend(p proto.ChatSendParams) (proto.ChatSendResult, *proto.
 	default:
 		return proto.ChatSendResult{}, proto.Errorf(proto.ErrBadRequest, "no dispatch %q", p.Dispatch)
 	}
-	if !r.busyLocked() && len(r.queue) == 0 && r.sendLocked(p.Text, p.Files) {
+	if !r.busyLocked() && len(r.queue) == 0 && r.sendLocked(p.Text, p.Files, p.Context) {
 		return proto.ChatSendResult{Done: "sent"}, nil
 	}
 	why := ""

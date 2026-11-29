@@ -340,6 +340,8 @@ type ChatQueued struct {
 	Files []string  `json:"files,omitempty"`
 	Time  time.Time `json:"time"`
 	By    string    `json:"by,omitempty"`
+	// Context goes with Text, unseen (ChatSendParams.Context).
+	Context string `json:"context,omitempty"`
 }
 
 // ChatSubscribeParams subscribes to pane ID's chat. A client that has
@@ -389,6 +391,10 @@ type ChatSendParams struct {
 	Files    []string `json:"files,omitempty"`
 	Dispatch string   `json:"dispatch,omitempty"`
 	By       string   `json:"by,omitempty"`
+	// Context is read by the agent before Text and not shown in the chat:
+	// what Ask Another Agent carries of the conversation before the
+	// question. An older host sends Text alone.
+	Context string `json:"context,omitempty"`
 }
 
 // ChatSendResult says what was done with it — "sent", "queued" or
@@ -497,6 +503,8 @@ type ChatHostCommand struct {
 	Item   string         `json:"item,omitempty"`
 	Answer *ChatAnswer    `json:"answer,omitempty"`
 	Set    *ChatSetParams `json:"set,omitempty"`
+	// Context is sent to the agent before Text, unseen in the chat.
+	Context string `json:"context,omitempty"`
 }
 
 // ErrChatAnswered is chat.answer losing: the item was answered already

@@ -572,3 +572,21 @@ func TestHostRewindsOnlyWhenNotWorking(t *testing.T) {
 		return ok
 	})
 }
+
+// A message with context — what Ask Another Agent carries of the
+// conversation before the question — reaches the agent whole, while the
+// chat shows the question alone, marked as carrying it.
+func TestHostSendsContextUnseen(t *testing.T) {
+	log := filepath.Join(t.TempDir(), "claude.log")
+	r := runHost(t, "claude", "claudefake", HostOptions{}, "CLAUDEFAKE_LOG="+log)
+	r.link.waitState(t, proto.ChatIdle)
+	r.link.cmds <- proto.ChatHostCommand{ID: "p1", Op: proto.ChatCmdSend, Text: "which file?", Context: "Earlier: we edited a.txt."}
+	waitFor(t, "the turn", func() bool { _, ok := r.link.find(kindIs(proto.ChatKindTurn)); return ok })
+	u, _ := r.link.find(kindIs(proto.ChatKindUser))
+	if u.Text != "which file?" || u.Meta["context"] != "carried" {
+		t.Fatalf("%+v", u)
+	}
+	if l := readLog(t, log); !strings.Contains(l, "Earlier: we edited a.txt.") || !strings.Contains(l, "which file?") {
+		t.Fatalf("the agent was not given both:\n%s", l)
+	}
+}

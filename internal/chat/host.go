@@ -502,7 +502,7 @@ func (h *host) turnEnded(end proto.ChatTurnEnd) {
 	if len(h.queued) > 0 && h.state.State == proto.ChatIdle {
 		next := h.queued[0]
 		h.queued = h.queued[1:]
-		h.sendTurn(next, nil)
+		h.sendTurn(next, nil, "")
 		return
 	}
 	h.drawPrompt()
@@ -555,12 +555,12 @@ func (h *host) command(ctx context.Context, c proto.ChatHostCommand) {
 	}
 	switch c.Op {
 	case proto.ChatCmdSend:
-		h.sendTurn(c.Text, c.Files)
+		h.sendTurn(c.Text, c.Files, c.Context)
 	case proto.ChatCmdSteer:
 		if h.sess == nil || h.state.State != proto.ChatWorking {
 			// Nothing to steer any more: the turn ended on the way. Sent
 			// as a turn of its own rather than lost.
-			h.sendTurn(c.Text, c.Files)
+			h.sendTurn(c.Text, c.Files, "")
 			return
 		}
 		if err := h.sess.Steer(c.Text); err != nil {
@@ -651,7 +651,9 @@ func answerText(it proto.ChatItem, a proto.ChatAnswer) string {
 
 // sendTurn starts a turn with text: the agent started again first if it
 // had ended.
-func (h *host) sendTurn(text string, files []string) {
+// sendTurn sends text as a turn; carried, where given, goes to the agent
+// before it and is not shown.
+func (h *host) sendTurn(text string, files []string, carried string) {
 	if strings.TrimSpace(text) == "" {
 		return
 	}
@@ -669,15 +671,23 @@ func (h *host) sendTurn(text string, files []string) {
 		}
 		h.state.State = proto.ChatIdle
 	}
+	whole := text
+	if strings.TrimSpace(carried) != "" {
+		whole = strings.TrimSpace(carried) + "\n\n" + text
+	}
 	if h.state.State != proto.ChatIdle {
-		h.queued = append(h.queued, text)
+		h.queued = append(h.queued, whole)
 		return
 	}
 	h.turn++
-	h.put(proto.ChatItem{ID: h.ids.next("u"), Turn: h.turn, Kind: proto.ChatKindUser, Time: time.Now(), Text: text, Files: files})
+	u := proto.ChatItem{ID: h.ids.next("u"), Turn: h.turn, Kind: proto.ChatKindUser, Time: time.Now(), Text: text, Files: files}
+	if whole != text {
+		u.Meta = map[string]string{"context": "carried"}
+	}
+	h.put(u)
 	h.eraseInput()
 	h.printf("\x1b[1m›\x1b[0m %s\n", sanitize(text))
-	if err := h.sess.Send(text, files); err != nil {
+	if err := h.sess.Send(whole, files); err != nil {
 		h.turnEnded(proto.ChatTurnEnd{Stop: proto.ChatStopFailed, Error: err.Error()})
 		return
 	}
@@ -741,7 +751,7 @@ func (h *host) typed(ctx context.Context, text string) {
 	if text == "" {
 		return
 	}
-	h.sendTurn(text, nil)
+	h.sendTurn(text, nil, "")
 }
 
 // keys takes what the terminal sent; true means the person left.
