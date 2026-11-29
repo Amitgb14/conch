@@ -594,6 +594,13 @@ func (s *Server) handle(c *client, msg proto.Message) bool {
 	if !c.send(resp) {
 		return false
 	}
+	if msg.Method == proto.MethodHello && perr == nil {
+		// Offers made before it came (an app started again, a server
+		// reloaded under it), after the answer to its hello.
+		for _, o := range s.mover.allOffers() {
+			c.send(proto.Message{Event: proto.EventAgentSwitchOffered, Data: proto.Marshal(o)})
+		}
+	}
 	if msg.Method == proto.MethodServerStop && perr == nil { // refused (scope.go), it stays up
 		c.flush(replyWait)   // the answer is out before the server goes
 		s.runs.markStopped() // asked to stop: the next server offers its agents, it doesn't restart them

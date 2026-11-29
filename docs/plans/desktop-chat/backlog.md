@@ -115,6 +115,9 @@ does.
       agents' own ACP modes, the rest greyed out with the reason. Live:
       OpenCode answered; Antigravity started; Gemini CLI's account refused
       by Google.
-- [ ] **Not yet seen live**: the out-of-plan card in a chat at a real
-      limit; a handoff to an ACP agent (Gemini CLI over ACP); Pixel style
+- [ ] **Not yet seen live**: ~~the out-of-plan card in a chat at a real
+      limit~~ *(seen 2026-11-29: Codex out of quota in a chat, the card
+      offered Claude Code, taken, the conversation carried and answered —
+      after two fixes: a chat at its limit is known by its turn's error,
+      and a client connecting later is told of standing offers)*; a handoff to an ACP agent (Gemini CLI over ACP); Pixel style
       in the app; a real pull request in the panel.
