@@ -1,0 +1,50 @@
+# Agent Chat: better than Orca and T3 Code
+
+The backlog worked through round by round (#428). Each item: a test that
+fails first, the change, `make lint`, the touched packages' tests with
+`-race`, `swift test`, tried live in the isolated test conch with the real
+agents where it matters, committed, then ticked here with what was
+verified. A new UI flow gets a mock on the canvas
+(claude.ai/artifact/4yy56qtp4NedVHwPuVzqis) and waits for review; the
+next item is taken meanwhile. Never pushed, merged or run against the
+person's own conch server.
+
+What Orca and T3 Code do that the chat does not yet, then what neither
+does.
+
+## Catching up
+
+- [ ] **Code blocks**: syntax highlighting in answers, a Copy button on
+      each block, long ones folded; tables drawn as tables.
+- [ ] **Split diffs**: Unified or Split for This Turn's diff in the git
+      panel (T3 Code has both), and the panel's diff wide on ⤢.
+- [ ] **Notes on a turn's lines**: the + on a line of This Turn's diff,
+      notes sent to the chat's agent (Orca's Send to agent), as Branch
+      already does.
+- [ ] **Commit, Push & Create PR in one step** from the panel, the
+      pull request's title and body drafted from the turn (T3 Code's
+      Commit, Push, & Create PR).
+- [ ] **Fix Broken Checks** on the git button's red dot: the failing
+      check's log sent to the chat's agent in one click (Orca).
+- [ ] **A cleared context said**: `/clear` (or Codex's new thread) puts
+      a divider in the chat, "Context cleared — the agent remembers
+      nothing above", rather than the old messages reading as if it did.
+- [ ] **Live command output**: a running command's output streams into
+      its row as it comes, not only once it ends.
+
+## Ahead of them
+
+- [ ] **⌘↑ edits the last message** you sent (queued: in place; sent:
+      Edit from here), ⌘K finds a turn by its words.
+- [ ] **Per-turn cost of context**: the context meter's change each turn,
+      and a warning before the window fills, with /compact one click.
+- [ ] **Pictures in messages**: a pasted or attached image shown as a
+      thumbnail on its message, opening full size.
+- [ ] **Two agents on one question**: Ask Another Agent on a message —
+      the same question to Codex beside Claude Code in a split, each on a
+      fork of its own, to compare (conch-team's race, from the chat).
+- [ ] **Long chats stay fast**: a chat of thousands of items scrolls and
+      updates without stalling (measured, with a fixture).
+- [ ] **Not yet seen live**: the out-of-plan card in a chat at a real
+      limit; a handoff to an ACP agent (Gemini CLI over ACP); Pixel style
+      in the app; a real pull request in the panel.
