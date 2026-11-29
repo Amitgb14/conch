@@ -144,6 +144,11 @@ enum ChatDrive {
                 return "editing \(id): \(text)"
             }
             return "would edit: \(String(describing: chatLastEdit(queue: chat.t.queue, items: chat.t.list)))"
+        case "together":
+            // the race strip's Side by Side
+            guard let chat else { return "no chat" }
+            store.showRace(chat.key)
+            return "together"
         case "ask":
             // ask TURN AGENT: Ask Another Agent on that turn's message
             guard let chat else { return "no chat" }

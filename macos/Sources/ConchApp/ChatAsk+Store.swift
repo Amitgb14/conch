@@ -60,6 +60,17 @@ extension Store {
         Task { try? await conns[m]?.call("pane.close", Ref(id: id)) }
     }
 
+    /// The two chats beside each other again, in a tab of their own.
+    func showRace(_ k: String) {
+        guard let (other, _) = race(k) else { return }
+        showTogether([k, other], name: "Two Answers")
+    }
+
+    /// Whether the other chat is in the tab pane k is shown in.
+    func raceSideBySide(_ k: String, _ other: String) -> Bool {
+        layout.tabs.contains { $0.root.panes.contains(k) && $0.root.panes.contains(other) }
+    }
+
     /// Stops both chats' turns.
     func stopRace(_ k: String) {
         guard let (other, _) = race(k) else { return }
@@ -119,6 +130,10 @@ struct RaceStrip: View {
                 Text("with \(label(other))").font(.ui(size: 11.5)).foregroundStyle(Theme.muted).lineLimit(1).fixedSize()
             }
             Spacer(minLength: 8)
+            if !store.raceSideBySide(pane, other) {
+                Button(compact ? "Beside" : "Side by Side") { store.showRace(pane) }.font(.ui(size: 12)).fixedSize()
+                    .help("The two chats beside each other again")
+            }
             Button(compact ? "Compare" : "Compare Changes") { store.compareRace(pane) }.font(.ui(size: 12)).fixedSize()
                 .help("Each chat's changes in its git panel")
             Button(compact ? "Stop" : "Stop Both") { store.stopRace(pane) }.font(.ui(size: 12)).fixedSize()
