@@ -301,6 +301,22 @@ func (s *Server) termPane(id string) (*entry, bool) {
 
 // chatHostAttach is a host saying which chat it is: only the pane's own
 // program may, so nothing else can speak for the agent.
+// attachJournal is the journal a host's attach is kept in: the one it
+// names, when that is this agent's — a chat whose agent took a session of
+// its own making (/clear), attaching again after a reload — else its
+// session's.
+func attachJournal(p proto.ChatHostAttachParams) string {
+	key := p.State.Agent + "-" + p.State.Session
+	if p.State.Session == "" {
+		return key
+	}
+	if j := p.Journal; strings.HasPrefix(j, p.State.Agent+"-") && len(j) > len(p.State.Agent)+1 &&
+		!strings.ContainsAny(j, "/\\") && !strings.Contains(j, "..") {
+		return j
+	}
+	return key
+}
+
 func (s *Server) chatHostAttach(c *client, p proto.ChatHostAttachParams) (proto.ChatHostAttachResult, *proto.Error) {
 	e, perr := s.get(p.ID)
 	if perr != nil {
@@ -315,7 +331,7 @@ func (s *Server) chatHostAttach(c *client, p proto.ChatHostAttachParams) (proto.
 	r := s.chats.room(p.ID, true)
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	key := p.State.Agent + "-" + p.State.Session
+	key := attachJournal(p)
 	switched, seeded := false, false
 	if p.State.Session != "" && key != r.key {
 		switched = true

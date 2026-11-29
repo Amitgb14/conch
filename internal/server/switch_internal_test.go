@@ -172,3 +172,24 @@ func TestMidTurnOfAChatIsItsChats(t *testing.T) {
 		t.Fatal("a terminal agent working")
 	}
 }
+
+// The journal a host's attach opens: the one it names, when it is this
+// agent's (a chat whose agent took a new session at /clear, attaching
+// again after a reload), else the one its session names.
+func TestChatAttachJournal(t *testing.T) {
+	for _, c := range []struct {
+		p    proto.ChatHostAttachParams
+		want string
+	}{
+		{proto.ChatHostAttachParams{State: proto.ChatState{Agent: "claude", Session: "s2"}}, "claude-s2"},
+		{proto.ChatHostAttachParams{State: proto.ChatState{Agent: "claude", Session: "s2"}, Journal: "claude-s1"}, "claude-s1"},
+		// Another agent's, or a path: not taken.
+		{proto.ChatHostAttachParams{State: proto.ChatState{Agent: "claude", Session: "s2"}, Journal: "codex-s1"}, "claude-s2"},
+		{proto.ChatHostAttachParams{State: proto.ChatState{Agent: "claude", Session: "s2"}, Journal: "claude-../../x"}, "claude-s2"},
+		{proto.ChatHostAttachParams{State: proto.ChatState{Agent: "claude"}, Journal: "claude-s1"}, "claude-"},
+	} {
+		if got := attachJournal(c.p); got != c.want {
+			t.Errorf("%+v: %q, want %q", c.p, got, c.want)
+		}
+	}
+}

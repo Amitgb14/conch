@@ -455,6 +455,12 @@ type ChatHostAttachParams struct {
 	ID    string    `json:"id"`
 	State ChatState `json:"state"`
 	Fresh bool      `json:"fresh,omitempty"`
+	// Journal is the conversation the chat was first kept under
+	// ("claude-SESSION"), named when the host attaches again after its
+	// agent took a session of its own making (/clear): the chat is the
+	// same, and its journal with it. An older server opens the journal by
+	// the session, as before.
+	Journal string `json:"journal,omitempty"`
 }
 
 // ChatHostAttachResult is what the server has of the chat: the newest

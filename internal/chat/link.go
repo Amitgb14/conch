@@ -133,13 +133,7 @@ func (l *ServerLink) reattach(c *client.Client) bool {
 	if a == nil {
 		return true
 	}
-	p := *a
-	l.mu.Lock()
-	p.Fresh = !l.ever
-	l.mu.Unlock()
-	if st := l.lastState(); st != nil {
-		p.State = *st
-	}
+	p := l.again()
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	var r proto.ChatHostAttachResult
@@ -151,6 +145,23 @@ func (l *ServerLink) reattach(c *client.Client) bool {
 	l.attached, l.ever = true, true
 	l.mu.Unlock()
 	return true
+}
+
+// again is what a reattach says: the first attach with the state as it
+// is now, and the journal the chat was first kept under, which a session
+// changed since (/clear) would otherwise lose.
+func (l *ServerLink) again() proto.ChatHostAttachParams {
+	l.mu.Lock()
+	p := *l.attach
+	p.Fresh = !l.ever
+	l.mu.Unlock()
+	if p.Journal == "" && p.State.Session != "" {
+		p.Journal = p.State.Agent + "-" + p.State.Session
+	}
+	if st := l.lastState(); st != nil {
+		p.State = *st
+	}
+	return p
 }
 
 func (l *ServerLink) lastState() *proto.ChatState {
@@ -274,6 +285,11 @@ func (l *ServerLink) Event(p proto.ChatHostEventParams) {
 		st := *p.State
 		l.state = &st
 		if l.attach != nil {
+			// The journal is the session's the chat was first kept under:
+			// noted before a new session (/clear) takes its place.
+			if a := l.attach; a.Journal == "" && a.State.Session != "" && st.Session != a.State.Session {
+				a.Journal = a.State.Agent + "-" + a.State.Session
+			}
 			l.attach.State = st
 		}
 	}
