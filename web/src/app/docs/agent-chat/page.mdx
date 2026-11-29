@@ -2,7 +2,7 @@ export const metadata = { title: "Agent Chat", description: "Claude Code, Codex 
 
 # Agent Chat
 
-In Conch.app an agent opens as a **Terminal**, its own interface, or a **Chat**: conch speaks its protocol and draws the conversation. Same agent, hooks and accounts; closing the window stops nothing.
+In Conch.app an agent opens as a **Terminal**, its own interface, or a **Chat**: conch speaks its protocol and draws the conversation. Same agent, hooks and accounts; closing it stops nothing.
 
 <Callout type="note">Chat needs Claude Code 2.1.332 or newer, Codex 0.171.0 or newer, or an agent with an ACP mode of its own (Gemini CLI, Copilot CLI, Goose, OpenCode, Cursor and more). Other agents run in their terminal, their Chat option greyed out with the reason.</Callout>
 
@@ -12,11 +12,11 @@ In Conch.app an agent opens as a **Terminal**, its own interface, or a **Chat**:
 
 **Always:** **Settings → Agents → Opens as**, or `[agents.opens_as]` in [config.toml](/docs/configuration#agent-chat).
 
-**Switch:** ⌘⇧J flips between a session's chat and its terminal. A Terminal session's chat is read from what the agent saved; **Continue as Chat** carries the conversation on as a Chat session.
+**Switch:** ⌘⇧J flips between a session's chat and its terminal. A Terminal session's chat is read from what the agent saved; **Continue as Chat** carries it on as a chat.
 
 ## A turn
 
-Your message, the streaming answer, a line per tool, a diff card per edit, the to-do list, and **Worked for 1m 12s** at the end. ⌘F finds; a **New** line marks what came while you were away.
+Your message, the streaming answer, a line per tool, a diff card per edit, the to-do list, and **Worked for 1m 12s** at the end. ⌘F finds; a **New** line marks what came while you were away. A failed turn offers **Retry**; **⋯ → Copy as Markdown** exports it.
 
 **Approvals:** **Allow**, **Always** or **Deny** on the card. The first answer wins, from the app, the phone or the TUI.
 
@@ -41,7 +41,7 @@ Your message, the streaming answer, a line per tool, a diff card per edit, the t
 
 ## Git beside the chat
 
-The button at the top right says what git has to say: **+16 −5 · #130**, red dot for failing checks, **⚠ 2 conflicts** or **Rebase · 1 conflict left**. It opens a panel beside the chat.
+The git button at the top right shows **+16 −5 · #130**, a red dot for failing checks, or **⚠ 2 conflicts**. It opens a panel beside the chat.
 
 - **Changes:** **This Turn** (checkpoint to checkpoint), or **Branch** with the Git tab's files, notes and commit box. **Review Changes** on a turn's line and **Open in Panel** on an edit open it.
 - **PR & CI:** the pull request, its checks, a failure or review notes sent to the agent.
@@ -55,7 +55,7 @@ While it moves, a character carries it across: **Settings → Mac App → Switch
 
 ## Rewind and fork
 
-Before each turn conch saves the worktree under `refs/conch/checkpoints/`, never touching your index, branch or stash. A turn that has one says **◆ checkpoint**.
+Before each turn conch saves the worktree under `refs/conch/checkpoints/`, leaving your index, branch and stash alone. A turn that has one says **◆ checkpoint**.
 
 - **Restore files:** the worktree as before that turn. What was there goes to `refs/conch/stash/` first.
 - **Edit from here:** files back, and the conversation rewound. Claude Code cannot forget turns, so they stay, marked.

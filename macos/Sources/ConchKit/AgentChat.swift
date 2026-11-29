@@ -1800,3 +1800,43 @@ public struct ChatDrafts {
         put(m)
     }
 }
+
+/// A chat as Markdown, to copy or save: each turn's message, its files,
+/// what each agent answered, the files it changed and how the turn went,
+/// with the notes between (a switch, a cleared context). Steers are
+/// quoted under the message; what was rewound is left out.
+public func chatMarkdown(_ items: [ChatItem], title: String, agent: (String) -> String, current: String?) -> String {
+    var out = "# \(title)\n\n"
+    var turn = -1
+    for it in items where it.meta?["rewound"] != "true" {
+        if it.kind == "user", it.meta?["steer"] != "true", it.turn != turn, it.turn >= 1 {
+            turn = it.turn
+            out += "## \(it.turn)\n\n"
+        }
+        switch it.kind {
+        case "user":
+            let text = (it.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            if it.meta?["steer"] == "true" {
+                out += "> Steered: \(text)\n\n"
+            } else {
+                out += "**You:** \(text)\n\n"
+                let files = (it.files ?? []).map { ($0 as NSString).lastPathComponent }
+                if !files.isEmpty { out += "Attached: \(files.joined(separator: ", "))\n\n" }
+            }
+        case "assistant":
+            let who = agent(it.meta?["agent"] ?? current ?? "")
+            out += "**\(who.isEmpty ? "Agent" : who):** \((it.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines))\n\n"
+        case "diff":
+            if let d = it.diff { out += "Changed `\(d.path)` (+\(d.added) −\(d.removed))\n\n" }
+        case "turn":
+            if let e = it.end { out += "*\(chatTurnLine(e))*\n\n" }
+        case "note":
+            if let t = it.text, !t.isEmpty { out += "> \(t)\n\n" }
+        default:
+            break
+        }
+    }
+    // One newline at the end, as a file has.
+    while out.hasSuffix("\n\n") { out.removeLast() }
+    return out
+}

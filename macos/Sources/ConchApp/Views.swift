@@ -2304,6 +2304,9 @@ struct PaneCard: View {
                     .buttonStyle(.plain).foregroundStyle(Theme.text2).help(terminalShown ? "Show the chat (⌘⇧J)" : "Show its terminal: the log conch chat draws (⌘⇧J)")
                     Menu {
                         Button("Continue in Terminal") { store.continueOtherKind(pane) }
+                        Divider()
+                        Button("Copy as Markdown") { store.copyChatMarkdown(pane) }
+                        Button("Save as Markdown…") { store.saveChatMarkdown(pane) }
                     } label: { LucideIcon("ellipsis", color: Theme.text2, size: 11) }
                         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                 } else if let why = store.chatUnsupportedReason(pane) {

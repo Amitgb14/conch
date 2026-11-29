@@ -6,6 +6,32 @@ import SwiftUI
 // too, on a branch of its own, the two chats side by side, one kept.
 
 extension Store {
+    /// Pane k's chat as Markdown (chatMarkdown).
+    func chatMarkdownOf(_ k: String) -> String {
+        let chat = agentChat(for: k)
+        return chatMarkdown(chat.t.list, title: pane(k)?.displayName ?? "Chat", agent: { self.agentTitle($0) }, current: chat.state.agent)
+    }
+
+    func copyChatMarkdown(_ k: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(chatMarkdownOf(k), forType: .string)
+        say("The chat is copied as Markdown")
+    }
+
+    func saveChatMarkdown(_ k: String) {
+        let panel = NSSavePanel()
+        let name = (pane(k)?.displayName ?? "chat").replacingOccurrences(of: "/", with: "-")
+        panel.nameFieldStringValue = name + ".md"
+        panel.allowedContentTypes = [.init(filenameExtension: "md") ?? .plainText]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            try chatMarkdownOf(k).write(to: url, atomically: true, encoding: .utf8)
+            say("Saved \(url.lastPathComponent)")
+        } catch {
+            say("Not saved: \(error.localizedDescription)", .err)
+        }
+    }
+
     /// The machine's conch can put a question to another agent.
     func canAskAnother(_ k: String) -> Bool {
         conns[unkey(k).machine]?.hello?.capabilities?.contains("chat.ask.v1") == true

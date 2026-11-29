@@ -148,6 +148,11 @@ enum ChatDrive {
             // what is in the box
             guard let chat else { return "no chat" }
             return "draft: \(chat.draft) files: \(chat.files)"
+        case "markdown":
+            // markdown PATH: the chat as Copy as Markdown gives it, to a file
+            guard let chat else { return "no chat" }
+            try? store.chatMarkdownOf(chat.key).write(toFile: arg, atomically: true, encoding: .utf8)
+            return "wrote \(arg)"
         case "retry":
             // the latest turn's Retry
             guard let chat else { return "no chat" }

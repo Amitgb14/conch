@@ -901,3 +901,53 @@ private func step(_ id: String, _ parent: String, _ title: String, _ status: Str
     drafts.move(from: "none", to: "x")
     #expect(drafts.draft(for: "x")?.text == "mine")
 }
+
+@Test func chatMarkdownExport() {
+    var u1 = ChatItem(id: "u1", turn: 1, kind: "user", text: "Why is the test flaky?")
+    u1.files = ["/w/.conch/attachments/ci.log"]
+    var a1 = ChatItem(id: "a1", turn: 1, kind: "assistant", text: "It waits on the real clock.")
+    a1.meta = ["agent": "claude"]
+    var d1 = ChatItem(id: "d1", turn: 1, kind: "diff")
+    d1.diff = ChatFileDiff(path: "internal/auth/retry.go", added: 4, removed: 2)
+    var e1 = ChatItem(id: "e1", turn: 1, kind: "turn")
+    e1.end = ChatTurnEnd(durationMs: 72_000, stop: "done")
+    var sw = ChatItem(id: "n1", turn: 1, kind: "note", text: "Switched from Claude Code to Codex · the conversation carried over")
+    sw.meta = ["switch": "true"]
+    var steer = ChatItem(id: "s2", turn: 2, kind: "user", text: "also docs")
+    steer.meta = ["steer": "true"]
+    var gone = ChatItem(id: "g", turn: 2, kind: "user", text: "rewound away")
+    gone.meta = ["rewound": "true"]
+    let u2 = ChatItem(id: "u2", turn: 2, kind: "user", text: "Fix it.")
+    let a2 = ChatItem(id: "a2", turn: 2, kind: "assistant", text: "Fixed:\n\n```go\nclock.After(d)\n```")
+    let md = chatMarkdown([u1, a1, d1, e1, sw, gone, u2, steer, a2], title: "fix-login-flake", agent: { $0 == "claude" ? "Claude Code" : "Codex" }, current: "codex")
+    #expect(md == """
+    # fix-login-flake
+
+    ## 1
+
+    **You:** Why is the test flaky?
+
+    Attached: ci.log
+
+    **Claude Code:** It waits on the real clock.
+
+    Changed `internal/auth/retry.go` (+4 −2)
+
+    *Worked for 1m 12s*
+
+    > Switched from Claude Code to Codex · the conversation carried over
+
+    ## 2
+
+    **You:** Fix it.
+
+    > Steered: also docs
+
+    **Codex:** Fixed:
+
+    ```go
+    clock.After(d)
+    ```
+
+    """)
+}

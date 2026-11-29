@@ -145,7 +145,12 @@ does.
       one at a switch or /clear, forgotten when sent or emptied, a month
       at most (`ChatDrafts`). Live: typed, the app started again, the
       text back in the box.*
-- [ ] **Export a chat** as Markdown: copied or saved, each turn's
-      question, answer and the files it changed.
+- [x] **Export a chat** as Markdown: copied or saved, each turn's
+      question, answer and the files it changed. *Done 2026-11-29: ⋯ →
+      Copy as Markdown / Save as Markdown… (`chatMarkdown`: each turn's
+      message and files, each agent's answer by name, the files changed,
+      the turn's line, notes quoted, steers under the message, rewound
+      turns left out). Live: a chat of nine turns with a switch, /clear
+      and media exported whole.*
 - [ ] **Find across every chat**: one search over all the chats'
       journals, a result opening its chat at the turn (mock first).
