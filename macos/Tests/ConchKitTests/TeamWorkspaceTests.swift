@@ -125,4 +125,37 @@ import Testing
         spaces = Workspace.load(uiJSON: try movingTeam("ok", to: "gone", in: data))
         #expect(teamWorkspace("ok", in: spaces) == 0)
     }
+
+    // A workspace that lists no projects keeps its agents under CLI, and
+    // there they go under their teams too: an agent of workspace 2 put in
+    // "ok" is under an "ok" row, not lost among the others.
+    @Test func cliAgentsAreGroupedByTeam() throws {
+        let spaces = Workspace.load(uiJSON: Data(#"""
+        {"first_space":{"projects":["r1"]},
+         "spaces":[{"id":"s2","panes":["local|p2","local|p3"]}]}
+        """#.utf8))
+        var p2 = PaneInfo(id: "p2", name: "p2", agent: AgentStatus(name: "claude", state: .idle), projectID: "r1", branch: "x")
+        p2.team = "ok"
+        let p3 = PaneInfo(id: "p3", name: "p3", agent: AgentStatus(name: "codex", state: .idle), projectID: "r1", branch: "y")
+        let s = Snapshot(panes: [p2, p3], projects: [ProjectInfo(id: "r1", name: "conch", path: "/c")])
+        let teams = [AgentTeam(name: "ok"), AgentTeam(name: "Empty")]
+        let tree = s.tree(machine: "local", in: spaces[1], teams: teams)
+        func cliAgents(_ n: TreeNode) -> TreeNode? {
+            if case .cliSection(_, .agents) = n.kind { return n }
+            for c in n.children ?? [] { if let f = cliAgents(c) { return f } }
+            return nil
+        }
+        let agents = try #require(cliAgents(tree))
+        let kids = agents.children ?? []
+        #expect(kids.map(\.title) == ["ok", "No team"]) // no empty "Empty" row: CLI has no project to start one in
+        #expect(kids[0].agentKeys == ["local|p2"] && kids[1].agentKeys == ["local|p3"])
+        #expect(kids[0].kind == .team(project: "local|cli", name: "ok"))
+        // Nobody in a team: CLI's list as it always was.
+        let plain = Snapshot(panes: [p3], projects: [ProjectInfo(id: "r1", name: "conch", path: "/c")])
+        let flat = try #require(cliAgents(plain.tree(machine: "local", in: spaces[1], teams: teams)))
+        #expect((flat.children ?? []).allSatisfy { if case .agent = $0.kind { return true }; return false })
+        // Its row menu: shown side by side under the team's name alone; no start, no project.
+        let menu = s.menu(for: kids[0], machine: "local", teams: teams, canTeam: true, in: spaces[1]).map(\.title)
+        #expect(menu.contains("Show Side by Side") && !menu.contains("Start an Agent in This Team"))
+    }
 }
