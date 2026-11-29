@@ -103,6 +103,13 @@ does.
       does, rather than copying files between chats. Live: Claude Code
       (haiku) and OpenCode side by side on "which file holds the sales
       table?" — sales.csv and app.sqlite.*
+- [x] **Compare the two answers** (board 13, approved 2026-11-29): one
+      sheet from the race strip, a column per chat — how it went, what it
+      took, its answer, the files it changed, marked the same or
+      different where both changed one, Keep under each. Live:
+      Antigravity CLI and OpenCode each wrote race.txt, "differently" —
+      ok against ok. — and so they had. Found on the way: a switched chat
+      lost its earlier turns' checkpoints; fixed.
 - [x] **Long chats stay fast**: a chat of thousands of items scrolls and
       updates without stalling (measured, with a fixture). *Done
       2026-11-29: 2,000 streamed changes to a 5,000-item chat took 50s
