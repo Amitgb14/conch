@@ -800,3 +800,44 @@ private func step(_ id: String, _ parent: String, _ title: String, _ status: Str
     let cli = Snapshot(panes: [loose]).tree().children?.last
     #expect(cli?.children?.map(\.title) == ["Agents"])
 }
+
+@Test func chatRaceTurnAndSummary() {
+    func it(_ id: String, _ turn: Int, _ kind: String, text: String? = nil, tool: String? = nil, meta: [String: String]? = nil) -> ChatItem {
+        var i = ChatItem(id: id, turn: turn, kind: kind, text: text)
+        if let tool { i.tool = ChatToolCall(kind: tool) }
+        i.meta = meta
+        return i
+    }
+    var end = it("e3", 3, "turn")
+    end.end = ChatTurnEnd(durationMs: 130_000, stop: "done")
+    end.end?.context = 0.18
+    let other = [
+        it("u1", 1, "user", text: "hello"), it("a1", 1, "assistant", text: "hi"),
+        it("u3", 3, "user", text: "why?", meta: ["context": "carried"]),
+        it("r", 3, "tool", tool: "read"), it("r2", 3, "tool", tool: "read"), it("x", 3, "tool", tool: "execute"),
+        it("a3a", 3, "assistant", text: "Looking."), it("a3b", 3, "assistant", text: "Because of the clock."), end,
+    ]
+    // The other chat's turn: where the question came with what was carried.
+    #expect(chatRaceTurn(other, question: "why?", asked: 2) == 3)
+    // The asking chat's own turn is the race's.
+    #expect(chatRaceTurn([it("u2", 2, "user", text: "why?")], question: "why?", asked: 2) == 2)
+    // Not there yet: none.
+    #expect(chatRaceTurn([it("u1", 1, "user", text: "hello")], question: "why?", asked: 9) == nil)
+    let s = chatRaceSummary(other, turn: 3, working: false)
+    #expect(s.answer == "Because of the clock." && s.state == .done && s.reads == 2 && s.commands == 1)
+    #expect(s.durationMs == 130_000 && s.context == 0.18)
+    let w = chatRaceSummary(Array(other.dropLast()), turn: 3, working: true)
+    #expect(w.state == .working && w.durationMs == nil)
+    #expect(chatRaceSummary([], turn: 1, working: false).state == .waiting)
+}
+
+@Test func chatRaceFilesPair() {
+    let l = [FileChange(path: "a.go", code: "M", added: 4, deleted: 2), FileChange(path: "only-left.go", code: "A", added: 1, deleted: 0)]
+    let r = [FileChange(path: "a.go", code: "M", added: 3, deleted: 1), FileChange(path: "b.go", code: "M", added: 7, deleted: 3)]
+    let pairs = chatRaceFiles(left: l, right: r)
+    #expect(pairs.map(\.path) == ["a.go", "b.go", "only-left.go"])
+    #expect(pairs.map(\.who) == [.both, .right, .left])
+    // Both changed it, and the same way or not, once the diffs are in.
+    #expect(chatRaceSame(left: "@@ -1 +1 @@\n-a\n+b\n", right: "@@ -1 +1 @@\n-a\n+b\n"))
+    #expect(!chatRaceSame(left: "-a\n+b\n", right: "-a\n+c\n"))
+}

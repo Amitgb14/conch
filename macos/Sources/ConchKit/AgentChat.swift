@@ -1646,3 +1646,78 @@ public func chatDiagramHTML(_ code: String, dark: Bool) -> String {
     <script>mermaid.initialize({ startOnLoad: true, theme: '\(dark ? "dark" : "default")', securityLevel: 'strict' });</script>
     """
 }
+
+// MARK: - comparing two answers (Ask Another Agent)
+
+/// The turn a chat answered a race's question on: the asking chat's own
+/// (asked), or the other's — where the question came with what was
+/// carried — else none yet.
+public func chatRaceTurn(_ items: [ChatItem], question: String?, asked: Int) -> Int? {
+    if let u = items.first(where: { $0.kind == "user" && $0.meta?["context"] == "carried" && ($0.text == question || question == nil) }) {
+        return u.turn
+    }
+    if items.contains(where: { $0.kind == "user" && $0.turn == asked && ($0.text == question || question == nil) }) {
+        return asked
+    }
+    return nil
+}
+
+/// One side of a comparison: what the agent answered on its turn, and
+/// what it took.
+public struct ChatRaceSummary: Equatable, Sendable {
+    public enum State: Equatable, Sendable { case waiting, working, done, failed, stopped }
+    public var state: State
+    public var answer: String
+    public var durationMs: Int64?
+    public var reads: Int
+    public var commands: Int
+    public var context: Double?
+    public var error: String?
+}
+
+public func chatRaceSummary(_ items: [ChatItem], turn: Int, working: Bool) -> ChatRaceSummary {
+    let mine = items.filter { $0.turn == turn }
+    let end = mine.last { $0.kind == "turn" }?.end
+    let kinds = mine.filter { $0.kind == "tool" }.map { $0.tool?.kind ?? "" }
+    var state: ChatRaceSummary.State
+    switch end?.stop {
+    case "done"?: state = .done
+    case "failed"?, "agent_ended"?: state = .failed
+    case "interrupted"?: state = .stopped
+    default: state = mine.isEmpty ? .waiting : (working ? .working : .waiting)
+    }
+    return ChatRaceSummary(state: state, answer: mine.last { $0.kind == "assistant" }?.text ?? "",
+                           durationMs: end?.durationMs, reads: kinds.filter { $0 == "read" }.count,
+                           commands: kinds.filter { $0 == "execute" }.count, context: end?.context, error: end?.error)
+}
+
+/// A file one side or both changed, for the comparison's rows.
+public struct ChatRaceFile: Equatable, Sendable {
+    public enum Who: Equatable, Sendable { case both, left, right }
+    public var path: String
+    public var who: Who
+    public var left: FileChange?
+    public var right: FileChange?
+}
+
+/// The two sides' files: those both changed first, then each one's own,
+/// by path.
+public func chatRaceFiles(left: [FileChange], right: [FileChange]) -> [ChatRaceFile] {
+    let l = Dictionary(left.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
+    let r = Dictionary(right.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
+    let paths = Set(l.keys).union(r.keys)
+    let rows = paths.map { p in
+        ChatRaceFile(path: p, who: l[p] != nil && r[p] != nil ? .both : (l[p] != nil ? .left : .right), left: l[p], right: r[p])
+    }
+    let rank: (ChatRaceFile.Who) -> Int = { $0 == .both ? 0 : ($0 == .right ? 1 : 2) }
+    return rows.sorted { (rank($0.who), $0.path) < (rank($1.who), $1.path) }
+}
+
+/// Whether both sides changed a file the same way: the same lines taken
+/// out and put in, whatever the hunks' headers say.
+public func chatRaceSame(left: String, right: String) -> Bool {
+    func body(_ d: String) -> [String] {
+        d.split(separator: "\n").map(String.init).filter { ($0.hasPrefix("+") || $0.hasPrefix("-")) && !$0.hasPrefix("+++") && !$0.hasPrefix("---") }
+    }
+    return body(left) == body(right)
+}

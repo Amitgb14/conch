@@ -78,12 +78,6 @@ extension Store {
         agentChat(for: other).stop()
     }
 
-    /// Both chats' changes, each in its git panel.
-    func compareRace(_ k: String) {
-        guard let (other, _) = race(k) else { return }
-        agentChat(for: k).gitOpen = true
-        agentChat(for: other).gitOpen = true
-    }
 }
 
 /// Across the top of a chat answering the same question as another: what
@@ -92,6 +86,7 @@ struct RaceStrip: View {
     @Environment(\.conchTheme) private var look
     @ObservedObject var store: Store
     let pane: String
+    @State private var comparing = false
 
     /// The other chat's agent as its menu names it.
     func label(_ other: String) -> String {
@@ -134,12 +129,23 @@ struct RaceStrip: View {
                 Button(compact ? "Beside" : "Side by Side") { store.showRace(pane) }.font(.ui(size: 12)).fixedSize()
                     .help("The two chats beside each other again")
             }
-            Button(compact ? "Compare" : "Compare Changes") { store.compareRace(pane) }.font(.ui(size: 12)).fixedSize()
-                .help("Each chat's changes in its git panel")
+            Button(compact ? "Compare" : "Compare Answers") { comparing = true }.font(.ui(size: 12)).fixedSize()
+                .help("The two answers side by side: how each went, what it said, the files it changed")
+                .onReceive(NotificationCenter.default.publisher(for: .conchCompareRace)) { n in
+                    if n.object as? String == pane { comparing = true }
+                }
+                .sheet(isPresented: $comparing) {
+                    ChatCompareSheet(store: store, left: pane, right: other, race: r) { comparing = false }
+                }
             Button(compact ? "Stop" : "Stop Both") { store.stopRace(pane) }.font(.ui(size: 12)).fixedSize()
                 .help("Stop both chats' turns")
             Button(compact ? "Keep" : "Keep This One") { store.keepRace(pane) }.font(.ui(size: 12)).buttonStyle(.borderedProminent).fixedSize()
                 .help("Keep this chat; the other closes, its branch kept")
         }
     }
+}
+
+extension Notification.Name {
+    /// Opens a racing chat's comparison: the test drive's way to the button.
+    static let conchCompareRace = Notification.Name("conch.compareRace")
 }

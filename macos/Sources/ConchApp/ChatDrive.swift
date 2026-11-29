@@ -144,6 +144,11 @@ enum ChatDrive {
                 return "editing \(id): \(text)"
             }
             return "would edit: \(String(describing: chatLastEdit(queue: chat.t.queue, items: chat.t.list)))"
+        case "compare":
+            // the race strip's Compare Answers
+            guard let chat else { return "no chat" }
+            NotificationCenter.default.post(name: .conchCompareRace, object: chat.key)
+            return "comparing"
         case "together":
             // the race strip's Side by Side
             guard let chat else { return "no chat" }
