@@ -931,9 +931,7 @@ struct AgentChatView: View {
                       forkWhy: chatForkWhy(turn: it.turn, latest: model.state.turn ?? 0, busy: model.state.busy, caps: model.state.caps))
             // What it made — a chart, a screenshot, a recording — shown
             // here rather than only named.
-            if unkey(model.key).machine == "local" {
-                ChatReplyMedia(item: it, cwd: store.pane(model.key)?.cwd)
-            }
+            ChatReplyMedia(item: it, cwd: store.pane(model.key)?.cwd, local: unkey(model.key).machine == "local")
         case .work(let w):
             work(w)
         case .diff(let it):
@@ -1788,7 +1786,11 @@ struct UserBubble: View {
                             ForEach(pictures, id: \.self) { f in ChatPictureThumb(path: f, height: 110) }
                         }
                     }
-                    let named = files.filter { !pictures.contains($0) }
+                    let played = local ? files.compactMap { f in
+                        chatMedia(in: f, cwd: nil, home: NSHomeDirectory()).first { ($0.kind == .video || $0.kind == .audio) && $0.path == f }
+                    } : []
+                    ForEach(played, id: \.path) { m in ChatMediaPlayer(media: m) }
+                    let named = files.filter { f in !pictures.contains(f) && !played.contains { $0.path == f } }
                     if !named.isEmpty {
                         HStack(spacing: 4) {
                             ForEach(named, id: \.self) { f in
@@ -1797,6 +1799,11 @@ struct UserBubble: View {
                             }
                         }
                     }
+                }
+                // What the message itself links to or names.
+                if !(item.text ?? "").isEmpty {
+                    ChatReplyMedia(item: item, cwd: nil, local: local)
+                        .frame(maxWidth: 480, alignment: .trailing)
                 }
                 HStack(spacing: 8) {
                     if item.meta?["steer"] == "true" {

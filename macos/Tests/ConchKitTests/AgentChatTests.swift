@@ -639,7 +639,44 @@ private func step(_ id: String, _ parent: String, _ title: String, _ status: Str
     #expect(m.map(\.kind) == [.image, .image, .video, .document])
     // Nothing named, or a URL (not a file on disk): none.
     #expect(chatMedia(in: "Done. Ran go test.", cwd: "/x", home: "/h").isEmpty)
-    #expect(chatMedia(in: "See https://example.com/a.png", cwd: "/x", home: "/h").isEmpty)
+    // A link to a picture is online, never a file in cwd.
+    #expect(chatMedia(in: "See https://example.com/a.png", cwd: "/x", home: "/h") == [ChatMedia(path: "https://example.com/a.png", kind: .image, online: true)])
     // Relative with no folder to resolve against: left out.
     #expect(chatMedia(in: "plot.png", cwd: nil, home: "/h").isEmpty)
+}
+
+@Test func chatMediaOnline() {
+    let text = """
+    Watch https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10s or https://youtu.be/abc_DEF-123, the clip
+    at https://cdn.example.com/media/demo.mp4?sig=1, the Vimeo one https://vimeo.com/76979871,
+    and the song https://example.org/a/song.mp3. A page: https://example.com/about.
+    """
+    let m = chatMedia(in: text, cwd: "/w", home: "/h")
+    #expect(m.map(\.path) == [
+        "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=10s", "https://youtu.be/abc_DEF-123",
+        "https://cdn.example.com/media/demo.mp4?sig=1", "https://vimeo.com/76979871", "https://example.org/a/song.mp3",
+    ])
+    #expect(m.map(\.kind) == [.video, .video, .video, .video, .audio])
+    #expect(m.allSatisfy { $0.online })
+    #expect(m.map(\.embed) == [
+        "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ", "https://www.youtube-nocookie.com/embed/abc_DEF-123",
+        nil, "https://player.vimeo.com/video/76979871", nil,
+    ])
+    // A file on disk is not online and has no embed.
+    let f = chatMedia(in: "/tmp/a.mov", cwd: nil, home: "/h")
+    #expect(f.first?.online == false && f.first?.embed == nil)
+}
+
+@Test func chatMediaOnlinePicturesAndHosts() {
+    let m = chatMedia(in: "A picture https://example.com/p/cat.JPG and https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9Gc&s and https://i.imgur.com/abcd and https://example.com/docs", cwd: nil, home: "/h")
+    #expect(m.map(\.path) == ["https://example.com/p/cat.JPG", "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9Gc&s", "https://i.imgur.com/abcd"])
+    #expect(m.map(\.kind) == [.image, .unknown, .unknown])
+    #expect(m.allSatisfy { $0.online })
+    // What a server says a link is decides how it shows.
+    #expect(chatMediaKind(contentType: "image/jpeg; charset=binary") == .image)
+    #expect(chatMediaKind(contentType: "video/mp4") == .video)
+    #expect(chatMediaKind(contentType: "audio/mpeg") == .audio)
+    #expect(chatMediaKind(contentType: "application/pdf") == .document)
+    #expect(chatMediaKind(contentType: "text/html") == nil)
+    #expect(chatMediaKind(contentType: nil) == nil)
 }

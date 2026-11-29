@@ -1327,9 +1327,69 @@ public func chatIsImage(_ path: String) -> Bool {
 /// A file a reply names that the chat can show: a picture inline, other
 /// media (a video, a recording, a PDF) a click away.
 public struct ChatMedia: Equatable, Sendable {
-    public enum Kind: Equatable, Sendable { case image, video, audio, document }
+    /// unknown: a link on a media host with nothing to say what it is,
+    /// asked of its server only when the person asks to see it.
+    public enum Kind: Equatable, Sendable { case image, video, audio, document, unknown }
+    /// A file's path, or a URL when online.
     public var path: String
     public var kind: Kind
+    /// A link rather than a file on this disk.
+    public var online = false
+    /// A video site's own player for it (YouTube, Vimeo), which a page
+    /// plays and a media player cannot.
+    public var embed: String?
+
+    public init(path: String, kind: Kind, online: Bool = false, embed: String? = nil) {
+        self.path = path
+        self.kind = kind
+        self.online = online
+        self.embed = embed
+    }
+}
+
+/// What an online link is to the chat: a video site's video, or a media
+/// file by its extension; nil for any other page.
+func chatOnlineMedia(_ link: String) -> ChatMedia? {
+    guard let u = URLComponents(string: link), let host = u.host?.lowercased() else { return nil }
+    let parts = u.path.split(separator: "/").map(String.init)
+    func ok(_ id: String) -> Bool { !id.isEmpty && id.allSatisfy { $0.isLetter || $0.isNumber || $0 == "_" || $0 == "-" } }
+    if host.hasSuffix("youtube.com") {
+        let id = parts.first == "watch" ? (u.queryItems?.first { $0.name == "v" }?.value ?? "")
+            : (parts.count >= 2 && ["shorts", "embed", "live"].contains(parts[0]) ? parts[1] : "")
+        if ok(id) { return ChatMedia(path: link, kind: .video, online: true, embed: "https://www.youtube-nocookie.com/embed/" + id) }
+        return nil
+    }
+    if host == "youtu.be", let id = parts.first, ok(id) {
+        return ChatMedia(path: link, kind: .video, online: true, embed: "https://www.youtube-nocookie.com/embed/" + id)
+    }
+    if host.hasSuffix("vimeo.com"), let id = parts.last, !id.isEmpty, id.allSatisfy(\.isNumber) {
+        return ChatMedia(path: link, kind: .video, online: true, embed: "https://player.vimeo.com/video/" + id)
+    }
+    switch (u.path as NSString).pathExtension.lowercased() {
+    case "mp4", "mov", "m4v", "webm", "m3u8": return ChatMedia(path: link, kind: .video, online: true)
+    case "mp3", "wav", "m4a", "aac", "ogg", "flac": return ChatMedia(path: link, kind: .audio, online: true)
+    case "png", "jpg", "jpeg", "gif", "webp", "heic", "bmp", "avif": return ChatMedia(path: link, kind: .image, online: true)
+    case "pdf": return ChatMedia(path: link, kind: .document, online: true)
+    default: break
+    }
+    // Hosts that serve pictures and videos under names that do not say so.
+    let mediaHosts = ["gstatic.com", "googleusercontent.com", "imgur.com", "twimg.com", "giphy.com", "fbcdn.net",
+                      "cdninstagram.com", "redd.it", "unsplash.com", "pexels.com", "githubusercontent.com"]
+    if mediaHosts.contains(where: { host == $0 || host.hasSuffix("." + $0) }) {
+        return ChatMedia(path: link, kind: .unknown, online: true)
+    }
+    return nil
+}
+
+/// What a server's Content-Type says a link is; nil for anything the chat
+/// does not show (a page).
+public func chatMediaKind(contentType: String?) -> ChatMedia.Kind? {
+    guard let t = contentType?.split(separator: ";").first?.trimmingCharacters(in: .whitespaces).lowercased() else { return nil }
+    if t.hasPrefix("image/") { return .image }
+    if t.hasPrefix("video/") || t == "application/vnd.apple.mpegurl" || t == "application/x-mpegurl" { return .video }
+    if t.hasPrefix("audio/") { return .audio }
+    if t == "application/pdf" { return .document }
+    return nil
 }
 
 /// The media files a reply names — an agent that made a chart or a
@@ -1344,11 +1404,22 @@ public func chatMedia(in text: String, cwd: String?, home: String) -> [ChatMedia
         "pdf": .document,
     ]
     guard let re = try? NSRegularExpression(pattern: #"(?:!\[[^\]]*\]\(([^)\s]+)\))|((?:~/|/|\.{0,2}/?)?[A-Za-z0-9_@%+.\-/]+\.[A-Za-z0-9]{2,4})"#) else { return [] }
-    var out: [ChatMedia] = []
+    var found: [(at: Int, media: ChatMedia)] = []
     var seen = Set<String>()
     let ns = text as NSString
+    // Links first: a video site's, or a media file's.
+    var links: [NSRange] = []
+    if let web = try? NSRegularExpression(pattern: #"https?://[^\s<>"'`)\]]+"#) {
+        for m in web.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+            links.append(m.range)
+            var link = ns.substring(with: m.range)
+            while let c = link.last, ".,;:!?".contains(c) { link.removeLast() }
+            if let media = chatOnlineMedia(link), seen.insert(link).inserted { found.append((m.range.location, media)) }
+        }
+    }
     for m in re.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
         let r = m.range(at: 1).location != NSNotFound ? m.range(at: 1) : m.range(at: 2)
+        if links.contains(where: { NSIntersectionRange($0, r).length > 0 }) { continue }
         var word = ns.substring(with: r)
         // A URL's host or path: not a file on this disk.
         if r.location >= 3, ns.substring(with: NSRange(location: r.location - 3, length: 3)) == "://" { continue }
@@ -1366,7 +1437,7 @@ public func chatMedia(in text: String, cwd: String?, home: String) -> [ChatMedia
         } else {
             continue
         }
-        if seen.insert(path).inserted { out.append(ChatMedia(path: path, kind: kind)) }
+        if seen.insert(path).inserted { found.append((r.location, ChatMedia(path: path, kind: kind))) }
     }
-    return out
+    return found.sorted { $0.at < $1.at }.map(\.media)
 }

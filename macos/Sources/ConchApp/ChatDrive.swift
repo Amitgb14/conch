@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import AVKit
 import ConchKit
 
 // CONCH_CHAT_DRIVE=DIR (debug builds only): a running app driven from a
@@ -143,6 +144,17 @@ enum ChatDrive {
                 return "editing \(id): \(text)"
             }
             return "would edit: \(String(describing: chatLastEdit(queue: chat.t.queue, items: chat.t.list)))"
+        case "players":
+            // each player on screen: what it plays, whether it could, and where it is
+            return AVPlayerBox.live.compactMap(\.p).map { p in
+                let a = p.currentItem?.asset as? AVURLAsset
+                let item = p.currentItem
+                return "\(a?.url.lastPathComponent ?? "?") status=\(item?.status.rawValue ?? -1) err=\(item?.error?.localizedDescription ?? "-") t=\(String(format: "%.1f", p.currentTime().seconds)) of \(String(format: "%.1f", item?.duration.seconds ?? 0)) rate=\(p.rate) video=\(item?.presentationSize ?? .zero)"
+            }.joined(separator: " | ")
+        case "play":
+            // a player in the chat started, as Play would
+            ChatMediaPlayer.drivePlay.insert(arg)
+            return "will play \(arg) (open the chat again)"
         case "attach":
             // a file on the next message, as + or a drop puts it there
             guard let chat else { return "no chat" }
