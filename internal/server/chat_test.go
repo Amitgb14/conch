@@ -677,7 +677,7 @@ func TestChatSwitchesAgentAndStaysAChat(t *testing.T) {
 		os.WriteFile(filepath.Join(bin, name), b, 0o700)
 	}
 	var info proto.PaneInfo
-	if err := chatCall(t, c, proto.MethodPaneCreate, proto.PaneCreateParams{Agent: "claude", Chat: true, Cwd: cwd}, &info); err != nil {
+	if err := chatCall(t, c, proto.MethodPaneCreate, proto.PaneCreateParams{Agent: "claude", Chat: true, Cwd: cwd, AgentArgs: "--model haiku"}, &info); err != nil {
 		t.Fatal(err)
 	}
 	v := subscribeChat(t, c, info.ID)
@@ -716,5 +716,19 @@ func TestChatSwitchesAgentAndStaysAChat(t *testing.T) {
 	cont, _ := v.find(func(it proto.ChatItem) bool { return it.Kind == proto.ChatKindUser && it.Text == "continue" })
 	if cont.Turn <= note.Turn {
 		t.Fatalf("continue in turn %d, the note in %d", cont.Turn, note.Turn)
+	}
+
+	// Back to Claude Code: on the model the chat last ran it on, not its
+	// default — what it was started with is kept on the way out.
+	if was := res.Pane.SwitchedFrom; was == nil || was.Args != "--model haiku" || was.Model != "opus" {
+		t.Fatalf("what the switch kept of Claude Code: %+v", was)
+	}
+	waitChat(t, "Codex at rest", func() bool { return v.st().State == proto.ChatIdle && v.st().Agent == "codex" })
+	var back proto.AgentSwitchResult
+	if err := chatCall(t, c, proto.MethodAgentSwitch, proto.AgentSwitchParams{ID: info.ID, To: "claude"}, &back); err != nil {
+		t.Fatal(err)
+	}
+	if cmd := strings.Join(back.Pane.Command, " "); !strings.Contains(cmd, "-model opus") || !back.Pane.Chat {
+		t.Fatalf("Claude Code back without its model: %s", cmd)
 	}
 }

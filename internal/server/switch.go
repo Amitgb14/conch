@@ -406,6 +406,12 @@ func (s *Server) makeSwitch(e *entry, p proto.AgentSwitchParams) (proto.AgentSwi
 
 	var args, prompt string
 	var record *sessions.SwitchRecord
+	// Going back to the agent the conversation came from: as it was —
+	// its model and effort, which the switch away kept.
+	var back *proto.SwitchOrigin
+	if was := info.SwitchedFrom; was != nil && was.Agent == p.To {
+		back = was
+	}
 	stamp := time.Now().UTC().Format("20060102T150405.000000000Z")
 	stamp = strings.ReplaceAll(stamp, ".", "-")
 	if pl.native {
@@ -426,6 +432,9 @@ func (s *Server) makeSwitch(e *entry, p proto.AgentSwitchParams) (proto.AgentSwi
 			}
 			record = &rec
 			args, res.Session = ad.ResumeArgs(wr.ID), wr.ID
+			if back != nil && back.Args != "" {
+				args = strings.TrimSpace(args + " " + back.Args)
+			}
 		}
 	}
 	if !pl.native {
@@ -466,6 +475,13 @@ func (s *Server) makeSwitch(e *entry, p proto.AgentSwitchParams) (proto.AgentSwi
 		if pl.native {
 			cp.ChatResume = res.Session
 		}
+		if back != nil {
+			// The model the chat last ran wins over the flag it was
+			// started with: it may have been changed since (/model).
+			if cp.ChatModel = back.Model; cp.ChatModel == "" {
+				cp.AgentArgs = back.Args
+			}
+		}
 		if r := s.chats.room(p.ID, false); r != nil {
 			r.mu.Lock()
 			cp.ChatPermission = r.state.Permission
@@ -485,7 +501,16 @@ func (s *Server) makeSwitch(e *entry, p proto.AgentSwitchParams) (proto.AgentSwi
 			}
 		}
 	}
-	origin := &proto.SwitchOrigin{Agent: from, Session: pl.session.ID, At: time.Now(), Crossing: res.Crossing}
+	e.mu.Lock()
+	launchedWith := e.agentArgs
+	e.mu.Unlock()
+	origin := &proto.SwitchOrigin{Agent: from, Session: pl.session.ID, At: time.Now(), Crossing: res.Crossing,
+		Args: adapter.ModelArgs(launchedWith)}
+	if r := s.chats.room(p.ID, false); info.Chat && r != nil {
+		r.mu.Lock()
+		origin.Model = r.state.Model
+		r.mu.Unlock()
+	}
 	// Back to the agent it came from, by the round trip's own way: a
 	// switch made after that one is a new trip, not a way back.
 	if was := info.SwitchedFrom; was != nil && !was.Back && was.Agent == p.To {

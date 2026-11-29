@@ -4056,6 +4056,9 @@ type PaneCreateParams struct {
 	// ChatPermission is what it starts with ("" is [chat] permission).
 	ChatResume     string `json:"chat_resume,omitempty"`
 	ChatPermission string `json:"chat_permission,omitempty"`
+	// ChatModel is the model a Chat session starts on: a switch back
+	// giving it the one it ran on before.
+	ChatModel string `json:"chat_model,omitempty"`
 	// ChatFork forks ChatResume rather than continuing it: a new
 	// conversation from it, through ChatForkAt (the agent's own name for
 	// a turn; "" is all of it).

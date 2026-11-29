@@ -95,3 +95,29 @@ func ChatCommand(ad Adapter, shell string, l ChatLaunch) ([]string, error) {
 	}
 	return []string{shell, "-lc", line}, nil
 }
+
+// ModelArgs is the model and effort an agent was started with, from its
+// flags — what a switch back to it carries, so it comes back as it was
+// rather than on its defaults. Nothing else is kept: a session or resume
+// flag would name the wrong conversation, and the rest is the person's to
+// give again.
+func ModelArgs(args string) string {
+	f := strings.Fields(args)
+	var out []string
+	for i := 0; i < len(f); i++ {
+		a := f[i]
+		switch {
+		case strings.HasPrefix(a, "--model=") || strings.HasPrefix(a, "--effort="):
+			out = append(out, a)
+		case (a == "--model" || a == "-m" || a == "--effort") && i+1 < len(f):
+			out = append(out, a, f[i+1])
+			i++
+		case a == "-c" && i+1 < len(f):
+			if k, _, _ := strings.Cut(f[i+1], "="); k == "model" || k == "model_reasoning_effort" {
+				out = append(out, a, f[i+1])
+			}
+			i++
+		}
+	}
+	return strings.Join(out, " ")
+}

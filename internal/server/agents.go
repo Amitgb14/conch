@@ -119,6 +119,10 @@ type entry struct {
 	// (continueWhenReady), guarded by mu: carried through a reload, whose
 	// new process has none of the old one's goroutines.
 	continuing bool
+	// agentArgs are the flags its agent was started with, as the person
+	// (or a switch back) gave them: a switch away keeps their model and
+	// effort for the way back. Set at start, carried through a reload.
+	agentArgs string
 }
 
 func newEntry(p *pane.Pane, dir string, t *detect.Tracker, proj *project) *entry {

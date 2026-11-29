@@ -2151,7 +2151,8 @@ func (s *Server) start(cp proto.PaneCreateParams, old *entry, prep func(*entry))
 		}
 		if cp.Chat {
 			cmd, err := adapter.ChatCommand(ad, config.DefaultShell(), adapter.ChatLaunch{Args: cp.AgentArgs, Prompt: cp.Prompt,
-				Resume: cp.ChatResume, Permission: s.chatPermission(cp.ChatPermission), Fork: cp.ChatFork, ForkAt: cp.ChatForkAt})
+				Resume: cp.ChatResume, Permission: s.chatPermission(cp.ChatPermission), Fork: cp.ChatFork, ForkAt: cp.ChatForkAt,
+				Model: cp.ChatModel})
 			if err != nil {
 				return proto.PaneInfo{}, proto.Errorf(proto.ErrBadRequest, "%v", err)
 			}
@@ -2241,6 +2242,7 @@ func (s *Server) start(cp proto.PaneCreateParams, old *entry, prep func(*entry))
 	}
 	e := newEntry(p, dir, detect.NewTracker(s.agentManifests(), cp.Agent), proj)
 	e.launched = cp.Agent
+	e.agentArgs = cp.AgentArgs
 	if cp.Chat && cp.Agent != "" {
 		e.chat = true
 		s.chats.room(id, true)

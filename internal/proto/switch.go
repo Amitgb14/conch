@@ -174,6 +174,12 @@ type SwitchOrigin struct {
 	// been switched from: the round trip is over, so a client offers no
 	// Switch back for it.
 	Back bool `json:"back,omitempty"`
+	// Args are the model and effort flags the agent it came from was
+	// started with, and Model the model a Chat session of it last ran:
+	// what a switch back gives it, so it comes back as it was. Absent
+	// from older servers, whose switches back start it on its defaults.
+	Args  string `json:"args,omitempty"`
+	Model string `json:"model,omitempty"`
 }
 
 // AgentSwitching is a switch waiting for its moment.
