@@ -2319,6 +2319,10 @@ struct PaneCard: View {
                     .buttonStyle(.plain).foregroundStyle(Theme.text2)
                     .help(shown ? "Show its terminal (⌘⇧J)" : "Show it as a chat, read from its conversation (⌘⇧J)")
                 }
+                // Git beside the chat: changes, pull request, conflicts.
+                if store.showsChat(pane), p?.projectID != nil, !store.showsChatTerminal(pane) {
+                    ChatGitHeader(store: store, chat: store.agentChat(for: pane))
+                }
                 // What a Claude agent published, beside it (artifact.list.v1),
                 // once it has published something.
                 if p?.agent?.name == "claude", store.listsArtifacts(unkey(pane).machine),

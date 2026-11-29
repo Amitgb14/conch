@@ -1,0 +1,100 @@
+import Foundation
+import Testing
+@testable import ConchKit
+
+@Test func chatGitBadgeSaysWhatMattersMost() {
+    var pr = PRInfo(number: 130, state: "OPEN", checks: "fail")
+    // Changes and a pull request whose checks fail.
+    var b = chatGitBadge(added: 16, deleted: 5, pr: pr, conflicts: [], operation: nil)
+    #expect(b.text == "+16 −5 · #130" && b.tone == .plain && b.ciFailing)
+    // Conflicts with the base come first.
+    b = chatGitBadge(added: 16, deleted: 5, pr: pr, conflicts: ["a.go", "b.go"], operation: nil)
+    #expect(b.text == "⚠ 2 conflicts · #130" && b.tone == .warn)
+    #expect(chatGitBadge(added: 0, deleted: 0, pr: nil, conflicts: ["a.go"], operation: nil).text == "⚠ 1 conflict")
+    // GitHub's word alone, when conch could not try the merge.
+    pr.conflicting = true
+    #expect(chatGitBadge(added: 1, deleted: 0, pr: pr, conflicts: [], operation: nil).text == "⚠ #130 conflicts")
+    // Stopped mid-rebase: what is left.
+    b = chatGitBadge(added: 1, deleted: 0, pr: pr, conflicts: ["a.go"], operation: "rebase")
+    #expect(b.text == "Rebase · 1 conflict left" && b.tone == .err)
+    #expect(chatGitBadge(added: 0, deleted: 0, pr: nil, conflicts: [], operation: "merge").text == "Merge · ready to continue")
+    // Nothing at all.
+    #expect(chatGitBadge(added: 0, deleted: 0, pr: nil, conflicts: [], operation: nil).text == "Git")
+}
+
+@Test func chatStoppedTitleSaysWhatIsLeft() {
+    #expect(chatStoppedTitle("rebase", left: 2) == "Rebase stopped · 2 files in conflict")
+    #expect(chatStoppedTitle("cherry-pick", left: 1) == "Cherry-pick stopped · 1 file in conflict")
+    #expect(chatStoppedTitle("merge", left: 0) == "Merge stopped · ready to continue")
+    #expect(chatClock(Date(timeIntervalSince1970: 0), timeZone: TimeZone(identifier: "UTC")!) == "00:00")
+}
+
+@Test func conflictSidesAreNamedForAPerson() {
+    let b = ConflictBlock(line: 1, oursLabel: "HEAD", theirsLabel: "59f812b (notes: hi from feat)", ours: ["x"], theirs: ["y"])
+    let r = conflictSides(b, operation: "rebase", branch: "feat", base: "master")
+    #expect(r.first == "master (rebasing onto)" && r.second == "feat · 59f812b (notes: hi from feat)")
+    let m = conflictSides(ConflictBlock(line: 1, oursLabel: "HEAD", theirsLabel: "master", ours: [], theirs: []), operation: "merge", branch: "feat", base: "master")
+    #expect(m.first == "feat (this branch)" && m.second == "master")
+}
+
+@Test func chatRelativePathFromTheCheckout() {
+    #expect(chatRelativePath("/private/tmp/cr/work/notes.txt", root: "/tmp/cr/work") == "notes.txt")
+    #expect(chatRelativePath("/tmp/cr/work/a/b.go", root: "/private/tmp/cr/work/") == "a/b.go")
+    #expect(chatRelativePath("/elsewhere/x.go", root: "/tmp/cr/work") == "/elsewhere/x.go")
+    #expect(chatRelativePath("a/b.go", root: "/tmp/cr/work") == "a/b.go")
+    #expect(chatRelativePath("/tmp/cr/workshop/x", root: "/tmp/cr/work") == "/tmp/cr/workshop/x")
+    #expect(chatRelativePath("/x", root: nil) == "/x")
+}
+
+@Test func chatBaseMovedOnlyWhenConflictsAppear() {
+    #expect(chatBaseMoved(was: [], now: ["a.go"]))
+    // First seen: not news, the panel already says so.
+    #expect(!chatBaseMoved(was: nil, now: ["a.go"]))
+    #expect(!chatBaseMoved(was: ["a.go"], now: ["a.go", "b.go"]))
+    #expect(!chatBaseMoved(was: ["a.go"], now: []))
+}
+
+private let conflicted = """
+package a
+<<<<<<< HEAD
+clock := fakeclock.New()
+r := NewRetrier(3, time.Second, clock)
+=======
+r := NewRetrier(3, time.Second, WithJitter(0.2))
+>>>>>>> master
+func x() {}
+<<<<<<< ours
+a
+||||||| base
+old
+=======
+b
+>>>>>>> theirs
+
+"""
+
+@Test func conflictBlocksAreRead() {
+    let blocks = conflictBlocks(conflicted)
+    #expect(blocks.count == 2)
+    #expect(blocks[0].ours == ["clock := fakeclock.New()", "r := NewRetrier(3, time.Second, clock)"])
+    #expect(blocks[0].theirs == ["r := NewRetrier(3, time.Second, WithJitter(0.2))"])
+    #expect(blocks[0].oursLabel == "HEAD" && blocks[0].theirsLabel == "master")
+    #expect(blocks[0].line == 2)
+    // diff3's base section is not a side.
+    #expect(blocks[1].ours == ["a"] && blocks[1].theirs == ["b"])
+    #expect(conflictBlocks("no conflict\n").isEmpty)
+    // An unfinished block is not taken for one.
+    #expect(conflictBlocks("<<<<<<< HEAD\nx\n").isEmpty)
+}
+
+@Test func aConflictIsResolvedOnItsOwn() {
+    let theirs = resolveConflict(conflicted, index: 0, .theirs)
+    #expect(theirs?.contains("WithJitter(0.2))\nfunc x() {}") == true)
+    #expect(theirs.map(conflictBlocks)?.count == 1)
+    let both = resolveConflict(conflicted, index: 1, .both)!
+    #expect(both.contains("func x() {}\na\nb\n"))
+    #expect(conflictBlocks(both).count == 1)
+    let ours = resolveConflict(resolveConflict(conflicted, index: 0, .ours)!, index: 0, .ours)!
+    #expect(conflictBlocks(ours).isEmpty && ours.hasSuffix("func x() {}\na\n") && !ours.contains("<<<<<<<"))
+    #expect(resolveConflict(conflicted, index: 5, .ours) == nil)
+}

@@ -1263,15 +1263,19 @@ struct GitSide: View {
     @ObservedObject var store: Store
     @ObservedObject var model: ChangesModel
     let info: BranchInfo?
+    enum Part { case commit, checks, review }
+    /// Which of its cards it shows: all of them in the Git tab; the chat's
+    /// git panel takes them a tab at a time.
+    var parts: Set<Part> = [.commit, .checks, .review]
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                if model.changes?.worktree != nil { commit }
+                if parts.contains(.commit), model.changes?.worktree != nil { commit }
                 // Checks before the review: what CI says is what a review
                 // waits on, and below the review's form it was off screen.
-                if let pr = info?.pr { checks(pr) }
-                review
+                if parts.contains(.checks), let pr = info?.pr { checks(pr) }
+                if parts.contains(.review) { review }
             }
             .padding(12)
         }

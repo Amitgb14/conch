@@ -39,6 +39,14 @@ Your message, the answer as it streams, a line per tool, a diff card per edited 
 
 ↑↓ move, ⏎ chooses, esc closes. A paste past 32 KB, or a picture, goes on the message as a file in `.conch/attachments`, kept out of git; **As Text** puts a paste back.
 
+## Git beside the chat
+
+The button at the top right says what git has to say: **+16 −5 · #130**, red dot for failing checks, **⚠ 2 conflicts** or **Rebase · 1 conflict left**. It opens a panel beside the chat.
+
+- **Changes:** **This Turn** (checkpoint to checkpoint), or **Branch** with the Git tab's files, notes and commit box. **Review Changes** on a turn's line and **Open in Panel** on an edit open it.
+- **PR & CI:** the pull request, its checks, a failure or review notes sent to the agent.
+- **Conflicts:** the files a merge into the base would conflict in, other branches touching the same files, and a line in the chat when the base moves. **Resolve with** the agent, rebase, or merge the base in. A stopped rebase lists its files; take a side of each conflict, then **Continue**.
+
 ## Rewind and fork
 
 Before each turn conch saves the worktree under `refs/conch/checkpoints/`, never touching your index, branch or stash. A turn that has one says **◆ checkpoint**.

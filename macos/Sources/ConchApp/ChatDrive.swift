@@ -23,6 +23,7 @@ import ConchKit
 //	restore|rewind|rewindfiles TURN   what Edit from here's buttons call
 //	fork TURN           what Fork from here calls; note says what came of either
 //	paste BYTES         a paste of that much text; unpaste puts the first back
+//	git …               the git panel: open|close|changes|pr|turn N|branch|rebase|merge|continue|abort|resolve|conflict FILE|take N ours|theirs|both
 //	size W H            the window's size
 @MainActor
 enum ChatDrive {
@@ -131,6 +132,30 @@ enum ChatDrive {
         case "unpaste":
             if let chat, let f = chat.pastes.keys.first { chat.unpaste(f); return "back as text: \(chat.draft.count) characters" }
             return "no paste"
+        case "git":
+            // git open|close|changes|pr|turn N|branch|rebase|merge|continue|abort|resolve|conflict FILE|take N ours|theirs|both
+            guard let chat else { return "no chat" }
+            let g = chat.git
+            let w = arg.split(separator: " ").map(String.init)
+            switch w.first ?? "" {
+            case "open": chat.gitOpen = true
+            case "close": chat.gitOpen = false
+            case "changes": g.tab = .changes
+            case "pr": g.tab = .pr
+            case "turn": g.scope = .turn; g.loadTurn(Int(w.dropFirst().first ?? "") ?? g.latestTurn(chat.t.list))
+            case "branch": g.scope = .branch
+            case "rebase": g.rebase()
+            case "merge": g.mergeBase()
+            case "continue": g.continueOp()
+            case "abort": g.abortOp()
+            case "resolve": g.resolveWithAgent()
+            case "conflict": g.openConflict(w.dropFirst().joined(separator: " "))
+            case "take":
+                let pick: ConflictPick = w.count > 2 && w[2] == "theirs" ? .theirs : w.count > 2 && w[2] == "both" ? .both : .ours
+                g.take(Int(w.count > 1 ? w[1] : "0") ?? 0, pick)
+            default: return "git what?"
+            }
+            return "git \(arg): badge \(g.badge.text) · conflicts \(g.conflicts) · op \(g.operation ?? "-") · turn \(g.turn) files \(g.turnFiles.map(\.path)) · moved \(g.baseMoved) · said \(g.said ?? "")"
         case "size":
             let wh = arg.split(separator: " ").compactMap { Double($0) }
             if wh.count == 2, let w = NSApp.windows.first(where: { $0.isVisible && $0.title == "conch" }) {

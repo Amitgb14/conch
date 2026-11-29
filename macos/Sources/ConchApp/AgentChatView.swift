@@ -30,6 +30,9 @@ final class AgentChatSession: ObservableObject {
     /// Of those, the long pastes made files, with their text, so a chip
     /// can put one back as text.
     @Published var pastes: [String: String] = [:]
+    /// The git panel beside the chat, and whether it is open.
+    @Published var gitOpen = false
+    lazy var git = ChatGitModel(machine: machine, pane: pane, store: store, chat: self)
     /// Whole outputs fetched with chat.output, by item.
     @Published var outputs: [String: String] = [:]
     /// A queued card being edited, and its text.
@@ -535,6 +538,19 @@ final class AgentChatSession: ObservableObject {
         }
     }
 
+    /// The files back to before turn, the conversation as it is.
+    func restoreFiles(turn: Int) {
+        guard let c = conn else { return }
+        Task {
+            do {
+                let r = try await c.chatCall("chat.restore", TurnP(id: pane, turn: turn, files: nil), as: Restored.self)
+                note = "The files are as they were before turn \(turn)" + ((r.stash ?? "").isEmpty ? "" : " · what was there is saved at \(r.stash ?? "")")
+            } catch {
+                note = "Not restored: \(error)"
+            }
+        }
+    }
+
     /// Fork from here: a new Chat session on a new branch, opened.
     func fork(_ turn: Int) {
         guard let c = conn else { return }
@@ -650,10 +666,34 @@ struct AgentChatView: View {
     static let column: CGFloat = 760
 
     var body: some View {
+        HStack(spacing: 0) {
+            chat
+            if model.gitOpen {
+                Rectangle().fill(Theme.line).frame(width: 1)
+                ChatGitPanel(store: store, git: model.git, chat: model) { model.gitOpen = false }
+                    .frame(width: 520)
+            }
+        }
+        .onAppear { model.git.watchConflicts() }
+        .onChange(of: model.git.conflicts) { _ in model.git.watchConflicts() }
+        .onChange(of: model.git.operation) { _ in model.git.watchConflicts() }
+    }
+
+    /// The git panel on a turn's changes, at a file.
+    func openInPanel(turn: Int, path: String?) {
+        model.gitOpen = true
+        model.git.tab = .changes
+        model.git.scope = .turn
+        model.git.loadTurn(turn)
+        if let path { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { model.git.selectTurnFile(path) } }
+    }
+
+    var chat: some View {
         let st = model.state
-        VStack(spacing: 0) {
+        return VStack(spacing: 0) {
             messages(st)
             VStack(spacing: 8) {
+                BaseMovedLine(git: model.git) { model.gitOpen = true; model.git.tab = .changes }
                 if let live = chatLive(model.t.list, turn: st.turn ?? 0, working: st.state == "working", blocked: st.state == "blocked") {
                     LiveLine(live: live, color: agentColor(st.agent).map(Theme.color) ?? Theme.spot, waiting: st.state == "blocked")
                 }
@@ -765,7 +805,10 @@ struct AgentChatView: View {
         case .work(let w):
             work(w)
         case .diff(let it):
-            if let d = it.diff { DiffCard(diff: d) }
+            if let d = it.diff {
+                let root = store.pane(model.key)?.cwd
+                DiffCard(diff: d, root: root, open: model.terminal || it.turn < 1 ? nil : { openInPanel(turn: it.turn, path: chatRelativePath(d.path, root: root)) })
+            }
         case .agents(let g):
             agents(g)
         case .ask(let it):
@@ -872,6 +915,12 @@ struct AgentChatView: View {
                 }
                 .buttonStyle(.plain).disabled(!hasWork)
                 .help(hasWork ? (folded ? "Show this turn's work" : "Fold this turn's work away") : "")
+                if !(e.checkpoint ?? "").isEmpty, !model.terminal {
+                    Button { openInPanel(turn: it.turn, path: nil) } label: {
+                        Text("· Review Changes").font(.ui(size: 12)).foregroundStyle(Theme.text2).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).help("What this turn changed, file by file, beside the chat")
+                }
                 if let tasks = chatTurnTasks(model.t.list, turn: it.turn) {
                     let key = "tasks:\(it.turn)"
                     Button {
@@ -1836,6 +1885,10 @@ struct ChatFindBar: View {
 struct DiffCard: View {
     @Environment(\.conchTheme) private var look
     let diff: ChatFileDiff
+    /// The checkout's root, to name the file from it.
+    var root: String?
+    /// Opens the file in the git panel, this turn's diff.
+    var open: (() -> Void)?
     @State private var all = false
 
     var body: some View {
@@ -1843,11 +1896,16 @@ struct DiffCard: View {
         let hunks = diff.hunks ?? []
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                Text(diff.path).font(.ui(size: 12.5, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.head)
+                Text(chatRelativePath(diff.path, root: root)).font(.ui(size: 12.5, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.head)
+                    .help(diff.path)
                 if diff.created == true { Text("new").font(.ui(size: 11)).foregroundStyle(Theme.ok) }
                 Text("+\(diff.added)").font(.ui(size: 12)).foregroundStyle(Theme.ok)
                 Text("−\(diff.removed)").font(.ui(size: 12)).foregroundStyle(Theme.err)
                 Spacer()
+                if let open {
+                    Button("Open in Panel", action: open).buttonStyle(.plain).font(.ui(size: 11.5)).foregroundStyle(Theme.spot)
+                        .help("This turn's changes beside the chat")
+                }
                 Button("Copy") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(hunks.joined(), forType: .string)
@@ -2361,5 +2419,41 @@ struct OpensAsCard: View {
                 .padding(.horizontal, 16).padding(.vertical, 10)
         }
         .onAppear { if store.agentStatus["local"] == nil { store.checkAgents(on: "local") } }
+    }
+}
+
+/// Said in the chat the moment the base moved under the branch: it would
+/// now conflict.
+struct BaseMovedLine: View {
+    @Environment(\.conchTheme) private var look
+    @ObservedObject var git: ChatGitModel
+    let show: () -> Void
+
+    var body: some View {
+        let _ = look
+        if git.baseMoved {
+            HStack(spacing: 9) {
+                Text("⚠").foregroundStyle(Theme.warn)
+                Text("\(git.base) moved: this branch would now conflict in \(git.conflicts.count) file\(git.conflicts.count == 1 ? "" : "s").")
+                    .font(.ui(size: 12.5)).foregroundStyle(Theme.text)
+                Spacer(minLength: 6)
+                Button("Resolve with \(git.chat?.state.label ?? "the Agent")") { git.resolveWithAgent() }.buttonStyle(.link).font(.ui(size: 12))
+                Button("Show", action: show).buttonStyle(.link).font(.ui(size: 12))
+                Button { git.baseMoved = false } label: { LucideIcon("x", color: Theme.muted, size: 9) }.buttonStyle(.plain).help("Dismiss")
+            }
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(RoundedRectangle(cornerRadius: 9).fill(Theme.warn.opacity(0.09)))
+            .overlay(RoundedRectangle(cornerRadius: 9).stroke(Theme.warn.opacity(0.45)))
+        }
+    }
+}
+
+/// The git button in a Chat session's header.
+struct ChatGitHeader: View {
+    @ObservedObject var store: Store
+    @ObservedObject var chat: AgentChatSession
+
+    var body: some View {
+        ChatGitButton(git: chat.git, open: chat.gitOpen) { chat.gitOpen.toggle() }
     }
 }

@@ -234,6 +234,10 @@ public struct WorktreeInfo: Decodable, Equatable, Sendable {
     /// The agent asked to resolve the branch's conflict, while it is
     /// there (branch.resolving.v1). nil from an older server.
     public var resolve: ResolveAsk?
+    /// Other checkouts of the project that changed files this one has
+    /// too: two agents heading for the same conflict. nil from an older
+    /// server.
+    public var overlaps: [WorktreeOverlap]?
 
     public init(path: String, branch: String?, main: Bool? = nil, port: Int? = nil) {
         self.path = path
@@ -245,6 +249,15 @@ public struct WorktreeInfo: Decodable, Equatable, Sendable {
 
 /// An agent asked to resolve a branch's conflict: its pane, who asked
 /// ("autopilot", or nil for the person), when, and the files then.
+public struct WorktreeOverlap: Decodable, Equatable, Sendable {
+    public var branch: String
+    public var files: [String]?
+    public init(branch: String, files: [String]? = nil) {
+        self.branch = branch
+        self.files = files
+    }
+}
+
 public struct ResolveAsk: Decodable, Equatable, Sendable {
     public var pane: String
     public var by: String?
