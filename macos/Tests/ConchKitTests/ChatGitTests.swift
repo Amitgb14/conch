@@ -117,3 +117,26 @@ b
             == ["@@ -1,4 +1,4 @@|@@ -1,4 +1,4 @@", "keep|keep", "old a|new a", "old b|∅", "same|same", "∅|only added"])
     #expect(splitRows([]).isEmpty)
 }
+
+@Test func chatNotesBecomeOneMessage() {
+    let notes = [
+        ChatLineNote(path: "retry.go", line: 45, code: "case <-r.clock.After(r.wait):", text: "Use the context's deadline here too."),
+        ChatLineNote(path: "login_test.go", line: 12, code: "clock := fakeclock.New()", text: "Name the fake clock."),
+        ChatLineNote(path: "retry.go", line: 41, code: "if err := f(); err == nil {", text: "  "),
+    ]
+    let m = chatNotesMessage(notes, turn: 2)
+    #expect(m == """
+    Notes on what you changed in turn 2:
+
+    - login_test.go:12 `clock := fakeclock.New()` — Name the fake clock.
+    - retry.go:45 `case <-r.clock.After(r.wait):` — Use the context's deadline here too.
+
+    Make these changes, then say what you did for each.
+    """)
+    #expect(chatNotesMessage([], turn: 1).isEmpty)
+    // A blank note is no note.
+    #expect(chatNotesMessage([notes[2]], turn: 1).isEmpty)
+    // A line of code with a backtick in it, or very long, still quotes cleanly.
+    let odd = chatNotesMessage([ChatLineNote(path: "a.md", line: 1, code: "use `x` " + String(repeating: "y", count: 200), text: "ok")], turn: 1)
+    #expect(odd.contains("- a.md:1 `use 'x' yyy") && odd.contains("…` — ok"))
+}

@@ -174,3 +174,34 @@ public func resolveConflict(_ text: String, index: Int, _ pick: ConflictPick) ->
     lines.replaceSubrange(m.start...m.end, with: keep.map { Substring($0) })
     return lines.joined(separator: "\n")
 }
+
+/// A note left on a line of a turn's diff, for the chat's agent.
+public struct ChatLineNote: Equatable, Sendable, Identifiable {
+    public var path: String
+    public var line: Int
+    public var code: String
+    public var text: String
+    public init(path: String, line: Int, code: String, text: String) {
+        self.path = path
+        self.line = line
+        self.code = code
+        self.text = text
+    }
+    public var id: String { "\(path):\(line)" }
+}
+
+/// The notes on a turn's lines as one message to its agent: each with its
+/// file, line and the code it is about, in file and line order; "" when
+/// there is nothing to say.
+public func chatNotesMessage(_ notes: [ChatLineNote], turn: Int) -> String {
+    let real = notes.filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        .sorted { ($0.path, $0.line) < ($1.path, $1.line) }
+    guard !real.isEmpty else { return "" }
+    func quote(_ code: String) -> String {
+        var c = code.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "`", with: "'")
+        if c.count > 80 { c = String(c.prefix(80)) + "…" }
+        return "`" + c + "`"
+    }
+    let lines = real.map { "- \($0.path):\($0.line) \(quote($0.code)) — \($0.text.trimmingCharacters(in: .whitespacesAndNewlines))" }
+    return "Notes on what you changed in turn \(turn):\n\n" + lines.joined(separator: "\n") + "\n\nMake these changes, then say what you did for each."
+}

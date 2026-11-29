@@ -160,6 +160,13 @@ enum ChatDrive {
             case "turn": g.scope = .turn; g.loadTurn(Int(w.dropFirst().first ?? "") ?? g.latestTurn(chat.t.list))
             case "branch": g.scope = .branch
             case "wide": g.wide.toggle()
+            case "note":
+                // note LINE TEXT: a note on that line of the turn's selected file
+                guard w.count > 2, let n = Int(w[1]), let l = g.turnLines.first(where: { $0.new == n }) else { return "note LINE TEXT" }
+                g.note(on: l)
+                g.noteDraft = w.dropFirst(2).joined(separator: " ")
+                g.saveNote()
+            case "sendnotes": g.sendNotes()
             case "rebase": g.rebase()
             case "merge": g.mergeBase()
             case "continue": g.continueOp()

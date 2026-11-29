@@ -22,6 +22,38 @@ final class ChatGitModel: ObservableObject {
     @Published var tab: Tab = .changes
     /// The panel at twice its width, for a diff side by side.
     @Published var wide = false
+    /// Notes on the turn's lines, for its agent; the line one is being
+    /// written on, and what is written so far.
+    @Published var notes: [ChatLineNote] = []
+    @Published var composing: ChatLineNote?
+    @Published var noteDraft = ""
+
+    /// The notes sent to the chat's agent as one message, queued if it works.
+    func sendNotes() {
+        guard let chat else { return }
+        let m = chatNotesMessage(notes, turn: turn)
+        guard !m.isEmpty else { return }
+        chat.draft = m
+        chat.send(command: false)
+        said = "Sent \(notes.count) note\(notes.count == 1 ? "" : "s") to \(chat.state.label ?? "the agent")"
+        notes = []
+    }
+
+    /// A note begun on a line of the selected file.
+    func note(on l: DiffLine) {
+        guard let path = turnSelected, let n = l.new ?? l.old, l.kind != .hunk else { return }
+        composing = ChatLineNote(path: path, line: n, code: l.text, text: "")
+        noteDraft = notes.first { $0.id == "\(path):\(n)" }?.text ?? ""
+    }
+
+    func saveNote() {
+        guard var n = composing else { return }
+        n.text = noteDraft
+        notes.removeAll { $0.id == n.id }
+        if !noteDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { notes.append(n) }
+        composing = nil
+        noteDraft = ""
+    }
     @Published var scope: ChatGitScope = .turn
     @Published var turn = 0
     @Published var turnFiles: [FileChange] = []
@@ -535,7 +567,10 @@ struct ChatGitPanel: View {
                                 .fixedSize(horizontal: false, vertical: true)
                             }
                         } else {
-                            ForEach(git.turnLines) { l in TurnDiffRow(line: l) }
+                            ForEach(git.turnLines) { l in
+                                TurnDiffRow(line: l, note: { git.note(on: l) })
+                                noteUnder(l)
+                            }
                         }
                     }
                     .padding(.vertical, 6)
@@ -544,6 +579,49 @@ struct ChatGitPanel: View {
                 }
             }
             .background(Theme.window)
+            if !git.notes.isEmpty {
+                Rectangle().fill(Theme.line).frame(height: 1)
+                HStack(spacing: 8) {
+                    Text("\(git.notes.count) note\(git.notes.count == 1 ? "" : "s") on turn \(git.turn)").font(.ui(size: 12)).foregroundStyle(Theme.text2)
+                    Spacer()
+                    Button("Send Notes to \(chat.state.label ?? "the Agent")") { git.sendNotes() }.buttonStyle(.borderedProminent).controlSize(.small)
+                        .help("One message with each note and the line it is on: queued if it is working")
+                }
+                .padding(.horizontal, 10).padding(.vertical, 7)
+            }
+        }
+    }
+
+    /// Under a line: the note being written on it, or the one it has.
+    @ViewBuilder
+    func noteUnder(_ l: DiffLine) -> some View {
+        let id = (git.turnSelected ?? "") + ":" + String(l.new ?? l.old ?? -1)
+        if let c = git.composing, c.id == id {
+            VStack(alignment: .leading, spacing: 6) {
+                TextField("A note for \(chat.state.label ?? "the agent") on this line", text: $git.noteDraft, axis: .vertical)
+                    .textFieldStyle(.plain).font(.ui(size: 12)).lineLimit(1...4)
+                    .onSubmit { git.saveNote() }
+                HStack {
+                    Spacer()
+                    Button("Cancel") { git.composing = nil; git.noteDraft = "" }.controlSize(.small)
+                    Button("Add Note") { git.saveNote() }.buttonStyle(.borderedProminent).controlSize(.small)
+                }
+            }
+            .padding(8).frame(width: 380, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 7).fill(Theme.window))
+            .overlay(RoundedRectangle(cornerRadius: 7).stroke(Theme.spot.opacity(0.5)))
+            .padding(.leading, 44).padding(.vertical, 4)
+        } else if let n = git.notes.first(where: { $0.id == id }) {
+            HStack(spacing: 6) {
+                Text(n.text).font(.ui(size: 12)).foregroundStyle(Theme.text).lineLimit(3)
+                Text("· note").font(.ui(size: 11)).foregroundStyle(Theme.muted)
+                Button { git.notes.removeAll { $0.id == id } } label: { LucideIcon("x", color: Theme.muted, size: 9) }.buttonStyle(.plain).help("Take the note away")
+            }
+            .padding(.horizontal, 9).padding(.vertical, 5).frame(width: 380, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 7).fill(Theme.spot.opacity(0.08)))
+            .overlay(RoundedRectangle(cornerRadius: 7).stroke(Theme.spot.opacity(0.35)))
+            .onTapGesture { git.note(on: l) }
+            .padding(.leading, 44).padding(.vertical, 3)
         }
     }
 
@@ -601,9 +679,14 @@ struct TurnDiffRow: View {
     /// half is drawn empty.
     var side: DiffLine.Kind?
 
-    init(line: DiffLine?, side: DiffLine.Kind? = nil) {
+    /// A note begun on this line, from the + beside it.
+    var note: (() -> Void)?
+    @State private var hover = false
+
+    init(line: DiffLine?, side: DiffLine.Kind? = nil, note: (() -> Void)? = nil) {
         self.line = line
         self.side = side
+        self.note = note
     }
 
     var body: some View {
@@ -623,7 +706,18 @@ struct TurnDiffRow: View {
         let sign = line.kind == .added ? "+" : line.kind == .removed ? "−" : " "
         return HStack(spacing: 6) {
             let n = side == .removed ? line.old : side == .added ? line.new : (line.new ?? line.old)
-            Text(line.kind == .hunk ? "" : n.map(String.init) ?? "").frame(width: 30, alignment: .trailing).foregroundStyle(Theme.muted)
+            ZStack {
+                Text(line.kind == .hunk ? "" : n.map(String.init) ?? "").frame(width: 30, alignment: .trailing).foregroundStyle(Theme.muted)
+                    .opacity(hover && note != nil && line.kind != .hunk ? 0 : 1)
+                if hover, let note, line.kind != .hunk {
+                    Button(action: note) {
+                        Text("+").font(.ui(size: 12, weight: .bold)).foregroundStyle(.white)
+                            .frame(width: 18, height: 16).background(RoundedRectangle(cornerRadius: 4).fill(Theme.spot))
+                    }
+                    .buttonStyle(.plain).help("A note on this line, for the agent")
+                }
+            }
+            .frame(width: 30)
             Text(sign).foregroundStyle(line.kind == .added ? Theme.ok : Theme.err)
             Text(line.text.isEmpty ? " " : line.text).foregroundStyle(fg).fixedSize()
             Spacer(minLength: 0)
@@ -631,5 +725,6 @@ struct TurnDiffRow: View {
         .font(.ui(size: 11.5, design: .monospaced))
         .padding(.horizontal, 6).padding(.vertical, 0.5)
         .background(bg)
+        .onHover { hover = $0 }
     }
 }

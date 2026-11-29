@@ -28,9 +28,13 @@ does.
       (`chatPanelWidth`). Live: Claude (haiku)'s rewrite of notes.txt side
       by side, widened; found the panel overflowing the pane and the
       Plan pill losing its text beside it, both fixed.*
-- [ ] **Notes on a turn's lines**: the + on a line of This Turn's diff,
+- [x] **Notes on a turn's lines**: the + on a line of This Turn's diff,
       notes sent to the chat's agent (Orca's Send to agent), as Branch
-      already does.
+      already does. *Done 2026-11-29: + on a line's number as the pointer
+      passes, a note under the line, Send Notes to the agent as one message
+      (`chatNotesMessage`: each note with its file, line and code, in
+      order; queued if it works). Live: two notes on Claude (haiku)'s
+      notes.txt — it made beta BETA and took delta out.*
 - [ ] **Commit, Push & Create PR in one step** from the panel, the
       pull request's title and body drafted from the turn (T3 Code's
       Commit, Push, & Create PR).
