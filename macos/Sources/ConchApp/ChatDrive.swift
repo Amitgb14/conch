@@ -159,6 +159,7 @@ enum ChatDrive {
             case "pr": g.tab = .pr
             case "turn": g.scope = .turn; g.loadTurn(Int(w.dropFirst().first ?? "") ?? g.latestTurn(chat.t.list))
             case "branch": g.scope = .branch
+            case "wide": g.wide.toggle()
             case "rebase": g.rebase()
             case "merge": g.mergeBase()
             case "continue": g.continueOp()

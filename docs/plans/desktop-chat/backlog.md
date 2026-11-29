@@ -20,8 +20,14 @@ does.
       (`CodeLanguage(fence:)`), blocks past 24 lines folded with Show N
       More Lines (`codeFold`); Copy and tables were there. Live: real
       Claude (haiku) wrote a 36-line Go block, coloured and folded.*
-- [ ] **Split diffs**: Unified or Split for This Turn's diff in the git
-      panel (T3 Code has both), and the panel's diff wide on ⤢.
+- [x] **Split diffs**: Unified or Split for This Turn's diff in the git
+      panel (T3 Code has both), and the panel's diff wide on ⤢. *Done
+      2026-11-29: Unified/Split for This Turn (remembered), each side its
+      own numbers (`splitRows`, moved to ConchKit and tested); ⤢ widens
+      the panel to most of the pane, the chat keeping 560
+      (`chatPanelWidth`). Live: Claude (haiku)'s rewrite of notes.txt side
+      by side, widened; found the panel overflowing the pane and the
+      Plan pill losing its text beside it, both fixed.*
 - [ ] **Notes on a turn's lines**: the + on a line of This Turn's diff,
       notes sent to the chat's agent (Orca's Send to agent), as Branch
       already does.

@@ -155,3 +155,28 @@ extension Changes {
     /// own, on a branch that is not the base.
     public var canMerge: Bool { branch != base && !(commits ?? []).isEmpty }
 }
+
+/// Removed and added lines side by side, paired in order; context on both.
+public func splitRows(_ lines: [DiffLine]) -> [(left: DiffLine?, right: DiffLine?)] {
+    var out: [(DiffLine?, DiffLine?)] = []
+    var removed: [DiffLine] = [], added: [DiffLine] = []
+    func flush() {
+        for i in 0..<max(removed.count, added.count) {
+            out.append((i < removed.count ? removed[i] : nil, i < added.count ? added[i] : nil))
+        }
+        removed = []
+        added = []
+    }
+    for l in lines {
+        switch l.kind {
+        case .removed: removed.append(l)
+        case .added: added.append(l)
+        default:
+            flush()
+            out.append((l, l))
+        }
+    }
+    flush()
+    return out
+}
+

@@ -708,12 +708,14 @@ struct AgentChatView: View {
     static let column: CGFloat = 760
 
     var body: some View {
-        HStack(spacing: 0) {
-            chat
-            if model.gitOpen {
-                Rectangle().fill(Theme.line).frame(width: 1)
-                ChatGitPanel(store: store, git: model.git, chat: model) { model.gitOpen = false }
-                    .frame(width: 520)
+        GeometryReader { geo in
+            HStack(spacing: 0) {
+                chat
+                if model.gitOpen {
+                    Rectangle().fill(Theme.line).frame(width: 1)
+                    ChatGitPanel(store: store, git: model.git, chat: model) { model.gitOpen = false }
+                        .frame(width: chatPanelWidth(total: geo.size.width, wide: model.git.wide))
+                }
             }
         }
         .onAppear { model.git.watchConflicts() }
@@ -1605,6 +1607,9 @@ struct AgentChatView: View {
         .padding(.horizontal, 8).padding(.vertical, 3)
         .background(RoundedRectangle(cornerRadius: 6).fill(filled ? (tint ?? Theme.accent).opacity(0.12) : Theme.window))
         .overlay(RoundedRectangle(cornerRadius: 6).stroke(tint.map { $0.opacity(filled ? 0.55 : 0.35) } ?? Theme.line))
+        // A pill is its words whole: in a narrow chat the row is the one to
+        // give, not Plan's text (it went blank beside the git panel).
+        .fixedSize()
     }
 
     /// The agent it runs, and the others the conversation could go to.

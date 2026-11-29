@@ -20,6 +20,8 @@ final class ChatGitModel: ObservableObject {
     weak var chat: AgentChatSession?
 
     @Published var tab: Tab = .changes
+    /// The panel at twice its width, for a diff side by side.
+    @Published var wide = false
     @Published var scope: ChatGitScope = .turn
     @Published var turn = 0
     @Published var turnFiles: [FileChange] = []
@@ -250,6 +252,8 @@ struct ChatGitButton: View {
 /// The panel beside the chat.
 struct ChatGitPanel: View {
     @Environment(\.conchTheme) private var look
+    /// This Turn's diff side by side, remembered as the Git tab's is not.
+    @AppStorage("chatGitSplit") private var split = false
     @ObservedObject var store: Store
     @ObservedObject var git: ChatGitModel
     @ObservedObject var chat: AgentChatSession
@@ -266,8 +270,12 @@ struct ChatGitPanel: View {
                     Picker("", selection: $git.scope) {
                         ForEach(ChatGitScope.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
-                    .pickerStyle(.segmented).labelsHidden().frame(width: 170).controlSize(.small)
+                    .pickerStyle(.segmented).labelsHidden().frame(width: 150).controlSize(.small)
                 }
+                Button { git.wide.toggle() } label: {
+                    LucideIcon(git.wide ? "minimize-2" : "maximize-2", color: Theme.muted, size: 11).padding(5).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).help(git.wide ? "The panel at its usual width" : "Widen the panel, for a diff side by side")
                 Button(action: close) { LucideIcon("x", color: Theme.muted, size: 11).padding(5).contentShape(Rectangle()) }
                     .buttonStyle(.plain).help("Close the panel")
             }
@@ -480,8 +488,14 @@ struct ChatGitPanel: View {
                     ForEach(turns.reversed(), id: \.self) { t in Button("Turn \(t)") { git.loadTurn(t) } }
                 }
                 .menuStyle(.borderlessButton).fixedSize().font(.ui(size: 12))
-                Text(turnSince).font(.ui(size: 11)).foregroundStyle(Theme.muted)
-                Spacer()
+                // Gives way first: the buttons beside it are what is used.
+                Text(turnSince).font(.ui(size: 11)).foregroundStyle(Theme.muted).lineLimit(1).truncationMode(.tail).layoutPriority(-1)
+                Spacer(minLength: 4)
+                Picker("", selection: $split) {
+                    Text("Unified").tag(false)
+                    Text("Split").tag(true)
+                }
+                .pickerStyle(.segmented).labelsHidden().frame(width: 120).controlSize(.small)
                 Button("Restore Files") { chat.restoreFiles(turn: git.turn) }.controlSize(.small)
                     .disabled(chat.state.busy || git.turnFiles.isEmpty)
                     .help("The worktree as it was before turn \(git.turn); what is there now is kept aside first")
@@ -511,7 +525,18 @@ struct ChatGitPanel: View {
             GeometryReader { geo in
                 ScrollView([.vertical, .horizontal]) {
                     VStack(alignment: .leading, spacing: 0) {
-                        ForEach(git.turnLines) { l in TurnDiffRow(line: l) }
+                        if split {
+                            ForEach(Array(splitRows(git.turnLines).enumerated()), id: \.offset) { _, r in
+                                HStack(spacing: 0) {
+                                    TurnDiffRow(line: r.left, side: .removed).frame(width: max(geo.size.width / 2, 200), alignment: .leading)
+                                    Rectangle().fill(Theme.line).frame(width: 1)
+                                    TurnDiffRow(line: r.right, side: .added).frame(width: max(geo.size.width / 2, 200), alignment: .leading)
+                                }
+                                .fixedSize(horizontal: false, vertical: true)
+                            }
+                        } else {
+                            ForEach(git.turnLines) { l in TurnDiffRow(line: l) }
+                        }
                     }
                     .padding(.vertical, 6)
                     // From the top left, however short: a ScrollView centres what is smaller than it.
@@ -571,10 +596,24 @@ struct ChatGitPanel: View {
 /// One line of a turn's diff.
 struct TurnDiffRow: View {
     @Environment(\.conchTheme) private var look
-    let line: DiffLine
+    let line: DiffLine?
+    /// In a split, which side: its numbers are that side's, and a blank
+    /// half is drawn empty.
+    var side: DiffLine.Kind?
+
+    init(line: DiffLine?, side: DiffLine.Kind? = nil) {
+        self.line = line
+        self.side = side
+    }
 
     var body: some View {
         let _ = look
+        if let line { row(line) } else {
+            Text(" ").font(.ui(size: 11.5, design: .monospaced)).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 0.5)
+        }
+    }
+
+    func row(_ line: DiffLine) -> some View {
         let (bg, fg): (Color, Color) = switch line.kind {
         case .added: (Theme.ok.opacity(0.13), Theme.text)
         case .removed: (Theme.err.opacity(0.13), Theme.text)
@@ -582,8 +621,9 @@ struct TurnDiffRow: View {
         default: (.clear, Theme.text2)
         }
         let sign = line.kind == .added ? "+" : line.kind == .removed ? "−" : " "
-        HStack(spacing: 6) {
-            Text(line.kind == .hunk ? "" : String(line.new ?? line.old ?? 0)).frame(width: 30, alignment: .trailing).foregroundStyle(Theme.muted)
+        return HStack(spacing: 6) {
+            let n = side == .removed ? line.old : side == .added ? line.new : (line.new ?? line.old)
+            Text(line.kind == .hunk ? "" : n.map(String.init) ?? "").frame(width: 30, alignment: .trailing).foregroundStyle(Theme.muted)
             Text(sign).foregroundStyle(line.kind == .added ? Theme.ok : Theme.err)
             Text(line.text.isEmpty ? " " : line.text).foregroundStyle(fg).fixedSize()
             Spacer(minLength: 0)

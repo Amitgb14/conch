@@ -98,3 +98,22 @@ b
     #expect(conflictBlocks(ours).isEmpty && ours.hasSuffix("func x() {}\na\n") && !ours.contains("<<<<<<<"))
     #expect(resolveConflict(conflicted, index: 5, .ours) == nil)
 }
+
+@Test func chatPanelWidthLeavesTheChatRoom() {
+    #expect(chatPanelWidth(total: 1600, wide: false) == 520)
+    #expect(chatPanelWidth(total: 1600, wide: true) == 992)
+    // The chat keeps 560 for its composer.
+    #expect(chatPanelWidth(total: 1130, wide: true) == 570)
+    #expect(chatPanelWidth(total: 1000, wide: false) == 440)
+    // Tiny: the panel's 300 still.
+    #expect(chatPanelWidth(total: 600, wide: true) == 300)
+}
+
+@Test func splitRowsPairRemovedWithAdded() {
+    let d = parseDiff("@@ -1,4 +1,4 @@\n keep\n-old a\n-old b\n+new a\n same\n+only added\n")
+    let rows = splitRows(d.filter { $0.kind != .meta })
+    // A hunk line and context on both sides; removed beside added in order.
+    #expect(rows.map { ($0.left?.text ?? "∅") + "|" + ($0.right?.text ?? "∅") }
+            == ["@@ -1,4 +1,4 @@|@@ -1,4 +1,4 @@", "keep|keep", "old a|new a", "old b|∅", "same|same", "∅|only added"])
+    #expect(splitRows([]).isEmpty)
+}

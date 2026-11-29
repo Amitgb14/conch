@@ -81,6 +81,14 @@ public func conflictSides(_ b: ConflictBlock, operation: String?, branch: String
             b.theirsLabel.isEmpty ? base : b.theirsLabel)
 }
 
+/// The git panel's width in a pane of total: 520 points, or most of the
+/// pane when widened — the chat keeping 560, what its composer's row of
+/// pills needs whole (measured: about 540), and the panel never under 300.
+public func chatPanelWidth(total: Double, wide: Bool) -> Double {
+    let room = max(total - 560, 300)
+    return min(wide ? max(total * 0.62, 520) : 520, room)
+}
+
 /// A time as the chat says it: 14:05.
 public func chatClock(_ at: Date, timeZone: TimeZone = .current) -> String {
     let f = DateFormatter()
