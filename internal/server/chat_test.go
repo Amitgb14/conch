@@ -652,9 +652,10 @@ func TestChatCodexRewindAndFork(t *testing.T) {
 		fv.mu.Unlock()
 		t.Fatal("the fork has turns after the one it was forked from")
 	}
-	if fv.st().Turn != 1 {
-		t.Fatalf("the fork counts from turn %d", fv.st().Turn)
-	}
+	// Counted on from the turn it was forked at. The host attaches before
+	// it knows (turn 0) and says so once the attach tells it, so this is
+	// waited for: a loaded machine shows the moment between (it was flaky).
+	waitChat(t, "the fork to count from turn 1", func() bool { return fv.st().Turn == 1 })
 	// The turn it brought along names no checkpoint: it is the other chat's.
 	if end, _ := fv.find(func(it proto.ChatItem) bool { return it.Kind == proto.ChatKindTurn && it.Turn == 1 }); end.End == nil || end.End.Checkpoint != "" {
 		t.Fatalf("%+v", end.End)
