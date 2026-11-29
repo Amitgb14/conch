@@ -2625,28 +2625,40 @@ struct SwitchDivider: View {
 
     var body: some View {
         let _ = look
-        let from = item.meta?["from"] ?? "", to = item.meta?["to"] ?? ""
         HStack(spacing: 10) {
             Rectangle().fill(Theme.spot.opacity(0.45)).frame(height: 1)
-            HStack(spacing: 6) {
-                Text("⇄").foregroundStyle(Theme.spot)
-                Text("Switched from").foregroundStyle(Theme.text2)
-                Mark(agent: from)
-                Text(store.agentTitle(from)).foregroundStyle(Theme.text)
-                Text("to").foregroundStyle(Theme.text2)
-                Mark(agent: to)
-                Text(store.agentTitle(to)).foregroundStyle(Theme.text)
-                Text(item.meta?["crossed"] == SwitchWay.handoff ? "· handed over as a summary" : "· the conversation carried over").foregroundStyle(Theme.muted)
-                if let at = item.time { Text("· " + chatClock(at)).foregroundStyle(Theme.muted) }
-                if let back { Button("Switch Back", action: back).buttonStyle(.link) }
+            // Whole where there is room; in a narrow chat (the git panel
+            // open) the how and when go before Switch Back would.
+            ViewThatFits(in: .horizontal) {
+                capsule(full: true)
+                capsule(full: false)
             }
-            .font(.ui(size: 12)).lineLimit(1)
-            .padding(.horizontal, 12).padding(.vertical, 4)
-            .background(Capsule().fill(Theme.spot.opacity(0.08)))
-            .overlay(Capsule().stroke(Theme.spot.opacity(0.45)))
-            .fixedSize()
             Rectangle().fill(Theme.spot.opacity(0.45)).frame(height: 1)
         }
         .padding(.vertical, 6)
+    }
+
+    func capsule(full: Bool) -> some View {
+        let from = item.meta?["from"] ?? "", to = item.meta?["to"] ?? ""
+        return HStack(spacing: 6) {
+            Text("⇄").foregroundStyle(Theme.spot)
+            Text(full ? "Switched from" : "From").foregroundStyle(Theme.text2)
+            Mark(agent: from)
+            Text(store.agentTitle(from)).foregroundStyle(Theme.text)
+            Text("to").foregroundStyle(Theme.text2)
+            Mark(agent: to)
+            Text(store.agentTitle(to)).foregroundStyle(Theme.text)
+            if full {
+                Text(item.meta?["crossed"] == SwitchWay.handoff ? "· handed over as a summary" : "· the conversation carried over").foregroundStyle(Theme.muted)
+                if let at = item.time { Text("· " + chatClock(at)).foregroundStyle(Theme.muted) }
+            }
+            if let back { Button("Switch Back", action: back).buttonStyle(.link) }
+        }
+        .font(.ui(size: 12)).lineLimit(1)
+        .padding(.horizontal, 12).padding(.vertical, 4)
+        .background(Capsule().fill(Theme.spot.opacity(0.08)))
+        .overlay(Capsule().stroke(Theme.spot.opacity(0.45)))
+        .fixedSize()
+        .help(full ? "" : (item.text ?? ""))
     }
 }
