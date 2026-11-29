@@ -1323,3 +1323,50 @@ public func chatIsImage(_ path: String) -> Bool {
     let ext = (path as NSString).pathExtension.lowercased()
     return ["png", "jpg", "jpeg", "gif", "webp", "heic", "tif", "tiff", "bmp"].contains(ext)
 }
+
+/// A file a reply names that the chat can show: a picture inline, other
+/// media (a video, a recording, a PDF) a click away.
+public struct ChatMedia: Equatable, Sendable {
+    public enum Kind: Equatable, Sendable { case image, video, audio, document }
+    public var path: String
+    public var kind: Kind
+}
+
+/// The media files a reply names — an agent that made a chart or a
+/// screenshot says where it put it — in the order named, each once: whole
+/// paths, ~/ ones, and words with a media file's extension taken from cwd.
+/// A URL is not a file here.
+public func chatMedia(in text: String, cwd: String?, home: String) -> [ChatMedia] {
+    let kinds: [String: ChatMedia.Kind] = [
+        "png": .image, "jpg": .image, "jpeg": .image, "gif": .image, "webp": .image, "heic": .image, "bmp": .image, "tif": .image, "tiff": .image, "svg": .image,
+        "mp4": .video, "mov": .video, "m4v": .video, "webm": .video,
+        "mp3": .audio, "wav": .audio, "m4a": .audio,
+        "pdf": .document,
+    ]
+    guard let re = try? NSRegularExpression(pattern: #"(?:!\[[^\]]*\]\(([^)\s]+)\))|((?:~/|/|\.{0,2}/?)?[A-Za-z0-9_@%+.\-/]+\.[A-Za-z0-9]{2,4})"#) else { return [] }
+    var out: [ChatMedia] = []
+    var seen = Set<String>()
+    let ns = text as NSString
+    for m in re.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+        let r = m.range(at: 1).location != NSNotFound ? m.range(at: 1) : m.range(at: 2)
+        var word = ns.substring(with: r)
+        // A URL's host or path: not a file on this disk.
+        if r.location >= 3, ns.substring(with: NSRange(location: r.location - 3, length: 3)) == "://" { continue }
+        if r.location > 0, ["/", ":"].contains(ns.substring(with: NSRange(location: r.location - 1, length: 1))) { continue }
+        if word.contains("//") { continue }
+        while word.hasSuffix(".") { word.removeLast() }
+        guard let kind = kinds[(word as NSString).pathExtension.lowercased()] else { continue }
+        let path: String
+        if word.hasPrefix("/") {
+            path = word
+        } else if word.hasPrefix("~/") {
+            path = home + "/" + word.dropFirst(2)
+        } else if let cwd, !cwd.isEmpty {
+            path = ((cwd as NSString).appendingPathComponent(word) as NSString).standardizingPath
+        } else {
+            continue
+        }
+        if seen.insert(path).inserted { out.append(ChatMedia(path: path, kind: kind)) }
+    }
+    return out
+}

@@ -2,9 +2,9 @@ export const metadata = { title: "Agent Chat", description: "Claude Code, Codex 
 
 # Agent Chat
 
-In Conch.app an agent session opens as a **Terminal**, the agent's own interface, or as a **Chat**: conch speaks the agent's protocol and draws the conversation itself. Same agent, hooks and accounts; closing the window stops nothing.
+In Conch.app an agent opens as a **Terminal**, its own interface, or a **Chat**: conch speaks its protocol and draws the conversation. Same agent, hooks and accounts; closing the window stops nothing.
 
-<Callout type="note">Chat needs Claude Code 2.1.332 or newer, Codex 0.171.0 or newer, or an agent with an ACP mode of its own (Gemini CLI, Qwen Code, Copilot CLI, Cline, Goose, OpenCode, Devin, Cursor, Kimi Code, Antigravity and more). Other agents run in their terminal, their Chat option greyed out with the reason.</Callout>
+<Callout type="note">Chat needs Claude Code 2.1.332 or newer, Codex 0.171.0 or newer, or an agent with an ACP mode of its own (Gemini CLI, Copilot CLI, Goose, OpenCode, Cursor and more). Other agents run in their terminal, their Chat option greyed out with the reason.</Callout>
 
 ## Start one
 
@@ -37,7 +37,7 @@ Your message, the answer as it streams, a line per tool, a diff card per edited 
 | `$` | the skills the agent loads here |
 | `#` | the project's pull requests |
 
-↑↓ move, ⏎ chooses, esc closes. A paste past 32 KB, or a picture, goes on the message as a file in `.conch/attachments`, kept out of git; **As Text** puts a paste back.
+↑↓ move, ⏎ chooses, esc closes. A paste past 32 KB, or a picture, goes on the message as a file in `.conch/attachments`, kept out of git; **As Text** puts a paste back. Pictures you attach, or a reply names, show in the chat.
 
 ## Git beside the chat
 

@@ -627,3 +627,19 @@ private func step(_ id: String, _ parent: String, _ title: String, _ status: Str
     send(t.list, reset: true)
     send([it("u6", 6, "user", text: "after")])
 }
+
+@Test func chatMediaAReplyNames() {
+    let text = """
+    It's saved at `/tmp/cr/work/sales-chart.png`, so you can open it. The script is at /tmp/cr/make_chart.py.
+    Here it is: ![chart](out/plot.jpg) and the recording, demo.mp4, plus ~/Desktop/report.pdf.
+    Again: /tmp/cr/work/sales-chart.png.
+    """
+    let m = chatMedia(in: text, cwd: "/tmp/cr/work", home: "/Users/a")
+    #expect(m.map(\.path) == ["/tmp/cr/work/sales-chart.png", "/tmp/cr/work/out/plot.jpg", "/tmp/cr/work/demo.mp4", "/Users/a/Desktop/report.pdf"])
+    #expect(m.map(\.kind) == [.image, .image, .video, .document])
+    // Nothing named, or a URL (not a file on disk): none.
+    #expect(chatMedia(in: "Done. Ran go test.", cwd: "/x", home: "/h").isEmpty)
+    #expect(chatMedia(in: "See https://example.com/a.png", cwd: "/x", home: "/h").isEmpty)
+    // Relative with no folder to resolve against: left out.
+    #expect(chatMedia(in: "plot.png", cwd: nil, home: "/h").isEmpty)
+}

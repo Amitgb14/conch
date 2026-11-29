@@ -929,6 +929,11 @@ struct AgentChatView: View {
             ReplyText(item: it, latest: latest, copy: copy(_:),
                       fork: model.terminal || it.turn < 1 ? nil : { forkFromHere(it.turn) },
                       forkWhy: chatForkWhy(turn: it.turn, latest: model.state.turn ?? 0, busy: model.state.busy, caps: model.state.caps))
+            // What it made — a chart, a screenshot, a recording — shown
+            // here rather than only named.
+            if unkey(model.key).machine == "local" {
+                ChatReplyMedia(item: it, cwd: store.pane(model.key)?.cwd)
+            }
         case .work(let w):
             work(w)
         case .diff(let it):
