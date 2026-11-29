@@ -99,4 +99,30 @@ import Testing
         // No workspace given: every team, as before.
         #expect(menu("p2", nil).filter { $0 != "New Team…" && $0 != "No Team" && $0 != "By Rule" }.sorted() == ["Backend", "Docs", "Old", "Shared"])
     }
+
+    // Settings → Teams says each team's workspace, and moves one: out of
+    // every list, into the one picked; to the first, out of the others.
+    @Test func aTeamsWorkspaceIsSaidAndMoved() throws {
+        let ui = #"""
+        {"first_space":{"name":"main","projects":["r1"]},
+         "spaces":[{"id":"s2","teams":["Docs"]},{"id":"s3","name":"ops"}]}
+        """#
+        var spaces = Workspace.load(uiJSON: Data(ui.utf8))
+        #expect(teamWorkspace("Docs", in: spaces) == 1)
+        #expect(teamWorkspace("ok", in: spaces) == 0) // none made it: the first's
+        #expect(spaces.indices.map { workspaceTitle(spaces[$0], at: $0) } == ["main", "Workspace 2", "ops"])
+
+        var data = try movingTeam("ok", to: "s3", in: Data(ui.utf8))
+        spaces = Workspace.load(uiJSON: data)
+        #expect(teamWorkspace("ok", in: spaces) == 2 && !spaces[0].shows(team: "ok") && spaces[2].shows(team: "ok"))
+        data = try movingTeam("Docs", to: "first", in: data)
+        spaces = Workspace.load(uiJSON: data)
+        #expect(teamWorkspace("Docs", in: spaces) == 0 && spaces[0].shows(team: "Docs") && !spaces[1].shows(team: "Docs"))
+        data = try movingTeam("ok", to: "s2", in: data) // from one later workspace to another
+        spaces = Workspace.load(uiJSON: data)
+        #expect(spaces[1].teams == ["ok"] && spaces[2].teams.isEmpty)
+        // A workspace that has gone (closed meanwhile): the team is the first's again.
+        spaces = Workspace.load(uiJSON: try movingTeam("ok", to: "gone", in: data))
+        #expect(teamWorkspace("ok", in: spaces) == 0)
+    }
 }
