@@ -490,3 +490,21 @@ private func step(_ id: String, _ parent: String, _ title: String, _ status: Str
     #expect(chatLastEdit(queue: [], items: [u1, u2]) == nil)
     #expect(chatLastEdit(queue: [], items: []) == nil)
 }
+
+@Test func chatContextOnATurnsLine() {
+    #expect(chatContextLine(0.12, previous: 0.09) == "12% of context (+3%)")
+    #expect(chatContextLine(0.12, previous: nil) == "12% of context")
+    // Compacted: it went down.
+    #expect(chatContextLine(0.05, previous: 0.82) == "5% of context (−77%)")
+    // A change under a point is no change worth saying.
+    #expect(chatContextLine(0.4, previous: 0.398) == "40% of context")
+    #expect(chatContextLine(nil, previous: 0.3) == nil)
+    #expect(chatContextLine(0, previous: nil) == nil)
+    #expect(chatContextLine(0.004, previous: nil) == "<1% of context")
+}
+
+@Test func chatContextWarnsBeforeItFills() {
+    #expect(chatContextWarning(0.79) == nil)
+    #expect(chatContextWarning(0.84) == "Context 84% full: compact it before it fills, or the agent compacts on its own")
+    #expect(chatContextWarning(nil) == nil)
+}

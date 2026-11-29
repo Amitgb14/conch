@@ -245,6 +245,10 @@ type ChatTurnEnd struct {
 	// Ref is the agent's own name for the turn (Codex's turn id), which a
 	// rewind or a fork from it gives back.
 	Ref string `json:"ref,omitempty"`
+	// Context is how full the agent's context was as the turn ended, 0 to
+	// 1, where the agent says (Claude Code's usage against its model's
+	// window); absent where it does not.
+	Context float64 `json:"context,omitempty"`
 }
 
 // Why a turn stopped.

@@ -496,11 +496,14 @@ type claudeLine struct {
 	// a message given back (--replay-user-messages)
 	UUID     string `json:"uuid"`
 	IsReplay bool   `json:"isReplay"`
-	// result
-	DurationMS int64   `json:"duration_ms"`
-	Cost       float64 `json:"total_cost_usd"`
-	IsError    bool    `json:"is_error"`
-	Result     string  `json:"result"`
+	// result: the turn's model calls (the last one's input is the context
+	// it ended with) and each model's window
+	Usage      claudeUsage                 `json:"usage"`
+	ModelUsage map[string]claudeModelUsage `json:"modelUsage"`
+	DurationMS int64                       `json:"duration_ms"`
+	Cost       float64                     `json:"total_cost_usd"`
+	IsError    bool                        `json:"is_error"`
+	Result     string                      `json:"result"`
 }
 
 type claudeBlock struct {
@@ -876,7 +879,40 @@ func resultText(raw json.RawMessage) string {
 	return strings.Join(parts, "\n")
 }
 
+type claudeUsage struct {
+	Iterations []struct {
+		Input       int64 `json:"input_tokens"`
+		CacheRead   int64 `json:"cache_read_input_tokens"`
+		CacheCreate int64 `json:"cache_creation_input_tokens"`
+	} `json:"iterations"`
+}
+
+type claudeModelUsage struct {
+	ContextWindow int64 `json:"contextWindow"`
+}
+
+// contextUsed is how full the context is after the turn, 0 to 1: the last
+// model call's whole input against the widest window among the models it
+// used; 0 when the result does not say.
+func contextUsed(u claudeUsage, models map[string]claudeModelUsage) float64 {
+	if len(u.Iterations) == 0 {
+		return 0
+	}
+	last := u.Iterations[len(u.Iterations)-1]
+	var window int64
+	for _, m := range models {
+		window = max(window, m.ContextWindow)
+	}
+	if window <= 0 {
+		return 0
+	}
+	return min(float64(last.Input+last.CacheRead+last.CacheCreate)/float64(window), 1)
+}
+
 func (s *claudeSession) result(l claudeLine) {
+	if c := contextUsed(l.Usage, l.ModelUsage); c > 0 {
+		s.ev.emit(Event{Info: &Info{Context: c}})
+	}
 	s.mu.Lock()
 	if !s.turn {
 		s.mu.Unlock()

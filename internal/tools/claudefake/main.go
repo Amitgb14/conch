@@ -245,8 +245,15 @@ func result(subtype string, isError bool, text string) {
 	busyMu.Lock()
 	busy = false
 	busyMu.Unlock()
+	// Usage as the real 2.1.332 gives it: the turn's model calls, the last
+	// the context it ended with, and each model's context window.
 	send(map[string]any{"type": "result", "subtype": subtype, "is_error": isError, "result": text, "duration_ms": 1234,
-		"total_cost_usd": 0.0123, "session_id": session})
+		"total_cost_usd": 0.0123, "session_id": session,
+		"usage": map[string]any{"iterations": []any{
+			map[string]any{"input_tokens": 10, "cache_read_input_tokens": 1000, "cache_creation_input_tokens": 0},
+			map[string]any{"input_tokens": 2, "cache_read_input_tokens": 30000, "cache_creation_input_tokens": 9998},
+		}},
+		"modelUsage": map[string]any{"opus": map[string]any{"contextWindow": 200000}}})
 }
 
 func stream(index int, kind string, pieces ...string) {

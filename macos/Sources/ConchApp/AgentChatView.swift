@@ -794,6 +794,20 @@ struct AgentChatView: View {
             VStack(spacing: 8) {
                 BaseMovedLine(git: model.git) { model.gitOpen = true; model.git.tab = .changes }
                 if let w = store.switchingAgents[model.key] { switchWaiting(w) }
+                if !st.busy, let warn = chatContextWarning(st.context ?? model.t.list.last(where: { $0.kind == "turn" })?.end?.context) {
+                    HStack(spacing: 10) {
+                        Text("◔").foregroundStyle(Theme.warn)
+                        Text(warn).font(.ui(size: 12.5)).foregroundStyle(Theme.text).lineLimit(2)
+                        Spacer(minLength: 6)
+                        if st.caps?.commands?.contains("compact") == true {
+                            Button("Compact") { model.draft = "/compact"; model.send(command: false) }.buttonStyle(.link).font(.ui(size: 12))
+                                .help("/compact: the agent sums the conversation up so far to make room")
+                        }
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(RoundedRectangle(cornerRadius: 9).fill(Theme.warn.opacity(0.08)))
+                    .overlay(RoundedRectangle(cornerRadius: 9).stroke(Theme.warn.opacity(0.45)))
+                }
                 if let offer = store.limitCard, offer.pane == model.key { LimitCardView(store: store, card: offer).padding(-16) }
                 if let live = chatLive(model.t.list, turn: st.turn ?? 0, working: st.state == "working", blocked: st.state == "blocked") {
                     LiveLine(live: live, color: agentColor(st.agent).map(Theme.color) ?? Theme.spot, waiting: st.state == "blocked")
@@ -1059,6 +1073,10 @@ struct AgentChatView: View {
                     HStack(spacing: 4) {
                         Text(chatTurnLine(e)).font(.ui(size: 12)).foregroundStyle(bad ? Theme.err : Theme.muted)
                             .lineLimit(2).multilineTextAlignment(.leading)
+                        if let c = chatContextLine(e.context, previous: model.t.list.last(where: { $0.kind == "turn" && $0.turn < it.turn && $0.end?.context != nil })?.end?.context) {
+                            Text("· " + c).font(.ui(size: 12)).foregroundStyle(Theme.muted)
+                                .help("How much of the model's context the conversation fills as this turn ended, and what the turn added")
+                        }
                         if !(e.checkpoint ?? "").isEmpty {
                             Text("· ◆ checkpoint").font(.ui(size: 12)).foregroundStyle(Theme.muted)
                                 .help("The files before this turn are saved (\(e.checkpoint ?? "")): Edit from here on its message can put them back")

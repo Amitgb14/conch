@@ -364,6 +364,18 @@ func TestHostSaysAClearedContext(t *testing.T) {
 	}
 }
 
+// A turn's line says how full the agent's context was as it ended.
+func TestHostTurnEndSaysTheContext(t *testing.T) {
+	r := runHost(t, "claude", "claudefake", HostOptions{})
+	r.link.waitState(t, proto.ChatIdle)
+	r.send("hello")
+	waitFor(t, "the end", func() bool { _, ok := r.link.find(kindIs(proto.ChatKindTurn)); return ok })
+	end, _ := r.link.find(kindIs(proto.ChatKindTurn))
+	if end.End.Context != 0.2 || r.link.state().Context != 0.2 {
+		t.Fatalf("end %+v, state %v", end.End, r.link.state().Context)
+	}
+}
+
 func TestHostStreamsPartials(t *testing.T) {
 	r := runHost(t, "codex", "codexfake", HostOptions{Flush: 2 * time.Millisecond})
 	r.link.waitState(t, proto.ChatIdle)

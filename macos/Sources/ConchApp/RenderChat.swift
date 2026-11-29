@@ -123,6 +123,8 @@ enum RenderChat {
         after.append(ChatItem(id: "e2", turn: 2, kind: "turn", end: ChatTurnEnd(durationMs: 204_000, files: 2, stop: "done")))
         var rested = state
         rested.turn = 2
+        rested.context = 0.84 // the window filling: the warning over the box
+        rested.caps?.commands = ["compact"]
         shot(store, dir, "8-done", after, rested)
 
         // The characters that carry a switch, smooth and in pixels, mid-way.

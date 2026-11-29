@@ -118,6 +118,17 @@ func TestClaudeStreamsAndEnds(t *testing.T) {
 	if end.Stop != proto.ChatStopDone || end.DurationMS != 1234 || end.Cost != 0.0123 {
 		t.Fatalf("end %+v", end)
 	}
+	// How full the context is as the turn ends: the last call's input,
+	// 40,000 of a 200,000 window.
+	var ctx float64
+	for _, e := range evs {
+		if e.Info != nil && e.Info.Context > 0 {
+			ctx = e.Info.Context
+		}
+	}
+	if ctx != 0.2 {
+		t.Fatalf("context %v, want 0.2", ctx)
+	}
 }
 
 // A turn's cost is what it would cost at API prices, which is money spent

@@ -465,6 +465,9 @@ func (h *host) settleAll(how string) {
 }
 
 func (h *host) turnEnded(end proto.ChatTurnEnd) {
+	if end.Context == 0 {
+		end.Context = h.state.Context
+	}
 	h.flush()
 	for _, it := range h.streaming {
 		it.Partial = false

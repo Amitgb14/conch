@@ -73,8 +73,14 @@ does.
       where it waits, else Edit from here on the newest sent. ⌘K stays
       the app's own search; finding in a chat is its ⌘F. Live: a message
       queued behind real Claude's turn, opened for editing by ⌘↑.*
-- [ ] **Per-turn cost of context**: the context meter's change each turn,
+- [x] **Per-turn cost of context**: the context meter's change each turn,
       and a warning before the window fills, with /compact one click.
+      *Done 2026-11-29: Claude Code's result read for the last call's input
+      against the model's window (`contextUsed`), kept on the turn's end;
+      each turn's line says "3% of context (+1%)" (`chatContextLine`), and
+      from 80% a warning over the box with Compact where the agent has
+      /compact. Live: real Claude (haiku), two turns at 3%; the warning in
+      the render at 84%.*
 - [ ] **Pictures in messages**: a pasted or attached image shown as a
       thumbnail on its message, opening full size.
 - [ ] **Two agents on one question**: Ask Another Agent on a message —

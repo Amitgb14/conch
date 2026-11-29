@@ -172,6 +172,8 @@ public struct ChatTurnEnd: Codable, Equatable, Sendable {
     public var checkpoint: String?
     /// The agent's own name for the turn, which rewinding and forking use.
     public var ref: String?
+    /// How full the agent's context was as the turn ended, 0 to 1.
+    public var context: Double?
 
     public init(durationMs: Int64? = nil, cost: Double? = nil, files: Int? = nil, stop: String? = nil, error: String? = nil) {
         self.durationMs = durationMs
@@ -1187,4 +1189,23 @@ public func chatLastEdit(queue: [ChatQueued], items: [ChatItem]) -> ChatLastEdit
     if let q = queue.last { return .queued(q.id, q.text) }
     if let u = items.last(where: { $0.kind == "user" && $0.turn >= 1 && $0.meta?["rewound"] != "true" }) { return .sent(u.id) }
     return nil
+}
+
+/// How full the context was at a turn's end, and by how much the turn
+/// changed it: "12% of context (+3%)". nil where the agent does not say.
+public func chatContextLine(_ c: Double?, previous: Double?) -> String? {
+    guard let c, c > 0 else { return nil }
+    let pct = Int((c * 100).rounded())
+    var s = pct < 1 ? "<1% of context" : "\(pct)% of context"
+    if let p = previous, p > 0 {
+        let d = Int(((c - p) * 100).rounded())
+        if d >= 1 { s += " (+\(d)%)" } else if d <= -1 { s += " (−\(-d)%)" }
+    }
+    return s
+}
+
+/// Said over the box once the context is 80% full.
+public func chatContextWarning(_ c: Double?) -> String? {
+    guard let c, c >= 0.8 else { return nil }
+    return "Context \(Int((c * 100).rounded()))% full: compact it before it fills, or the agent compacts on its own"
 }
