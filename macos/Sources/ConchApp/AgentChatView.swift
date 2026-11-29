@@ -965,6 +965,7 @@ struct AgentChatView: View {
             actions.append { model.edit(it, rewind: false, files: true) }
         }
         a.addButton(withTitle: "Cancel")
+        quiet(a)
         let r = a.runModal().rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
         if r >= 0, r < actions.count { actions[r]() }
     }
@@ -976,7 +977,16 @@ struct AgentChatView: View {
         a.informativeText = "A new Chat session on a new branch, in a worktree of its own: the conversation up to here, and the files as this turn left them. This one carries on as it is."
         a.addButton(withTitle: "Fork")
         a.addButton(withTitle: "Cancel")
+        quiet(a)
         if a.runModal() == .alertFirstButtonReturn { model.fork(turn) }
+    }
+
+    /// No focus ring on a dialog's buttons: Cancel took the keyboard's
+    /// focus and wore a ring, looking chosen beside the default button.
+    /// Return still does the default and Esc cancels.
+    func quiet(_ a: NSAlert) {
+        for b in a.buttons { b.focusRingType = .none }
+        a.window.initialFirstResponder = a.buttons.first
     }
 
     func clock(_ d: Date) -> String {
