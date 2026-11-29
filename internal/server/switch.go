@@ -143,7 +143,28 @@ func paneAgent(e *entry, info proto.PaneInfo) string {
 	return e.launched
 }
 
-// midTurn is why the agent cannot be switched now, or "".
+// midTurn is why the agent cannot be switched now, or "". A Chat
+// session's chat says so the moment its turn ends; its hooks say it
+// seconds later.
+func (s *Server) midTurn(info proto.PaneInfo) string {
+	if info.Chat {
+		if r := s.chats.room(info.ID, false); r != nil {
+			r.mu.Lock()
+			st, sent := r.state.State, r.sent
+			r.mu.Unlock()
+			switch {
+			case st == proto.ChatBlocked:
+				return "it is waiting on a question: answer it first"
+			case st == proto.ChatWorking || sent:
+				return "it is working"
+			}
+			return ""
+		}
+	}
+	return midTurn(info)
+}
+
+// midTurn is why the agent cannot be switched now, or "", by its hooks.
 func midTurn(info proto.PaneInfo) string {
 	if info.Agent == nil {
 		return ""
@@ -353,7 +374,7 @@ func (s *Server) switchAgent(p proto.AgentSwitchParams) (proto.AgentSwitchResult
 		}
 	}
 	var waits []string
-	if why := midTurn(info); why != "" {
+	if why := s.midTurn(info); why != "" {
 		if p.Now {
 			return res, proto.Errorf(proto.ErrBadRequest, "%s is mid-turn (%s): switch it when its turn ends, or leave out -now to wait for that", p.ID, why)
 		}
@@ -390,7 +411,7 @@ func (s *Server) makeSwitch(e *entry, p proto.AgentSwitchParams) (proto.AgentSwi
 	if cur, perr := s.get(p.ID); perr != nil || cur != e {
 		return res, proto.Errorf(proto.ErrBadRequest, "%s was switched while this switch waited: look at what runs there now and switch again if you still want to", p.ID)
 	}
-	if why := midTurn(info); why != "" {
+	if why := s.midTurn(info); why != "" {
 		return res, proto.Errorf(proto.ErrBadRequest, "%s is mid-turn (%s)", p.ID, why)
 	}
 	ad, ok := s.registry().Get(p.To)
@@ -549,7 +570,15 @@ func (s *Server) makeSwitch(e *entry, p proto.AgentSwitchParams) (proto.AgentSwi
 	}
 	log.Printf("switch: %s switched from %s to %s (%s, %s%s)", p.ID, from, p.To, reason, res.Crossed, map[bool]string{true: ": " + res.Why, false: ""}[res.Why != ""])
 	s.broadcast(proto.EventAgentSwitched, res)
-	if pl.native && !p.NoContinue {
+	// A message queued for the agent switched to carries the conversation
+	// on: decided now, before it is sent and answered.
+	queued := false
+	if r := s.chats.room(p.ID, false); info.Chat && r != nil {
+		r.mu.Lock()
+		queued = len(r.queue) > 0
+		r.mu.Unlock()
+	}
+	if pl.native && !p.NoContinue && !queued {
 		if info.Chat {
 			goSafe("continue after a chat's switch", func() { s.continueChatWhenReady(p.ID, p.To) })
 		} else {
@@ -724,7 +753,7 @@ func (s *Server) lookForSwitches(now time.Time) {
 				Error: "the agent is no longer running there"})
 			continue
 		}
-		if midTurn(info) != "" {
+		if s.midTurn(info) != "" {
 			continue
 		}
 		if jobs := jobCommands(info); len(jobs) > 0 && s.switcher.waitedForJobs(p.ID, now) < s.switcher.jobWait {

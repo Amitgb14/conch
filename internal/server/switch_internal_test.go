@@ -142,3 +142,33 @@ func TestAgentsSayHowASwitchReachesThem(t *testing.T) {
 		}
 	}
 }
+
+// A Chat session is mid-turn as its chat says, not as its hooks last did:
+// Claude Code's Stop hook comes seconds after a stopped turn has ended in
+// the chat, and a switch waiting for it waited those seconds (13, live).
+func TestMidTurnOfAChatIsItsChats(t *testing.T) {
+	s := &Server{chats: newChatHub(t.TempDir())}
+	info := proto.PaneInfo{ID: "p1", Chat: true, Agent: &proto.AgentStatus{Name: "claude", State: proto.AgentWorking}}
+	// No chat yet: the hooks' word.
+	if s.midTurn(info) == "" {
+		t.Fatal("working, by its hooks, with no chat to ask")
+	}
+	r := s.chats.room("p1", true)
+	r.state.State = proto.ChatIdle
+	if why := s.midTurn(info); why != "" {
+		t.Fatalf("the chat's turn has ended: %q", why)
+	}
+	r.state.State = proto.ChatBlocked
+	if s.midTurn(info) == "" {
+		t.Fatal("waiting on an answer is mid-turn")
+	}
+	r.state.State, r.sent = proto.ChatIdle, true
+	if s.midTurn(info) == "" {
+		t.Fatal("a message sent and not yet begun is mid-turn")
+	}
+	// A pane that is no chat goes by its hooks.
+	r.sent = false
+	if s.midTurn(proto.PaneInfo{ID: "p1", Agent: &proto.AgentStatus{Name: "claude", State: proto.AgentWorking}}) == "" {
+		t.Fatal("a terminal agent working")
+	}
+}
