@@ -182,3 +182,34 @@ public func checkouts(_ p: ProjectInfo) -> [Checkout] {
     out += (p.branches ?? []).map(\.name).filter { !shown.contains($0) }.sorted().map { Checkout(branch: $0, path: nil, main: false) }
     return out
 }
+
+extension CodeLanguage {
+    /// The language a Markdown fence names (```go, ```bash title=x): its
+    /// first word, by the names agents write; plain when unknown.
+    public init(fence: String) {
+        let w = fence.split(separator: " ").first.map { $0.lowercased() } ?? ""
+        switch w {
+        case "go", "golang": self = .go
+        case "swift": self = .swift
+        case "ts", "tsx", "typescript", "js", "jsx", "javascript", "mjs", "cjs": self = .typescript
+        case "py", "python", "python3": self = .python
+        case "rs", "rust": self = .rust
+        case "sh", "bash", "zsh", "shell", "console", "terminal", "fish": self = .shell
+        case "json", "jsonc": self = .json
+        case "yaml", "yml": self = .yaml
+        case "toml": self = .toml
+        case "md", "markdown": self = .markdown
+        case "c", "h", "cpp", "c++", "cc", "objc", "java", "kotlin", "kt": self = .c
+        default: self = .plain
+        }
+    }
+}
+
+/// A code block cut to its first lines when it is long: the lines shown
+/// and how many are folded away. Fewer than two lines past the limit are
+/// shown whole: a fold hiding one line hides nothing worth it.
+public func codeFold(_ code: String, limit: Int = 24) -> (shown: String, hidden: Int) {
+    let lines = code.split(separator: "\n", omittingEmptySubsequences: false)
+    guard lines.count > limit + 1 else { return (code, 0) }
+    return (lines.prefix(limit).joined(separator: "\n"), lines.count - limit)
+}

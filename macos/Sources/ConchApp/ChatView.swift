@@ -1299,6 +1299,25 @@ struct CodeBlock: View {
     let language: String
     let code: String
     @State private var copied = false
+    @State private var unfolded = false
+
+    /// The code coloured as the editor colours it, by the fence's language.
+    func coloured(_ s: String) -> AttributedString {
+        let lang = CodeLanguage(fence: language)
+        let ns = NSMutableAttributedString(string: s)
+        for (range, token) in highlight(s, lang) where NSMaxRange(range) <= ns.length {
+            let c: Color
+            switch token {
+            case .comment: c = Theme.muted
+            case .string: c = Theme.ok
+            case .number: c = Theme.warn
+            case .keyword: c = Theme.work
+            case .heading: c = Theme.accent
+            }
+            ns.addAttribute(.foregroundColor, value: NSColor(c), range: range)
+        }
+        return (try? AttributedString(ns, including: \.appKit)) ?? AttributedString(s)
+    }
 
     var body: some View {
         let _ = look
@@ -1318,9 +1337,16 @@ struct CodeBlock: View {
             }
             .padding(.horizontal, 10).padding(.vertical, 4)
             Rectangle().fill(Theme.line).frame(height: 1)
+            let fold = codeFold(code)
             ScrollView(.horizontal) {
-                Text(code).font(.ui(size: 12, design: .monospaced)).foregroundStyle(Theme.text)
+                Text(coloured(unfolded ? code : fold.shown)).font(.ui(size: 12, design: .monospaced)).foregroundStyle(Theme.text)
                     .textSelection(.enabled).padding(10)
+            }
+            if fold.hidden > 0 {
+                Rectangle().fill(Theme.line).frame(height: 1)
+                Button(unfolded ? "Show Less" : "Show \(fold.hidden) More Line\(fold.hidden == 1 ? "" : "s")") { unfolded.toggle() }
+                    .buttonStyle(.plain).font(.ui(size: 11)).foregroundStyle(Theme.text2)
+                    .padding(.horizontal, 10).padding(.vertical, 5)
             }
         }
         .background(RoundedRectangle(cornerRadius: Theme.style == .jetbrains ? 4 : 7).fill(Theme.well))

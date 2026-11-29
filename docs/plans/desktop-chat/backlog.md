@@ -14,8 +14,12 @@ does.
 
 ## Catching up
 
-- [ ] **Code blocks**: syntax highlighting in answers, a Copy button on
-      each block, long ones folded; tables drawn as tables.
+- [x] **Code blocks**: syntax highlighting in answers, a Copy button on
+      each block, long ones folded; tables drawn as tables. *Done
+      2026-11-29: the editor's highlighter by the fence's language
+      (`CodeLanguage(fence:)`), blocks past 24 lines folded with Show N
+      More Lines (`codeFold`); Copy and tables were there. Live: real
+      Claude (haiku) wrote a 36-line Go block, coloured and folded.*
 - [ ] **Split diffs**: Unified or Split for This Turn's diff in the git
       panel (T3 Code has both), and the panel's diff wide on ⤢.
 - [ ] **Notes on a turn's lines**: the + on a line of This Turn's diff,
