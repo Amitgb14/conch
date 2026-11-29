@@ -20,6 +20,7 @@ import (
 	"github.com/Amitgb14/conch/internal/proto"
 	"github.com/Amitgb14/conch/internal/remote"
 	"github.com/Amitgb14/conch/internal/sandbox"
+	"github.com/Amitgb14/conch/internal/sshkey"
 )
 
 // a4Daytona is Daytona's API as the sandbox commands use it: sandboxes
@@ -291,6 +292,10 @@ func TestA4SandboxCreateFailsHalfWay(t *testing.T) {
 	d := newA4Daytona(t)
 	a4SandboxMachine(t)
 	t.Setenv("A4_PROBE_FAIL", "tok-secret@gw.test: Permission denied (publickey).")
+	// As if ssh had taken each new sandbox's host key before failing.
+	keys := "conch-daytona-sbx1-0123456789 k1\nconch-daytona-sbx2-0123456789 k2\nconch-daytona-sbx3-0123456789 k3\n"
+	os.MkdirAll(filepath.Dir(sshkey.KnownHosts()), 0o700)
+	os.WriteFile(sshkey.KnownHosts(), []byte(keys), 0o600)
 
 	// Asked, and the default deletes it.
 	var err error
@@ -324,6 +329,10 @@ func TestA4SandboxCreateFailsHalfWay(t *testing.T) {
 	_, errOut = a4Capture(t, "", func() { err = runSandbox([]string{"-provider", "daytona", "create", "-yes"}) })
 	if err == nil || strings.Contains(errOut, "[Y/n]") || d.state("sbx3-0123456789") != "" {
 		t.Fatalf("-yes: %v\n%s", err, errOut)
+	}
+	// The deleted ones' host keys are forgotten; the kept one's is not.
+	if b, _ := os.ReadFile(sshkey.KnownHosts()); string(b) != "conch-daytona-sbx2-0123456789 k2\n" {
+		t.Fatalf("known hosts: %q", b)
 	}
 }
 
@@ -408,6 +417,9 @@ func TestA4SandboxListStartStopRemove(t *testing.T) {
 		t.Fatalf("start by sandbox id: %q %v", out, err)
 	}
 
+	// rm forgets the sandbox's host key, gone already or not.
+	os.MkdirAll(filepath.Dir(sshkey.KnownHosts()), 0o700)
+	os.WriteFile(sshkey.KnownHosts(), []byte("conch-daytona-sb-deleted k1\n[conch-daytona-sb-live]:2222 k2\nconch-daytona-sb-orphan k3\n"), 0o600)
 	// rm of one Daytona has lost still forgets it.
 	out, errOut = a4Capture(t, "", func() { err = runSandbox([]string{"-provider", "daytona", "rm", "-y", "gone"}) })
 	if err != nil || out != "deleted gone\n" || !strings.Contains(errOut, "already gone from Daytona") {
@@ -426,6 +438,9 @@ func TestA4SandboxListStartStopRemove(t *testing.T) {
 	ms, _ := remote.Machines()
 	if len(ms) != 1 || ms[0].ID != "gpu" {
 		t.Fatalf("machines left %+v", ms)
+	}
+	if b, _ := os.ReadFile(sshkey.KnownHosts()); string(b) != "conch-daytona-sb-orphan k3\n" {
+		t.Fatalf("known hosts after rm: %q", b)
 	}
 
 	for _, c := range []struct {

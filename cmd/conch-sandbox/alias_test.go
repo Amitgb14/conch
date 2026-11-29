@@ -270,29 +270,8 @@ func TestAliasRefusesWhatWouldInjectConfig(t *testing.T) {
 	}
 }
 
-func TestHostsName(t *testing.T) {
-	for line, want := range map[string]bool{
-		// ssh-keygen -H's hash of "conch-a-b", and of another name.
-		"|1|ZmFrZXNhbHRmYWtlc2FsdGZhaw==|" + hashedHost("ZmFrZXNhbHRmYWtlc2FsdGZhaw==", "conch-a-b") + " ssh-ed25519 K":  true,
-		"|1|ZmFrZXNhbHRmYWtlc2FsdGZhaw==|" + hashedHost("ZmFrZXNhbHRmYWtlc2FsdGZhaw==", "conch-a-bc") + " ssh-ed25519 K": false,
-		"|1|not-base64|x ssh-ed25519 K":   false,
-		"conch-a-b ssh-ed25519 K":         true,
-		"[conch-a-b]:2222 ssh-ed25519 K":  true,
-		"x,conch-a-b ssh-ed25519 K":       true,
-		"conch-a-bc ssh-ed25519 K":        false,
-		"[conch-a-b]:22x ssh-ed25519 K":   false,
-		"[conch-a-bc]:2222 ssh-ed25519 K": false,
-		"":                                false,
-		"# conch-a-b":                     false,
-	} {
-		if hostsName(line, "conch-a-b") != want {
-			t.Errorf("%q: %v", line, !want)
-		}
-	}
-}
-
 // hashedHost is known_hosts' hash of host with salt (base64), as
-// HashKnownHosts writes it — worked out here independently of hostsName.
+// HashKnownHosts writes it — worked out here independently of sshkey.
 func hashedHost(salt, host string) string {
 	key, _ := base64.StdEncoding.DecodeString(salt)
 	m := hmac.New(sha1.New, key)

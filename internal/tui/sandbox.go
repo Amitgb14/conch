@@ -16,6 +16,7 @@ import (
 	"github.com/Amitgb14/conch/internal/proto"
 	"github.com/Amitgb14/conch/internal/remote"
 	"github.com/Amitgb14/conch/internal/sandbox"
+	"github.com/Amitgb14/conch/internal/sshkey"
 )
 
 // openSandboxProvider opens a provider from config.toml; tests replace it.
@@ -87,6 +88,7 @@ func (m *Model) sandboxOp(mid, op string) tea.Cmd {
 				err = nil // already gone: forgetting it is all that's left
 			}
 			if err == nil {
+				forgetSandboxHostKeys(provider, id)
 				err = remote.RemoveMachine(mid)
 			}
 		}
@@ -405,6 +407,7 @@ func createSandboxWith(provider string, spec sandbox.Spec, label string, ch chan
 		if derr := p.Delete(dctx, s.ID); derr != nil && !errors.Is(derr, sandbox.ErrNotFound) {
 			return errMsg{fmt.Errorf("setting up sandbox %s failed: %v; deleting it failed too (%v): conch sandbox -provider %s rm %s", s.ID, err, derr, p.Name(), s.ID)}
 		}
+		forgetSandboxHostKeys(p.Name(), s.ID)
 		return errMsg{fmt.Errorf("setting up sandbox %s failed, so it was deleted: %w", s.ID, err)}
 	}
 }
@@ -1038,3 +1041,8 @@ func usageLines(mach *machine, u sandbox.Usage) []string {
 	}
 	return lines
 }
+
+// forgetSandboxHostKeys drops a deleted sandbox's host keys from conch's
+// file. A line left behind names that sandbox alone, so failing to drop it
+// refuses no other and is not worth failing the delete for.
+func forgetSandboxHostKeys(provider, id string) { _ = sshkey.ForgetSandbox(provider, id) }

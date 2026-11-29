@@ -5,10 +5,15 @@ package sshkey
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha1"
+	"encoding/base64"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/Amitgb14/conch/internal/config"
@@ -45,6 +50,68 @@ func KnownHosts() string {
 // HostKeyAlias is the name a sandbox's host key is kept under in
 // KnownHosts — also conch-sandbox's ssh alias for it.
 func HostKeyAlias(provider, id string) string { return "conch-" + provider + "-" + id }
+
+// ForgetHostKeys drops the host keys remembered for alias: the next
+// sandbox to be given its name is a different machine.
+func ForgetHostKeys(alias string) error {
+	b, err := os.ReadFile(KnownHosts())
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var keep []string
+	changed := false
+	for _, line := range strings.Split(strings.TrimRight(string(b), "\n"), "\n") {
+		if hostsName(line, alias) {
+			changed = true
+			continue
+		}
+		keep = append(keep, line)
+	}
+	if !changed {
+		return nil
+	}
+	text := strings.Join(keep, "\n")
+	if text != "" {
+		text += "\n"
+	}
+	return config.WriteFileAtomic(KnownHosts(), []byte(text), 0o600)
+}
+
+// hostsName says whether a known_hosts line is for alias, plain or with a
+// port ([alias]:2222), or hashed (|1|salt|hash, HashKnownHosts: ssh looks
+// a HostKeyAlias up as it is, so the alias alone is hashed).
+func hostsName(line, alias string) bool {
+	f := strings.Fields(line)
+	if len(f) == 0 {
+		return false
+	}
+	if rest, ok := strings.CutPrefix(f[0], "|1|"); ok {
+		salt64, hash64, _ := strings.Cut(rest, "|")
+		salt, err1 := base64.StdEncoding.DecodeString(salt64)
+		hash, err2 := base64.StdEncoding.DecodeString(hash64)
+		if err1 != nil || err2 != nil {
+			return false
+		}
+		m := hmac.New(sha1.New, salt)
+		m.Write([]byte(alias))
+		return hmac.Equal(m.Sum(nil), hash)
+	}
+	for _, h := range strings.Split(f[0], ",") {
+		if h == alias || strings.HasPrefix(h, "["+alias+"]:") {
+			if _, err := strconv.Atoi(strings.TrimPrefix(h, "["+alias+"]:")); h == alias || err == nil {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// ForgetSandbox drops the host keys remembered for provider's sandbox id,
+// once it is deleted: the name, or the address, may be given to another.
+func ForgetSandbox(provider, id string) error { return ForgetHostKeys(HostKeyAlias(provider, id)) }
 
 // DefaultNames are the keys ssh would try by itself, in its own order.
 var DefaultNames = []string{"id_ed25519", "id_ecdsa", "id_rsa"}
