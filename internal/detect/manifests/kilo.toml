@@ -16,6 +16,9 @@ label = "Kilo Code"
 process_names = ["kilo"]
 
 [run]
+# Its Agent Client Protocol mode, for a Chat session: named in its
+# --help and answering ACP initialize (2026-11-29).
+chat_acp = "kilo acp"
 binary = "kilo"
 resume = "--session {id}"
 resume_last = "--continue"

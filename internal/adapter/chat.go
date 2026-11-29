@@ -33,6 +33,9 @@ func ChatBackend(ad Adapter) (backend, why string) {
 		case "codex":
 			return ChatCodex, ""
 		}
+		if a.chatACP != "" {
+			return ChatACP, ""
+		}
 	}
 	return "", fmt.Sprintf("conch speaks no protocol of %s's: it runs in its terminal", ad.Label())
 }
@@ -66,7 +69,14 @@ func ChatCommand(ad Adapter, shell string, l ChatLaunch) ([]string, error) {
 			flags = strings.TrimSpace(flags + " " + more)
 		}
 		setup, exe, agent = a.pathSetup()+before, a.exe, a.binary
-		if flags != "" {
+		if a.chatACP != "" {
+			// Its ACP mode alone: the flags conch and the person give its
+			// terminal belong to that interface, and a subcommand such as
+			// `goose acp` need not take them. What goes before exec (its
+			// environment) still applies.
+			agent = a.chatACP
+			l.Args = ""
+		} else if flags != "" {
 			agent += " " + flags
 		}
 	}

@@ -17,6 +17,9 @@ label = "Cursor CLI"
 process_names = ["cursor-agent", "agent"]
 
 [run]
+# Its Agent Client Protocol mode, for a Chat session: named in its
+# --help and answering ACP initialize (2026-11-29).
+chat_acp = "cursor-agent acp"
 binary = "cursor-agent"
 dirs = ["~/.local/bin"]
 prompt = "{prompt}"

@@ -164,6 +164,10 @@ type cliAgent struct {
 	// and the flags that follow the binary: a setting read then, rather
 	// than when the server started.
 	launch func() (before, flags string)
+	// chatACP is the command that starts the agent's own ACP mode, which
+	// a Chat session speaks to: "gemini --acp", "goose acp". "" is an
+	// agent with none, which runs only in its terminal.
+	chatACP string
 	// exe is the conch a Chat session of this agent runs as its host.
 	exe string
 }
@@ -440,7 +444,7 @@ echo "Start it from conch and sign in with ChatGPT or an API key."`,
 // state from the process and the screen.
 func newDevin() *cliAgent {
 	return &cliAgent{
-		name: "devin", label: "Devin", binary: "devin",
+		name: "devin", label: "Devin", binary: "devin", chatACP: "devin acp",
 		promptFlag: "--",
 		resume:     "-r %s", resumeLast: "-c",
 		dirs: []string{"$HOME/.local/bin"},
@@ -461,7 +465,7 @@ echo "Sign in with devin auth login, or start it from conch and follow its promp
 // files in the project or in ~/.copilot, which are the person's own.
 func newCopilot() *cliAgent {
 	return &cliAgent{
-		name: "copilot", label: "Copilot CLI", binary: "copilot",
+		name: "copilot", label: "Copilot CLI", binary: "copilot", chatACP: "copilot --acp",
 		promptFlag: "-i",
 		resume:     "--resume %s", resumeLast: "--continue",
 		dirs: []string{"$HOME/.local/bin"},
@@ -479,7 +483,7 @@ echo "Start it from conch and sign in with /login."`,
 // session. It documents no "the latest one", so conch offers none.
 func newCline() *cliAgent {
 	return &cliAgent{
-		name: "cline", label: "Cline", binary: "cline",
+		name: "cline", label: "Cline", binary: "cline", chatACP: "cline --acp",
 		promptFlag: "-i",
 		resume:     "--id %s",
 		dirs:       []string{"$HOME/.local/bin"},
@@ -500,7 +504,7 @@ echo "Start it from conch and sign in or pick a provider."`,
 // --continue. It reports its own state over OSC 7501 without being asked.
 func newQwen() *cliAgent {
 	return &cliAgent{
-		name: "qwen", label: "Qwen Code", binary: "qwen",
+		name: "qwen", label: "Qwen Code", binary: "qwen", chatACP: "qwen --acp",
 		promptFlag: "-i",
 		resume:     "--resume %s", resumeLast: "--continue",
 		dirs: []string{"$HOME/.local/bin"},
@@ -521,7 +525,7 @@ echo "Start it from conch and sign in."`,
 // latest here. It reports its own state over OSC 7501.
 func newGoose() *cliAgent {
 	return &cliAgent{
-		name: "goose", label: "Goose", binary: "goose",
+		name: "goose", label: "Goose", binary: "goose", chatACP: "goose acp",
 		promptFlag: "run --interactive --text",
 		resume:     "session --resume --session-id %s",
 		dirs:       []string{"$HOME/.local/bin"},
@@ -562,7 +566,7 @@ func newGemini(exe, dir string) (*cliAgent, error) {
 	}
 	a := &cliAgent{
 		prepare: write,
-		name:    "gemini", label: "Gemini CLI", binary: "gemini",
+		name:    "gemini", label: "Gemini CLI", binary: "gemini", chatACP: "gemini --acp",
 		resume: "--resume %s", resumeLast: "--resume latest",
 		dirs: []string{"$HOME/.local/bin"},
 		install: `set -e
@@ -630,7 +634,7 @@ func newOpenCode(exe, dir string) (*cliAgent, error) {
 	}
 	a := &cliAgent{
 		prepare: write,
-		name:    "opencode", label: "OpenCode", binary: "opencode",
+		name:    "opencode", label: "OpenCode", binary: "opencode", chatACP: "opencode acp",
 		resume: "--session %s", resumeLast: "--continue",
 		promptFlag: "--prompt", // a bare argument is a project path
 		dirs:       []string{"$HOME/.opencode/bin", "$HOME/bin", "$HOME/.local/bin"},
