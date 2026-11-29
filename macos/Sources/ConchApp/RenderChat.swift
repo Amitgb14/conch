@@ -85,6 +85,45 @@ enum RenderChat {
         stopped.append(ChatItem(id: "e2", turn: 2, kind: "turn", end: ChatTurnEnd(durationMs: 12_000, stop: "interrupted")))
         shot(store, dir, "5-paused", stopped, paused, queue: [ChatQueued(id: "q1", text: "Then open the pull request", by: "iPhone"),
                                                              ChatQueued(id: "q2", text: "And tag the reviewer")])
+        // Working: three agents out, one done, and the task list pinned.
+        var busy = state
+        busy.state = "working"
+        busy.turn = 2
+        func sub(_ id: String, _ text: String, _ status: String, _ s: Double, _ e: Double? = nil) -> ChatItem {
+            ChatItem(id: id, turn: 2, kind: "subagent", text: text, tool: ChatToolCall(name: "Task", title: "Task " + text, kind: "subagent",
+                                                                                       status: status, started: Date().addingTimeInterval(-s), ended: e.map { Date().addingTimeInterval(-$0) }))
+        }
+        func step(_ id: String, _ parent: String, _ kind: String, _ title: String, _ status: String) -> ChatItem {
+            var it = ChatItem(id: id, turn: 2, kind: "tool", tool: ChatToolCall(name: title.components(separatedBy: " ").first, title: title, kind: kind, status: status))
+            it.parent = parent
+            return it
+        }
+        var live = Array(base.prefix(9)).filter { $0.kind != "todos" }
+        var u2 = ChatItem(id: "u2", turn: 2, kind: "user", text: "Why does it still fail on CI? Check the logs and the other tests too.")
+        u2.time = Date().addingTimeInterval(-102)
+        live += [u2,
+                 sub("s1", "Find where login retries", "completed", 100, 52), step("c1", "s1", "search", "Grep time.Sleep", "completed"),
+                 sub("s2", "Read CI logs of the last 20 runs", "running", 65),
+                 step("c2", "s2", "execute", "Bash gh run list --limit 20", "completed"), step("c3", "s2", "execute", "Bash gh run view 4412 --log-failed", "running"),
+                 sub("s3", "Check other tests for real sleeps", "running", 31), step("c4", "s3", "search", "Grep time.Sleep in *_test.go", "running"),
+                 ChatItem(id: "a2", turn: 2, kind: "assistant", text: "The retry waits on the real clock before its first attempt. I'm fixing it, then running the test 200 times under -race."),
+                 { var t = tool("t9", "execute", "Bash go test -race -count=200 ./internal/auth", 500, 500, status: "running"); t.turn = 2; return t }(),
+                 ChatItem(id: "td2", turn: 2, kind: "todos", todos: [ChatTodo(text: "Reproduce the flake", status: "completed"),
+                                                                    ChatTodo(text: "Wait on a clock the test controls", status: "completed"),
+                                                                    ChatTodo(text: "Run it 200 times under -race", status: "in_progress"),
+                                                                    ChatTodo(text: "Check the other tests that sleep", status: "pending")])]
+        shot(store, dir, "7-working", live, busy)
+        // The same turn ended: the agents one line, the tasks on its line.
+        var after = live.map { it -> ChatItem in
+            var it = it
+            if it.tool?.status == "running" { it.tool?.status = "completed"; it.tool?.ended = Date() }
+            return it
+        }
+        after.append(ChatItem(id: "e2", turn: 2, kind: "turn", end: ChatTurnEnd(durationMs: 204_000, files: 2, stop: "done")))
+        var rested = state
+        rested.turn = 2
+        shot(store, dir, "8-done", after, rested)
+
         var ended = state
         ended.state = "ended"
         ended.stop = "agent_ended"

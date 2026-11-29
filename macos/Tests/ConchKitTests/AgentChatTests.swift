@@ -88,9 +88,10 @@ struct AgentChatTests {
             item("e1", "turn"),
         ]
         let rows = chatRows(items)
-        #expect(rows.map(\.id) == ["u1", "work:r1", "d1", "work:t4", "a1", "e1"])
+        // The subagent is a card of its own, between the work before it and after.
+        #expect(rows.map(\.id) == ["u1", "work:r1", "agents:s1", "d1", "work:t4", "a1", "e1"])
         guard case .work(let w) = rows[1] else { Issue.record("not work"); return }
-        #expect(w.summary() == "Worked for 3m 12s · read 2 files · ran 1 command · ran 1 agent · thought once")
+        #expect(w.summary() == "Worked for 3m 12s · read 2 files · ran 1 command · thought once")
         #expect(chatRows([]) == [])
     }
 
@@ -378,4 +379,85 @@ struct AgentChatTests {
         ChatItem(id: "a2", turn: 2, kind: "assistant", text: "STEERED"),
     ]))
     #expect(t.order == ["u1", "a1", "t1", "u2", "a2"])
+}
+
+private func sub(_ id: String, _ text: String, _ status: String, _ started: Date, _ ended: Date? = nil) -> ChatItem {
+    var it = ChatItem(id: id, turn: 1, kind: "subagent", text: text,
+                      tool: ChatToolCall(name: "Task", title: "Task " + text, kind: "subagent", status: status, started: started, ended: ended))
+    it.parent = nil
+    return it
+}
+
+private func step(_ id: String, _ parent: String, _ title: String, _ status: String, kind: String = "execute") -> ChatItem {
+    var it = ChatItem(id: id, turn: 1, kind: "tool", tool: ChatToolCall(name: String(title.split(separator: " ").first ?? ""), title: title, kind: kind, status: status))
+    it.parent = parent
+    return it
+}
+
+@Test func chatRowsGatherATurnsAgents() {
+    let t0 = Date(timeIntervalSince1970: 1000)
+    let items = [
+        ChatItem(id: "u1", turn: 1, kind: "user", text: "why is it flaky"),
+        sub("s1", "Find where login retries", "completed", t0, t0 + 48),
+        step("c1", "s1", "Grep time.Sleep", "completed", kind: "search"),
+        sub("s2", "Read CI logs", "running", t0 + 2),
+        step("c2", "s2", "Bash gh run view 4412", "completed"),
+        step("c3", "s2", "Bash gh run view 4413 --log-failed", "running"),
+        sub("s3", "Check other tests", "running", t0 + 3),
+        ChatItem(id: "a1", turn: 1, kind: "assistant", text: "looking"),
+    ]
+    let rows = chatRows(items)
+    // One card for the turn's agents; their own steps are theirs, not the turn's.
+    #expect(rows.map(\.id) == ["u1", "agents:s1", "a1"])
+    guard case .agents(let g) = rows[1] else { Issue.record("not agents"); return }
+    #expect(g.agents.map(\.id) == ["s1", "s2", "s3"])
+    #expect(g.agents[1].doing == "Running gh run view 4413 --log-failed")
+    #expect(g.agents[1].steps.count == 2)
+    #expect(g.agents[0].doing == "Done")
+    #expect(g.agents[2].doing == "Starting")
+    #expect(g.summary(now: t0 + 60) == "3 agents · 2 working · 1 done")
+    let done = ChatAgents(id: "s1", agents: [ChatAgent(item: sub("s1", "a", "completed", t0, t0 + 48), steps: [])])
+    #expect(done.summary(now: t0 + 600) == "1 agent · done in 48s")
+}
+
+@Test func chatLiveSaysWhatTheAgentIsDoing() {
+    let t0 = Date(timeIntervalSince1970: 1000)
+    var think = ChatItem(id: "r1", turn: 2, kind: "reasoning", text: "hmm")
+    think.partial = true
+    let todos = ChatItem(id: "td", turn: 2, kind: "todos", todos: [ChatTodo(text: "Reproduce", status: "completed"), ChatTodo(text: "Fix", status: "in_progress")])
+    var user = ChatItem(id: "u2", turn: 2, kind: "user", text: "go")
+    user.time = t0
+    // Not working: nothing to say.
+    #expect(chatLive([user], turn: 2, working: false, blocked: false) == nil)
+    var live = chatLive([user, think, todos], turn: 2, working: true, blocked: false)
+    #expect(live?.doing == "Thinking")
+    #expect(live?.since == t0)
+    #expect(live?.todos.map(\.text) == ["Reproduce", "Fix"])
+    // A tool running is what it is doing; a subagent's own step is not.
+    let run = ChatItem(id: "t1", turn: 2, kind: "tool", tool: ChatToolCall(name: "Bash", title: "Bash go test -race ./internal/auth", kind: "execute", status: "running"))
+    live = chatLive([user, think, todos, run, step("c9", "s9", "Bash ls", "running")], turn: 2, working: true, blocked: false)
+    #expect(live?.doing == "Running go test -race ./internal/auth")
+    let read = ChatItem(id: "t2", turn: 2, kind: "tool", tool: ChatToolCall(name: "Read", title: "Read a.go", kind: "read", status: "running"))
+    #expect(chatLive([user, read], turn: 2, working: true, blocked: false)?.doing == "Reading a.go")
+    // Agents out and nothing else running: waiting on them.
+    var s1 = sub("s1", "x", "running", t0), s2 = sub("s2", "y", "running", t0)
+    (s1.turn, s2.turn) = (2, 2)
+    #expect(chatLive([user, s1, s2], turn: 2, working: true, blocked: false)?.doing == "Waiting on 2 agents")
+    var writing = ChatItem(id: "a1", turn: 2, kind: "assistant", text: "The")
+    writing.partial = true
+    #expect(chatLive([user, writing], turn: 2, working: true, blocked: false)?.doing == "Writing")
+    #expect(chatLive([user], turn: 2, working: true, blocked: true)?.doing == "Waiting for you")
+    #expect(chatLive([user], turn: 2, working: true, blocked: false)?.doing == "Working")
+    // The tasks are this turn's: last turn's list is not pinned.
+    let old = ChatItem(id: "td", turn: 1, kind: "todos", todos: [ChatTodo(text: "Old", status: "pending")])
+    #expect(chatLive([old, user], turn: 2, working: true, blocked: false)?.todos == [])
+}
+
+@Test func chatTurnTasksForItsLine() {
+    let items = [
+        ChatItem(id: "td", turn: 3, kind: "todos", todos: [ChatTodo(text: "A", status: "completed"), ChatTodo(text: "B", status: "completed"), ChatTodo(text: "C", status: "pending")]),
+    ]
+    #expect(chatTurnTasks(items, turn: 3)?.label == "Tasks 2 of 3")
+    #expect(chatTurnTasks(items, turn: 2) == nil)
+    #expect(chatTurnTasks([ChatItem(id: "td", turn: 1, kind: "todos", todos: [])], turn: 1) == nil)
 }

@@ -465,12 +465,111 @@ public struct ChatWork: Equatable, Sendable {
     public var failed: Int { items.filter { $0.tool?.status == "failed" }.count }
 }
 
+/// A subagent and its own steps.
+public struct ChatAgent: Equatable, Sendable, Identifiable {
+    public var item: ChatItem
+    public var steps: [ChatItem]
+    public init(item: ChatItem, steps: [ChatItem]) {
+        self.item = item
+        self.steps = steps
+    }
+    public var id: String { item.id }
+    public var running: Bool { item.running }
+    public var failed: Bool { item.tool?.status == "failed" }
+    /// What it is doing now: its step running, else how it ended.
+    public var doing: String {
+        if !running { return failed ? "Failed" : "Done" }
+        if let s = steps.last(where: \.running) ?? steps.last { return chatDoing(s) }
+        return "Starting"
+    }
+}
+
+/// The subagents a turn started, as one card.
+public struct ChatAgents: Equatable, Sendable {
+    public var id: String
+    public var agents: [ChatAgent]
+    public init(id: String, agents: [ChatAgent]) {
+        self.id = id
+        self.agents = agents
+    }
+    public var running: Bool { agents.contains(where: \.running) }
+
+    /// "3 agents · 2 working · 1 done", or once all are: "3 agents · done in 1m 31s".
+    public func summary(now: Date = Date()) -> String {
+        let n = agents.count
+        var parts = [n == 1 ? "1 agent" : "\(n) agents"]
+        let working = agents.filter(\.running).count
+        let failed = agents.filter(\.failed).count
+        if working > 0 {
+            parts.append("\(working) working")
+            if n - working > 0 { parts.append("\(n - working) done") }
+        } else {
+            let starts = agents.compactMap { $0.item.tool?.started }
+            let ends = agents.compactMap { $0.item.tool?.ended }
+            if let a = starts.min(), let b = ends.max() {
+                parts.append((failed > 0 ? "ended in " : "done in ") + chatDuration(b.timeIntervalSince(a)))
+            } else {
+                parts.append("done")
+            }
+            if failed > 0 { parts.append("\(failed) failed") }
+        }
+        return parts.joined(separator: " · ")
+    }
+}
+
+/// A step as the live line says it, in the -ing: "Running go test",
+/// "Reading a.go".
+public func chatDoing(_ it: ChatItem) -> String {
+    if it.kind == "reasoning" { return "Thinking" }
+    let (verb, target) = chatToolLine(it)
+    let ing = ["Read": "Reading", "Ran": "Running", "Searched": "Searching", "Edited": "Editing", "Fetched": "Fetching", "Agent": "Starting an agent"][verb]
+    let head = ing ?? (it.tool?.name).map { "Calling " + $0 } ?? "Working"
+    return target.isEmpty ? head : head + " " + target
+}
+
+/// What a turn is doing while it runs: the line pinned over the box.
+public struct ChatLive: Equatable, Sendable {
+    public var doing: String
+    public var since: Date?
+    public var todos: [ChatTodo]
+}
+
+/// The live line for turn, when it is working: the step it is in (its own
+/// tools, not its subagents'), else thinking or writing, and the turn's
+/// task list.
+public func chatLive(_ items: [ChatItem], turn: Int, working: Bool, blocked: Bool) -> ChatLive? {
+    guard working || blocked else { return nil }
+    let mine = items.filter { $0.turn == turn }
+    let top = mine.filter { ($0.parent ?? "").isEmpty }
+    var doing = "Working"
+    if blocked {
+        doing = "Waiting for you"
+    } else if let t = top.last(where: { $0.kind == "tool" && $0.running }) {
+        doing = chatDoing(t)
+    } else if case let agents = top.filter({ $0.kind == "subagent" && $0.running }), !agents.isEmpty {
+        doing = agents.count == 1 ? "Waiting on 1 agent" : "Waiting on \(agents.count) agents"
+    } else if let last = top.last(where: { $0.partial == true }) {
+        doing = last.kind == "reasoning" ? "Thinking" : "Writing"
+    }
+    let since = mine.first(where: { $0.kind == "user" })?.time ?? mine.compactMap(\.time).min()
+    let todos = mine.last(where: { $0.kind == "todos" })?.todos ?? []
+    return ChatLive(doing: doing, since: since, todos: todos)
+}
+
+/// A turn's task list for its closing line: "Tasks 2 of 3", or nil when it
+/// kept none.
+public func chatTurnTasks(_ items: [ChatItem], turn: Int) -> (label: String, todos: [ChatTodo])? {
+    guard let todos = items.last(where: { $0.turn == turn && $0.kind == "todos" })?.todos, !todos.isEmpty else { return nil }
+    let done = todos.filter { $0.status == "completed" }.count
+    return ("Tasks \(done) of \(todos.count)", todos)
+}
+
 public enum ChatRow: Equatable, Sendable, Identifiable {
     case user(ChatItem)
     case assistant(ChatItem)
     case work(ChatWork)
+    case agents(ChatAgents)
     case diff(ChatItem)
-    case todos(ChatItem)
     /// An approval, a question or a proposed plan.
     case ask(ChatItem)
     case plan(ChatItem)
@@ -479,18 +578,22 @@ public enum ChatRow: Equatable, Sendable, Identifiable {
 
     public var id: String {
         switch self {
-        case .user(let i), .assistant(let i), .diff(let i), .todos(let i), .ask(let i), .plan(let i), .end(let i), .note(let i):
+        case .user(let i), .assistant(let i), .diff(let i), .ask(let i), .plan(let i), .end(let i), .note(let i):
             return i.id
         case .work(let w):
             return "work:" + w.id
+        case .agents(let a):
+            return "agents:" + a.id
         }
     }
 }
 
 /// The rows a chat draws: what was said in order, each run of work folded
-/// into one, edits as diff cards, the todo list once where it first came
-/// (it updates in place), and anything of a kind this build does not know
-/// drawn as a note.
+/// into one, edits as diff cards, a turn's subagents as one card where the
+/// first came (their own steps theirs), and anything of a kind this build
+/// does not know drawn as a note. The task list is not a row: it is pinned
+/// while the turn runs and on the turn's line after (chatLive,
+/// chatTurnTasks).
 public func chatRows(_ items: [ChatItem]) -> [ChatRow] {
     var rows: [ChatRow] = []
     var work: [ChatItem] = []
@@ -499,10 +602,34 @@ public func chatRows(_ items: [ChatItem]) -> [ChatRow] {
         rows.append(.work(ChatWork(id: first.id, items: work)))
         work = []
     }
+    let subagents = Set(items.filter { $0.kind == "subagent" }.map(\.id))
+    var steps: [String: [ChatItem]] = [:]
     for it in items {
+        if let p = it.parent, subagents.contains(p) { steps[p, default: []].append(it) }
+    }
+    // Where each turn's agents card is, by turn.
+    var agentsAt: [Int: Int] = [:]
+    for it in items {
+        if let p = it.parent, subagents.contains(p), it.kind != "approval", it.kind != "question", it.kind != "plan" {
+            continue // a subagent's own step: on its card
+        }
+        if it.kind == "subagent", (it.parent ?? "").isEmpty || !subagents.contains(it.parent ?? "") {
+            let a = ChatAgent(item: it, steps: steps[it.id] ?? [])
+            if let at = agentsAt[it.turn], case .agents(var g) = rows[at] {
+                g.agents.append(a)
+                rows[at] = .agents(g)
+            } else {
+                flush()
+                agentsAt[it.turn] = rows.count
+                rows.append(.agents(ChatAgents(id: it.id, agents: [a])))
+            }
+            continue
+        }
         switch it.kind {
         case "tool", "reasoning", "subagent":
             work.append(it)
+            continue
+        case "todos":
             continue
         default:
             break
@@ -512,7 +639,6 @@ public func chatRows(_ items: [ChatItem]) -> [ChatRow] {
         case "user": rows.append(.user(it))
         case "assistant": rows.append(.assistant(it))
         case "diff": rows.append(.diff(it))
-        case "todos": rows.append(.todos(it))
         case "approval", "question": rows.append(.ask(it))
         case "plan": rows.append(.plan(it))
         case "turn": rows.append(.end(it))
@@ -730,8 +856,8 @@ public func chatFind(_ rows: [ChatRow], _ query: String) -> [String] {
             return has(i.approval?.title) || has(i.approval?.detail) || (i.question?.questions.contains { has($0.question) } ?? false)
         case .diff(let i):
             return has(i.diff?.path) || (i.diff?.hunks?.contains { has($0) } ?? false)
-        case .todos(let i):
-            return i.todos?.contains { has($0.text) } ?? false
+        case .agents(let g):
+            return g.agents.contains { a in has(a.item.text) || a.steps.contains { has($0.tool?.title) || has($0.tool?.output) } }
         case .work(let w):
             return w.items.contains { has($0.tool?.title) || has($0.tool?.output) || has($0.text) }
         case .end:
@@ -788,7 +914,8 @@ public func chatForkWhy(turn: Int, latest: Int, busy: Bool, caps: ChatCaps?) -> 
 public func chatRowRewound(_ r: ChatRow) -> Bool {
     switch r {
     case .work(let w): return !w.items.isEmpty && w.items.allSatisfy { $0.meta?["rewound"] == "true" }
-    case .user(let i), .assistant(let i), .diff(let i), .todos(let i), .ask(let i), .plan(let i), .end(let i), .note(let i):
+    case .agents(let g): return g.agents.allSatisfy { $0.item.meta?["rewound"] == "true" }
+    case .user(let i), .assistant(let i), .diff(let i), .ask(let i), .plan(let i), .end(let i), .note(let i):
         return i.meta?["rewound"] == "true"
     }
 }

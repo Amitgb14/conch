@@ -654,6 +654,9 @@ struct AgentChatView: View {
         VStack(spacing: 0) {
             messages(st)
             VStack(spacing: 8) {
+                if let live = chatLive(model.t.list, turn: st.turn ?? 0, working: st.state == "working", blocked: st.state == "blocked") {
+                    LiveLine(live: live, color: agentColor(st.agent).map(Theme.color) ?? Theme.spot, waiting: st.state == "blocked")
+                }
                 pinned(st)
                 if !model.t.queue.isEmpty || st.paused == true { queue(st) }
                 composer(st)
@@ -676,7 +679,8 @@ struct AgentChatView: View {
         return model.rows.filter { r in
             switch r {
             case .work(let w): return !model.folded.contains(w.items.first?.turn ?? -1)
-            case .diff(let it), .todos(let it), .ask(let it): return !model.folded.contains(it.turn)
+            case .diff(let it), .ask(let it): return !model.folded.contains(it.turn)
+            case .agents(let g): return !model.folded.contains(g.agents.first?.item.turn ?? -1)
             default: return true
             }
         }
@@ -707,12 +711,6 @@ struct AgentChatView: View {
                                 .opacity(chatRowRewound(r) ? 0.45 : 1)
                         }
                         .id(r.id)
-                    }
-                    if st.busy, !model.rows.contains(where: { if case .work(let w) = $0 { return w.running } else { return false } }) {
-                        HStack(spacing: 6) {
-                            ProgressView().controlSize(.mini)
-                            Text(st.state == "blocked" ? "Waiting for you" : "Working…").font(.ui(size: 12)).foregroundStyle(Theme.muted)
-                        }
                     }
                     if st.state == "ended" { ended(st) }
                     Color.clear.frame(height: 1).id("end")
@@ -768,9 +766,8 @@ struct AgentChatView: View {
             work(w)
         case .diff(let it):
             if let d = it.diff { DiffCard(diff: d) }
-        case .todos(let it):
-            // The newest list, where the first one came: it updates in place.
-            TodoCard(todos: (model.t.todos ?? it).todos ?? [])
+        case .agents(let g):
+            agents(g)
         case .ask(let it):
             if !it.waiting { settledAsk(it) } // waiting ones are pinned above the composer
         case .plan(let it):
@@ -875,7 +872,23 @@ struct AgentChatView: View {
                 }
                 .buttonStyle(.plain).disabled(!hasWork)
                 .help(hasWork ? (folded ? "Show this turn's work" : "Fold this turn's work away") : "")
+                if let tasks = chatTurnTasks(model.t.list, turn: it.turn) {
+                    let key = "tasks:\(it.turn)"
+                    Button {
+                        if model.opened.contains(key) { model.opened.remove(key) } else { model.opened.insert(key) }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text("· " + tasks.label).font(.ui(size: 12)).foregroundStyle(Theme.text2)
+                            LucideIcon(model.opened.contains(key) ? "chevron-down" : "chevron-right", color: Theme.muted, size: 10)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).help("The agent's task list for this turn")
+                }
                 Spacer(minLength: 8)
+            }
+            if let tasks = chatTurnTasks(model.t.list, turn: it.turn), model.opened.contains("tasks:\(it.turn)") {
+                TaskList(todos: tasks.todos, live: false)
             }
             Line().stroke(Theme.line, style: StrokeStyle(lineWidth: 1, dash: [4, 3])).frame(height: 1)
         }
@@ -927,6 +940,88 @@ struct AgentChatView: View {
                 .padding(.leading, 2)
             }
         }
+    }
+
+    /// A turn's subagents as one card: each one's state, what it is doing
+    /// and for how long; a click shows its own steps. Open while any runs,
+    /// one line once all are done.
+    func agents(_ g: ChatAgents) -> some View {
+        let id = "agents:" + g.id
+        let open = g.running || model.opened.contains(id)
+        return VStack(alignment: .leading, spacing: 0) {
+            Button {
+                if model.opened.contains(id) { model.opened.remove(id) } else { model.opened.insert(id) }
+            } label: {
+                HStack(spacing: 8) {
+                    LucideIcon("bot", color: Theme.muted, size: 13)
+                    TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                        Text(g.summary(now: ctx.date)).font(.ui(size: 13, weight: g.running ? .medium : .regular))
+                            .foregroundStyle(g.running ? Theme.text : Theme.muted).lineLimit(1)
+                    }
+                    Spacer(minLength: 0)
+                    if !g.running { LucideIcon("chevron-right", color: Theme.muted, size: 10).rotationEffect(.degrees(open ? 90 : 0)) }
+                }
+                .padding(.horizontal, 12).padding(.vertical, 9)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).disabled(g.running)
+            if open {
+                ForEach(g.agents) { a in
+                    Rectangle().fill(Theme.line).frame(height: 1)
+                    agentRow(a)
+                }
+            }
+        }
+        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.window))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line))
+    }
+
+    func agentRow(_ a: ChatAgent) -> some View {
+        let id = "agent:" + a.id
+        let open = model.opened.contains(id)
+        return VStack(alignment: .leading, spacing: 0) {
+            Button {
+                if open { model.opened.remove(id) } else { model.opened.insert(id) }
+            } label: {
+                HStack(spacing: 10) {
+                    Group {
+                        if a.running {
+                            Spinner(color: agentColor(model.state.agent).map(Theme.color) ?? Theme.spot, size: 12)
+                        } else if a.failed {
+                            LucideIcon("x", color: Theme.err, size: 11)
+                        } else {
+                            LucideIcon("check", color: Theme.ok, size: 11)
+                        }
+                    }
+                    .frame(width: 14)
+                    Text(a.item.text ?? chatToolLine(a.item).target).font(.ui(size: 13, weight: .medium)).foregroundStyle(Theme.text)
+                        .lineLimit(1).frame(width: 230, alignment: .leading)
+                    Text(a.doing).font(.ui(size: 12.5)).foregroundStyle(a.running ? Theme.text2 : Theme.muted)
+                        .lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 6)
+                    TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                        Text(agentTook(a, now: ctx.date)).font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.muted)
+                    }
+                }
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).disabled(a.steps.isEmpty)
+            .help(a.steps.isEmpty ? "" : (open ? "Hide its steps" : "Show its steps"))
+            if open {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(a.steps.filter { $0.kind == "tool" || $0.kind == "reasoning" }) { callRow($0) }
+                }
+                .padding(.leading, 36).padding(.trailing, 12).padding(.bottom, 6)
+            }
+        }
+    }
+
+    func agentTook(_ a: ChatAgent, now: Date) -> String {
+        guard let s = a.item.tool?.started else { return a.steps.isEmpty ? "" : "\(a.steps.count) steps" }
+        let took = chatDuration((a.item.tool?.ended ?? now).timeIntervalSince(s))
+        let n = a.steps.filter { $0.kind == "tool" }.count
+        return n == 0 ? took : "\(took) · \(n) step\(n == 1 ? "" : "s")"
     }
 
     /// One call on one line: its icon, a faint verb, what it acted on,
@@ -1819,32 +1914,86 @@ struct DiffCard: View {
     }
 }
 
-struct TodoCard: View {
+/// A task list as Claude Code's terminal draws it: ✓ done, ◐ the one it
+/// is on (pulsing while it works), ○ to do.
+struct TaskList: View {
     @Environment(\.conchTheme) private var look
     let todos: [ChatTodo]
+    let live: Bool
 
     var body: some View {
         let _ = look
-        let done = todos.filter { $0.status == "completed" }.count
-        VStack(alignment: .leading, spacing: 5) {
-            Text("Todo · \(done) of \(todos.count)").font(.ui(size: 12.5, weight: .semibold)).foregroundStyle(Theme.text)
+        VStack(alignment: .leading, spacing: 3) {
             ForEach(Array(todos.enumerated()), id: \.offset) { _, t in
-                HStack(spacing: 6) {
+                HStack(spacing: 8) {
                     switch t.status {
-                    case "completed": Text("✓").foregroundStyle(Theme.muted)
-                    case "in_progress": ProgressView().controlSize(.mini)
+                    case "completed": Text("✓").foregroundStyle(Theme.ok)
+                    case "in_progress": Text("◐").foregroundStyle(Theme.spot).modifier(Pulse(on: live))
                     default: Text("○").foregroundStyle(Theme.muted)
                     }
-                    Text(t.text).foregroundStyle(t.status == "completed" ? Theme.muted : Theme.text)
-                        .strikethrough(t.status == "completed")
+                    Text(t.text)
+                        .foregroundStyle(t.status == "completed" ? Theme.muted : t.status == "in_progress" ? Theme.text : Theme.text2)
+                        .strikethrough(t.status == "completed" && live)
                         .fontWeight(t.status == "in_progress" ? .medium : .regular)
+                        .lineLimit(2)
                 }
                 .font(.ui(size: 12.5))
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 11).frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.window))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line))
+        .padding(.leading, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// ✻ turning, in the agent's colour: it is working.
+struct Spinner: View {
+    let color: Color
+    var size: CGFloat = 14
+    var still = false
+    @State private var turn = false
+
+    var body: some View {
+        Text("✻").font(.system(size: size, weight: .semibold)).foregroundStyle(color)
+            .rotationEffect(.degrees(turn ? 360 : 0))
+            .onAppear {
+                guard !still else { return }
+                withAnimation(.linear(duration: 2.4).repeatForever(autoreverses: false)) { turn = true }
+            }
+            .accessibilityHidden(true)
+    }
+}
+
+/// The line over the box while a turn runs: what the agent is doing now,
+/// for how long, and its task list under it.
+struct LiveLine: View {
+    @Environment(\.conchTheme) private var look
+    let live: ChatLive
+    let color: Color
+    let waiting: Bool
+
+    var body: some View {
+        let _ = look
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 9) {
+                Spinner(color: color, still: waiting)
+                Text(live.doing).font(.ui(size: 13.5, weight: .medium)).foregroundStyle(Theme.text)
+                    .lineLimit(1).truncationMode(.middle)
+                TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                    Text(tail(ctx.date)).font(.ui(size: 12.5)).foregroundStyle(Theme.muted).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            if !live.todos.isEmpty { TaskList(todos: live.todos, live: true) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 2)
+    }
+
+    func tail(_ now: Date) -> String {
+        var parts: [String] = []
+        if let s = live.since { parts.append(chatDuration(now.timeIntervalSince(s))) }
+        parts.append(waiting ? "answer below" : "esc to stop")
+        return "· " + parts.joined(separator: " · ")
     }
 }
 
