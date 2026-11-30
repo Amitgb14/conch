@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Amitgb14/conch/internal/chat"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -32,6 +33,14 @@ import (
 // whose foreground program is a shell for a shell, whatever it was
 // launched as.
 func TestMain(m *testing.M) {
+	// A Chat session's pane runs `conch chat`; this binary stands in.
+	if len(os.Args) > 1 && os.Args[1] == "chat" {
+		if err := chat.Main(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
 	if os.Getenv("PHONE_HELPER") == "asker" {
 		asker()
 		os.Exit(0)
@@ -97,6 +106,12 @@ func startServer(t *testing.T) (c *client.Client, dir, sock string) {
 	}
 	dir, _ = filepath.EvalSymlinks(dir)
 	t.Setenv("CONCH_HOME", dir)
+	if len(agentsBefore) > 0 {
+		os.MkdirAll(filepath.Join(dir, "agents"), 0o700)
+		for name, body := range agentsBefore {
+			os.WriteFile(filepath.Join(dir, "agents", name+".toml"), []byte(body), 0o600)
+		}
+	}
 	sock = filepath.Join(dir, "s.sock")
 	srv := server.New(sock, dir)
 	go srv.Run()
@@ -138,6 +153,18 @@ var noNetwork = &http.Client{Transport: roundTripFunc(func(*http.Request) (*http
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// newFixtureAgents is a fixture whose server knows these agents'
+// manifests (name → toml), written before it starts.
+func newFixtureAgents(t *testing.T, manifests map[string]string) *fixture {
+	t.Helper()
+	agentsBefore = manifests
+	defer func() { agentsBefore = nil }()
+	return newFixture(t)
+}
+
+// agentsBefore is written into a fixture's home before its server starts.
+var agentsBefore map[string]string
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()

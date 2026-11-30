@@ -30,6 +30,7 @@ const (
 	FeatureArtifactsAll = "artifacts.all" // GET /api/artifacts with no pane: every session's
 	FeatureLimits       = "limits"        // GET /api/limits
 	FeatureAsk          = "ask"           // GET /api/ask?pane=
+	FeatureChat         = "chat"          // a Chat session: /api/chat and its send, answer, stop
 )
 
 // featureRoutes is which routes each feature stands for, sorted by name.
@@ -40,6 +41,7 @@ var featureRoutes = map[string][]string{
 	FeatureGitReview: {"GET /api/changes", "GET /api/diff", "POST /api/stage", "POST /api/review/note",
 		"POST /api/commit", "POST /api/push", "POST /api/pr"},
 	FeatureAsk:       {"GET /api/ask"},
+	FeatureChat:      {"GET /api/chat", "POST /api/chat/send", "POST /api/chat/answer", "POST /api/chat/stop"},
 	FeatureLimits:    {"GET /api/limits"},
 	FeatureProject:   {"GET /api/project"},
 	FeatureResources: {"GET /api/resources"},

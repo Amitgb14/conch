@@ -32,6 +32,7 @@ func TestRoutesAreTheContract(t *testing.T) {
 		"GET /api/artifacts view",
 		"GET /api/ask view",
 		"GET /api/changes view",
+		"GET /api/chat view",
 		"GET /api/diff view",
 		"GET /api/hello view",
 		"GET /api/limits view",
@@ -43,6 +44,9 @@ func TestRoutesAreTheContract(t *testing.T) {
 		"GET /api/resources view",
 		"POST /api/answer reply",
 		"POST /api/attach full",
+		"POST /api/chat/answer reply",
+		"POST /api/chat/send reply",
+		"POST /api/chat/stop reply",
 		"POST /api/close full",
 		"POST /api/commit full",
 		"POST /api/panes full",
@@ -1069,7 +1073,7 @@ func TestHelloNamesItsFeatures(t *testing.T) {
 	if status := p.get("/api/hello", &h); status != 200 {
 		t.Fatal(status)
 	}
-	want := []string{"artifacts", "artifacts.all", "ask", "attach", "git.review", "limits", "project", "resources"}
+	want := []string{"artifacts", "artifacts.all", "ask", "attach", "chat", "git.review", "limits", "project", "resources"}
 	if strings.Join(h.Features, " ") != strings.Join(want, " ") {
 		t.Fatalf("features %v, want %v", h.Features, want)
 	}
