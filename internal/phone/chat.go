@@ -1,6 +1,9 @@
 package phone
 
 import (
+	"path"
+	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/Amitgb14/conch/internal/fleet"
@@ -203,4 +206,92 @@ func (g *Gateway) chatStop(rq *request) (any, *APIError) {
 		return nil, aerr
 	}
 	return nil, nil
+}
+
+// maxPicture is the largest picture a phone is sent: a screenshot or a
+// chart, not a photo library.
+const maxPicture = 5 << 20
+
+// pictureTypes are what a phone is sent, by extension: pictures a browser
+// draws, and not SVG, which can carry script.
+var pictureTypes = map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
+
+// ChatPicture is GET /api/chat/picture?pane=&item=&path=: a picture the
+// chat's item names, as the phone shows it (Data is base64 in JSON, so it
+// crosses the relay as everything else does).
+type ChatPicture struct {
+	Path string `json:"path"`
+	Type string `json:"type"`
+	Size int64  `json:"size"`
+	Data []byte `json:"data"`
+}
+
+// chatPicture serves a picture only when the item names it exactly — in
+// its text or among its files — so a phone reads what the chat shows and
+// nothing else on the machine; it is read there, through fs.download.
+func (g *Gateway) chatPicture(rq *request) (any, *APIError) {
+	q := rq.r.URL.Query()
+	name, itemID := q.Get("path"), q.Get("item")
+	if name == "" || itemID == "" {
+		return nil, apiErr(CodeBadRequest, "which picture? pane, item and path are needed")
+	}
+	typ, ok := pictureTypes[strings.ToLower(path.Ext(name))]
+	if !ok {
+		return nil, apiErr(CodeBadRequest, name+" is not a picture the phone shows")
+	}
+	cl, pane, id, aerr := g.paneOn(rq.dev, q.Get("pane"))
+	if aerr != nil {
+		return nil, aerr
+	}
+	if aerr := g.lacks(fleet.MachineOf(id), cl, proto.CapChat, proto.CapFSTransfer); aerr != nil {
+		return nil, aerr
+	}
+	var b proto.ChatBatch
+	if aerr := g.callOn(rq, cl, callTimeout, proto.MethodChatSubscribe, proto.ChatSubscribeParams{ID: pane}, &b); aerr != nil {
+		return nil, aerr
+	}
+	_ = g.callOn(rq, cl, callTimeout, proto.MethodChatUnsubscribe, proto.PaneRef{ID: pane}, nil)
+	i := slices.IndexFunc(b.Items, func(it proto.ChatItem) bool { return it.ID == itemID })
+	if i < 0 || (!strings.Contains(b.Items[i].Text, name) && !slices.Contains(b.Items[i].Files, name)) {
+		return nil, apiErr(CodeForbidden, "the chat does not name "+name+" there")
+	}
+	full := name
+	if !filepath.IsAbs(full) && !strings.HasPrefix(full, "~/") {
+		var list proto.PaneList
+		if aerr := g.callOn(rq, cl, callTimeout, proto.MethodPaneList, nil, &list); aerr != nil {
+			return nil, aerr
+		}
+		if k := slices.IndexFunc(list.Panes, func(p proto.PaneInfo) bool { return p.ID == pane }); k >= 0 && list.Panes[k].Cwd != "" {
+			full = filepath.Join(list.Panes[k].Cwd, full)
+		}
+	}
+	var dl proto.FSDownload
+	if aerr := g.callOn(rq, cl, callTimeout, proto.MethodFSDownload, proto.FSDownloadParams{Path: full}, &dl); aerr != nil {
+		// Every server so far says a missing file as a bad request.
+		if aerr.Code == CodeBadRequest && strings.HasSuffix(aerr.Message, "doesn't exist") {
+			return nil, apiErr(CodeNotFound, name+" is not there any more")
+		}
+		return nil, aerr
+	}
+	if dl.Dir {
+		return nil, apiErr(CodeBadRequest, name+" is a folder")
+	}
+	if dl.Size > maxPicture {
+		return nil, apiErr(CodeTooLarge, name+" is larger than "+byteSize(maxPicture)+", the most a phone is sent")
+	}
+	out := ChatPicture{Path: full, Type: typ, Size: dl.Size}
+	for {
+		var c proto.FSDownloadChunk
+		if aerr := g.callOn(rq, cl, callTimeout, proto.MethodFSDownloadRead, proto.FSDownloadReadParams{ID: dl.ID, Offset: int64(len(out.Data))}, &c); aerr != nil {
+			return nil, aerr
+		}
+		out.Data = append(out.Data, c.Data...)
+		if c.EOF || len(c.Data) == 0 || len(out.Data) > maxPicture {
+			break
+		}
+	}
+	if len(out.Data) > maxPicture {
+		return nil, apiErr(CodeTooLarge, name+" grew past "+byteSize(maxPicture)+" while it was read")
+	}
+	return out, nil
 }

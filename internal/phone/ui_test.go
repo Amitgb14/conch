@@ -96,7 +96,7 @@ func TestContentPolicyHost(t *testing.T) {
 		if got := strings.Contains(contentPolicy(host), "wss://"); got != in {
 			t.Errorf("host %q: in the policy = %v", host, got)
 		}
-		if p := contentPolicy(host); strings.Contains(p, "script-src") || strings.Count(p, ";") != 4 {
+		if p := contentPolicy(host); strings.Contains(p, "script-src") || strings.Count(p, ";") != 5 {
 			t.Errorf("host %q: %q", host, p)
 		}
 	}
@@ -163,9 +163,10 @@ func TestUIFiles(t *testing.T) {
 	// design's look — tints for each state in both schemes and drawn tab
 	// icons, 2.2 KB; 180 until Chat sessions (#428) were read as their
 	// conversation — messages, runs of work, edits, approvals and questions
-	// as buttons, the queue and Steer — 26 KB of screen and its logic.
-	if total > 208<<10 {
-		t.Errorf("the app is %d bytes; keep it under 208 KiB", total)
+	// as buttons, the queue and Steer — 26 KB of screen and its logic;
+	// 208 until a reply's pictures, their viewer and finding them, 5 KB.
+	if total > 212<<10 {
+		t.Errorf("the app is %d bytes; keep it under 212 KiB", total)
 	}
 	if images > 64<<10 {
 		t.Errorf("the icons are %d bytes; keep them under 64 KiB", images)

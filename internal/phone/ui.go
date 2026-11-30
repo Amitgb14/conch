@@ -178,5 +178,7 @@ func contentPolicy(host string) string {
 	if safeHost.MatchString(host) {
 		connect += " wss://" + host + " ws://" + host
 	}
-	return "default-src 'self'; " + connect + "; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+	// A chat's picture is fetched by the app and shown from a blob it
+	// makes itself: nothing from elsewhere.
+	return "default-src 'self'; img-src 'self' blob:; " + connect + "; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 }

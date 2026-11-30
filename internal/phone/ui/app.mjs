@@ -11,7 +11,7 @@ import {
   keyFromEvent, withMods, tapModifier, usedModifier, TERMINAL_KEYS, kids, scrollback, olderOffset, wheelSteps, ttyInput,
   markOf, counts, filterPanes, inProject, lastLine, neighbours, swipeTo, projectsOn, replyTargets, FILTERS, QUICK_REPLIES, BROADCASTS, relayWhy, paneRef,
   onVisibility,
-  chatApply, chatList, chatRows, chatNow, chatWaiting, chatMarkdown,
+  chatApply, chatList, chatRows, chatNow, chatWaiting, chatMarkdown, chatPictures,
 } from "/lib.mjs"
 import { Tunnel, relayLink, cookieFrom, fingerprint, fromB64url, NO_GATEWAY } from "/tunnel.mjs"
 import { LOGOS } from "/logos.mjs"
@@ -1195,8 +1195,10 @@ function chatSessionView(pane) {
   const rowEl = (r) => {
     const i = r.item
     switch (r.kind) {
-      case "user": return h("div", { class: "cs-you" }, i.text || "", i.files?.length ? h("div", { class: "cs-files" }, i.files.map((f) => f.split("/").pop()).join(" · ")) : null)
-      case "answer": return h("div", { class: "cs-ans" }, chatMarkdown(i.text).map(block))
+      case "user": return h("div", { class: "cs-you-wrap" },
+        h("div", { class: "cs-you" }, i.text || "", i.files?.length ? h("div", { class: "cs-files" }, i.files.map((f) => f.split("/").pop()).join(" · ")) : null),
+        pictures(i, chatPictures("", i.files)))
+      case "answer": return h("div", { class: "cs-ans" }, chatMarkdown(i.text).map(block), i.partial ? null : pictures(i, chatPictures(i.text)))
       case "work": {
         const failed = r.items.some((x) => x.tool?.status === "failed")
         const open = h("details", { class: "cs-work" }, h("summary", {}, h("span", { class: failed ? "error" : "cs-ok" }, failed ? "✕" : "✓"), " ", r.line || "worked"))
@@ -1228,6 +1230,52 @@ function chatSessionView(pane) {
       }
       default: return h("div", { class: "cs-note" }, i.text)
     }
+  }
+  // A picture the message names, fetched once and kept while the chat is
+  // on screen; the gateway serves only what the chat names.
+  const pics = new Map() // item + path → Promise of a blob URL
+  const picture = (i, path) => {
+    const key = i.id + "\n" + path
+    if (!pics.has(key)) {
+      pics.set(key, api("GET", `/api/chat/picture?pane=${encodeURIComponent(pane)}&item=${encodeURIComponent(i.id)}&path=${encodeURIComponent(path)}`)
+        .then((p) => URL.createObjectURL(new Blob([Uint8Array.from(atob(p.data), (c) => c.charCodeAt(0))], { type: p.type }))))
+      pics.get(key).catch(() => pics.delete(key)) // asked again next time it is drawn
+    }
+    return pics.get(key)
+  }
+  const pictures = (i, paths) => {
+    if (!paths.length || !state.hello?.features?.includes("chat.picture")) return null
+    return h("div", { class: "cs-pics" }, paths.map((path) => {
+      const name = path.split("/").pop()
+      const card = h("button", { type: "button", class: "cs-card cs-pic", "aria-label": `Picture ${name}` }, h("span", { class: "cs-pic-wait" }, "Loading…"), h("span", { class: "cs-pic-name" }, name))
+      picture(i, path).then((url) => {
+        const img = h("img", { src: url, alt: name })
+        card.firstChild.replaceWith(img)
+        card.lastChild.textContent = `${name} · tap to zoom`
+        card.addEventListener("click", () => zoom(url, name))
+      }, (err) => {
+        card.firstChild.replaceWith(h("span", { class: "cs-pic-wait error" }, err.message))
+        card.disabled = true
+      })
+      return card
+    }))
+  }
+  // zoom shows a picture over everything: a tap enlarges it, and the
+  // enlarged one is panned by scrolling; ✕ closes.
+  const zoom = (url, name) => {
+    const img = h("img", { src: url, alt: name })
+    // Enlarged where it was tapped, so that spot stays under the finger.
+    const area = h("div", { class: "cs-zoom-area", onclick: (e) => {
+      const r = img.getBoundingClientRect()
+      const fx = (e.clientX - r.left) / r.width
+      const fy = (e.clientY - r.top) / r.height
+      if (!view.classList.toggle("big")) return
+      area.scrollLeft = fx * img.offsetWidth - area.clientWidth / 2
+      area.scrollTop = fy * img.offsetHeight - area.clientHeight / 2
+    } }, img)
+    const view = h("div", { class: "cs-zoom", role: "dialog", "aria-label": name },
+      h("button", { type: "button", class: "cs-zoom-close", "aria-label": "Close", onclick: () => view.remove() }, "✕"), area)
+    document.body.append(view)
   }
   const runs = (rs) => rs.map((r) => r.t === "text" ? r.text : r.t === "a" ? h("a", { href: r.href, target: "_blank", rel: "noopener" }, r.text) : h(r.t, {}, r.text))
   const block = (b) => b.t === "pre" ? h("pre", {}, h("code", {}, b.text))
@@ -1387,7 +1435,11 @@ function chatSessionView(pane) {
     name: "chat", el,
     update: () => { draw(); fetchNow() },
     connected: fetchNow,
-    leave: () => clearInterval(timer),
+    leave: () => {
+      clearInterval(timer)
+      document.querySelector(".cs-zoom")?.remove()
+      for (const p of pics.values()) p.then((u) => URL.revokeObjectURL(u), () => {})
+    },
   }
 }
 

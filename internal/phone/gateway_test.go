@@ -33,6 +33,7 @@ func TestRoutesAreTheContract(t *testing.T) {
 		"GET /api/ask view",
 		"GET /api/changes view",
 		"GET /api/chat view",
+		"GET /api/chat/picture view",
 		"GET /api/diff view",
 		"GET /api/hello view",
 		"GET /api/limits view",
@@ -82,7 +83,7 @@ func TestRoutesAreTheContract(t *testing.T) {
 	// Every code the contract lists has its status.
 	for code, status := range map[string]int{"bad_request": 400, "unauthorized": 401, "forbidden": 403, "not_found": 404,
 		"agent_blocked": 409, "not_waiting": 409, "question_changed": 409, "no_choices": 422, "hunk_changed": 409, "pair_expired": 410,
-		"rate_limited": 429, "server_unavailable": 503} {
+		"rate_limited": 429, "server_unavailable": 503, "too_large": 413} {
 		if httpStatus[code] != status {
 			t.Errorf("%s travels with %d, want %d", code, httpStatus[code], status)
 		}
@@ -1074,7 +1075,7 @@ func TestHelloNamesItsFeatures(t *testing.T) {
 	if status := p.get("/api/hello", &h); status != 200 {
 		t.Fatal(status)
 	}
-	want := []string{"artifacts", "artifacts.all", "ask", "attach", "chat", "git.review", "limits", "project", "resources"}
+	want := []string{"artifacts", "artifacts.all", "ask", "attach", "chat", "chat.picture", "git.review", "limits", "project", "resources"}
 	if strings.Join(h.Features, " ") != strings.Join(want, " ") {
 		t.Fatalf("features %v, want %v", h.Features, want)
 	}

@@ -871,3 +871,20 @@ export function chatMarkdown(md) {
   }
   return out
 }
+
+const PICTURE = /\.(?:png|jpe?g|gif|webp)$/i
+
+// chatPictures is every picture a message names, as written — the gateway
+// serves a file only when the chat names it exactly — and its attached
+// files that are pictures; a link's is the web's, not a file here.
+export function chatPictures(text, files = []) {
+  const out = []
+  const add = (p) => { if (p && !out.includes(p)) out.push(p) }
+  const bare = (text || "").replace(/[a-z]+:\/\/\S+/gi, " ")
+  for (const m of bare.matchAll(/!\[[^\]]*\]\(([^)\s]+)\)|(?:^|[\s(`'"[])((?:~\/|\.{1,2}\/|\/)?[\w@%+.\-/]+\.(?:png|jpe?g|gif|webp))(?=$|[\s)`'".,;:!?\]])/gim)) {
+    const p = m[1] || m[2]
+    if (PICTURE.test(p) && !p.includes("//")) add(p)
+  }
+  for (const f of files || []) if (PICTURE.test(f)) add(f)
+  return out
+}

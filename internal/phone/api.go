@@ -30,6 +30,7 @@ const (
 	FeatureArtifactsAll = "artifacts.all" // GET /api/artifacts with no pane: every session's
 	FeatureLimits       = "limits"        // GET /api/limits
 	FeatureAsk          = "ask"           // GET /api/ask?pane=
+	FeatureChatPicture  = "chat.picture"  // GET /api/chat/picture: a picture a chat names
 	FeatureChat         = "chat"          // a Chat session: /api/chat and its send, answer, stop, queue
 )
 
@@ -40,11 +41,12 @@ var featureRoutes = map[string][]string{
 	FeatureAttach:       {"POST /api/attach"},
 	FeatureGitReview: {"GET /api/changes", "GET /api/diff", "POST /api/stage", "POST /api/review/note",
 		"POST /api/commit", "POST /api/push", "POST /api/pr"},
-	FeatureAsk:       {"GET /api/ask"},
-	FeatureChat:      {"GET /api/chat", "POST /api/chat/send", "POST /api/chat/answer", "POST /api/chat/stop", "POST /api/chat/queue"},
-	FeatureLimits:    {"GET /api/limits"},
-	FeatureProject:   {"GET /api/project"},
-	FeatureResources: {"GET /api/resources"},
+	FeatureAsk:         {"GET /api/ask"},
+	FeatureChat:        {"GET /api/chat", "POST /api/chat/send", "POST /api/chat/answer", "POST /api/chat/stop", "POST /api/chat/queue"},
+	FeatureChatPicture: {"GET /api/chat/picture"},
+	FeatureLimits:      {"GET /api/limits"},
+	FeatureProject:     {"GET /api/project"},
+	FeatureResources:   {"GET /api/resources"},
 }
 
 // features is hello's list: every feature, sorted.
@@ -148,6 +150,7 @@ const (
 	CodePairExpired       = "pair_expired"
 	CodeRateLimited       = "rate_limited"
 	CodeServerUnavailable = "server_unavailable"
+	CodeTooLarge          = "too_large"
 )
 
 // httpStatus is the status each code travels with.
@@ -164,6 +167,7 @@ var httpStatus = map[string]int{
 	CodePairExpired:       410,
 	CodeRateLimited:       429,
 	CodeServerUnavailable: 503,
+	CodeTooLarge:          413,
 }
 
 // APIError is the one shape every error has, over HTTP and the socket.

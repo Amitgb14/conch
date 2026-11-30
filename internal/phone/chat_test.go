@@ -1,7 +1,9 @@
 package phone
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -161,5 +163,65 @@ func TestPaneSaysChat(t *testing.T) {
 	}
 	if term := buildPane("local", proto.PaneInfo{ID: "p3", Name: "zsh"}, nil, nil); term.Chat || term.Kind != KindTerminal {
 		t.Fatalf("%+v", term)
+	}
+}
+
+// A picture a reply names comes to the phone, read on the pane's own
+// machine; a file the chat never named, one that is no picture, one that
+// is not there or too large does not.
+func TestChatPicture(t *testing.T) {
+	fake := filepath.Join(t.TempDir(), "acpfake")
+	if out, err := exec.Command("go", "build", "-o", fake, "../tools/acpfake").CombinedOutput(); err != nil {
+		t.Fatalf("building acpfake: %v\n%s", err, out)
+	}
+	f := newFixtureAgents(t, map[string]string{
+		"fake": fmt.Sprintf("agent = \"fake\"\nlabel = \"Fake ACP\"\n[acp]\ncommand = %q\nenv = [\"ACPFAKE_DIR=%s\"]\n", fake, t.TempDir()),
+	})
+	png := []byte("\x89PNG\r\n\x1a\n not really, but the bytes are what matter")
+	os.WriteFile(filepath.Join(f.dir, "chart.png"), png, 0o600)
+	os.WriteFile(filepath.Join(f.dir, "secret.png"), png, 0o600)
+	os.WriteFile(filepath.Join(f.dir, "notes.txt"), []byte("hi"), 0o600)
+	big := make([]byte, maxPicture+1)
+	os.WriteFile(filepath.Join(f.dir, "big.png"), big, 0o600)
+	p := f.pair(PermView)
+	var info proto.PaneInfo
+	f.call(proto.MethodPaneCreate, proto.PaneCreateParams{Agent: "fake", Chat: true, Cwd: f.dir, Cols: 80, Rows: 24}, &info)
+	ref := "local:" + info.ID
+	var item string
+	deadline := time.Now().Add(20 * time.Second)
+	sent := false
+	for item == "" && time.Now().Before(deadline) {
+		var v ChatView
+		p.get("/api/chat?pane="+ref, &v)
+		if !sent && v.State != nil && v.State.Attached && v.State.State == proto.ChatIdle {
+			f.call(proto.MethodChatSend, proto.ChatSendParams{ID: info.ID, Text: "show chart.png notes.txt gone.png big.png"}, nil)
+			sent = true
+		}
+		for _, it := range v.Items {
+			if it.Kind == proto.ChatKindAssistant && strings.Contains(it.Text, "chart.png") {
+				item = it.ID
+			}
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	if item == "" {
+		t.Fatal("no reply naming the picture")
+	}
+	get := func(path string) (int, ChatPicture, string) {
+		var pic ChatPicture
+		status, b := p.do("GET", "/api/chat/picture?pane="+ref+"&item="+item+"&path="+path, nil)
+		json.Unmarshal(b, &pic)
+		return status, pic, string(b)
+	}
+	if status, pic, b := get("chart.png"); status != 200 || string(pic.Data) != string(png) || pic.Type != "image/png" || pic.Path != filepath.Join(f.dir, "chart.png") {
+		t.Fatalf("the picture: %d %+v %s", status, pic, b)
+	}
+	for path, want := range map[string]int{"secret.png": 403, "notes.txt": 400, "gone.png": 404, "big.png": 413} {
+		if status, _, b := get(path); status != want {
+			t.Errorf("%s: %d, want %d: %s", path, status, want, b)
+		}
+	}
+	if status, _, _ := get(""); status != 400 {
+		t.Errorf("no path: %d", status)
 	}
 }

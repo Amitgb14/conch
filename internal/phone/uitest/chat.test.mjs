@@ -93,3 +93,14 @@ test("a lone call of another kind is named, and settled asks fold into the work"
   const q = [it("q", 1, "question", { question: { questions: [{ question: "Which?" }] }, answer: { answers: [{ choices: ["A"] }] } })]
   assert.equal(chatRows(q)[0].kind, "ask")
 })
+
+test("the pictures a reply names: files of the kinds a phone shows, as written, once each", async () => {
+  const { chatPictures } = await import("../ui/lib.mjs")
+  const text = "Saved `out/chart.png` and ./shots/a.JPG; see ![plot](plot.webp) and /tmp/x.gif.\n" +
+    "Not https://example.com/logo.png, not notes.txt, not icon.svg, chart.png again, and out/chart.png once."
+  assert.deepEqual(chatPictures(text), ["out/chart.png", "./shots/a.JPG", "plot.webp", "/tmp/x.gif", "chart.png"])
+  assert.deepEqual(chatPictures(""), [])
+  assert.deepEqual(chatPictures(undefined), [])
+  // An attachment's path is named whole.
+  assert.deepEqual(chatPictures("", ["/Users/me/Desktop/shot 1.png", "/a/b.txt"]), ["/Users/me/Desktop/shot 1.png"])
+})
