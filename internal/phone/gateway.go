@@ -361,6 +361,7 @@ var routes = []route{
 	{"POST", "/api/chat/send", PermReply, (*Gateway).chatSend},
 	{"POST", "/api/chat/answer", PermReply, (*Gateway).chatAnswer},
 	{"POST", "/api/chat/stop", PermReply, (*Gateway).chatStop},
+	{"POST", "/api/chat/queue", PermReply, (*Gateway).chatQueue},
 }
 
 // SocketPath is where the WebSocket is opened.

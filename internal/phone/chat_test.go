@@ -94,6 +94,27 @@ func TestChatThroughTheGateway(t *testing.T) {
 		return v.State != nil && v.State.State == proto.ChatIdle && v.State.Stop == proto.ChatStopInterrupted
 	})
 
+	// A message queued while it works, changed and then dropped.
+	p.post("/api/chat/send", ChatSendRequest{Pane: ref, Text: "slow"}, nil)
+	until("working again", func(v ChatView) bool { return v.State != nil && v.State.State == proto.ChatWorking })
+	if status, aerr := p.post("/api/chat/send", ChatSendRequest{Pane: ref, Text: "then this", Dispatch: proto.ChatDispatchQueue}, &sent); status != 200 || sent.Done != "queued" {
+		t.Fatalf("queue: %d %v %+v", status, aerr, sent)
+	}
+	q := until("the queue", func(v ChatView) bool { return len(v.Queue) == 1 }).Queue[0]
+	if status, aerr := p.post("/api/chat/queue", ChatQueueRequest{Pane: ref, Item: q.ID, Text: "then that"}, nil); status != 204 && status != 200 {
+		t.Fatalf("edit: %d %v", status, aerr)
+	}
+	until("the edit", func(v ChatView) bool { return len(v.Queue) == 1 && v.Queue[0].Text == "then that" })
+	if status, _ := p.post("/api/chat/queue", ChatQueueRequest{Pane: ref, Item: q.ID, Action: "shuffle"}, nil); status != 400 {
+		t.Fatalf("an action that is none: %d", status)
+	}
+	if status, aerr := p.post("/api/chat/queue", ChatQueueRequest{Pane: ref, Item: q.ID, Action: "drop"}, nil); status != 204 && status != 200 {
+		t.Fatalf("drop: %d %v", status, aerr)
+	}
+	until("dropped", func(v ChatView) bool { return len(v.Queue) == 0 })
+	p.post("/api/chat/stop", ChatStopRequest{Pane: ref}, nil)
+	until("stopped again", func(v ChatView) bool { return v.State != nil && v.State.State == proto.ChatIdle })
+
 	// What changed since: only that.
 	full := view()
 	var since ChatView
@@ -124,5 +145,21 @@ func TestChatThroughTheGateway(t *testing.T) {
 	f.call(proto.MethodPaneCreate, proto.PaneCreateParams{Command: []string{"/bin/cat"}, Cwd: f.dir, Cols: 80, Rows: 24}, &term)
 	if status, b := p.do("GET", "/api/chat?pane=local:"+term.ID, nil); status == 200 || !strings.Contains(string(b), "Chat") {
 		t.Fatalf("a terminal pane read as a chat: %d %s", status, b)
+	}
+}
+
+// The phone knows which panes are chats, and a chat is an agent's from
+// its start, before its agent is seen.
+func TestPaneSaysChat(t *testing.T) {
+	p := buildPane("local", proto.PaneInfo{ID: "p1", Name: "fix", Chat: true, Agent: &proto.AgentStatus{Name: "claude", State: proto.AgentIdle}}, nil, nil)
+	if !p.Chat || p.Kind != KindAgent {
+		t.Fatalf("%+v", p)
+	}
+	early := buildPane("local", proto.PaneInfo{ID: "p2", Name: "new", Chat: true}, nil, nil)
+	if !early.Chat || early.Kind != KindAgent {
+		t.Fatalf("a chat before its agent is seen: %+v", early)
+	}
+	if term := buildPane("local", proto.PaneInfo{ID: "p3", Name: "zsh"}, nil, nil); term.Chat || term.Kind != KindTerminal {
+		t.Fatalf("%+v", term)
 	}
 }

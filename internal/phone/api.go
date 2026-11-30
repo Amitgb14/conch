@@ -30,7 +30,7 @@ const (
 	FeatureArtifactsAll = "artifacts.all" // GET /api/artifacts with no pane: every session's
 	FeatureLimits       = "limits"        // GET /api/limits
 	FeatureAsk          = "ask"           // GET /api/ask?pane=
-	FeatureChat         = "chat"          // a Chat session: /api/chat and its send, answer, stop
+	FeatureChat         = "chat"          // a Chat session: /api/chat and its send, answer, stop, queue
 )
 
 // featureRoutes is which routes each feature stands for, sorted by name.
@@ -41,7 +41,7 @@ var featureRoutes = map[string][]string{
 	FeatureGitReview: {"GET /api/changes", "GET /api/diff", "POST /api/stage", "POST /api/review/note",
 		"POST /api/commit", "POST /api/push", "POST /api/pr"},
 	FeatureAsk:       {"GET /api/ask"},
-	FeatureChat:      {"GET /api/chat", "POST /api/chat/send", "POST /api/chat/answer", "POST /api/chat/stop"},
+	FeatureChat:      {"GET /api/chat", "POST /api/chat/send", "POST /api/chat/answer", "POST /api/chat/stop", "POST /api/chat/queue"},
 	FeatureLimits:    {"GET /api/limits"},
 	FeatureProject:   {"GET /api/project"},
 	FeatureResources: {"GET /api/resources"},
@@ -216,6 +216,9 @@ type Agent struct {
 	// Background is what the agent left running while it is not working
 	// — a dev server, a watcher — from a server with agent.background.v1.
 	Background []BackgroundJob `json:"background,omitempty"`
+	// Chat says it is a Chat session (chat.v1): its conversation is read
+	// and spoken to through /api/chat rather than off its screen.
+	Chat bool `json:"chat,omitempty"`
 }
 
 // BackgroundJob is one program an agent left running. A server that

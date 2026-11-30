@@ -52,6 +52,15 @@ type ChatAnswerRequest struct {
 	Answers []proto.ChatAskAnswer `json:"answers,omitempty"`
 }
 
+// ChatQueueRequest is POST /api/chat/queue: a queued message changed to
+// Text, or dropped with Action "drop".
+type ChatQueueRequest struct {
+	Pane   string `json:"pane"`
+	Item   string `json:"item"`
+	Text   string `json:"text,omitempty"`
+	Action string `json:"action,omitempty"`
+}
+
 // ChatStopRequest is POST /api/chat/stop: the turn stopped.
 type ChatStopRequest struct {
 	Pane string `json:"pane"`
@@ -141,6 +150,38 @@ func (g *Gateway) chatAnswer(rq *request) (any, *APIError) {
 	}
 	if aerr := g.callOn(rq, cl, callTimeout, proto.MethodChatAnswer, proto.ChatAnswerParams{ID: pane, Item: req.Item, Ver: req.Ver,
 		Answer: proto.ChatAnswer{Option: req.Option, Reason: req.Reason, Answers: req.Answers}, By: "phone"}, nil); aerr != nil {
+		return nil, aerr
+	}
+	return nil, nil
+}
+
+func (g *Gateway) chatQueue(rq *request) (any, *APIError) {
+	var req ChatQueueRequest
+	if aerr := rq.decode(&req); aerr != nil {
+		return nil, aerr
+	}
+	method := proto.MethodChatQueueEdit
+	switch req.Action {
+	case "", "edit":
+		if strings.TrimSpace(req.Text) == "" {
+			return nil, apiErr(CodeBadRequest, "drop it rather than leave it empty")
+		}
+	case "drop":
+		method = proto.MethodChatQueueDrop
+	default:
+		return nil, apiErr(CodeBadRequest, "action is edit or drop")
+	}
+	if req.Item == "" {
+		return nil, apiErr(CodeBadRequest, "which queued message? item is missing")
+	}
+	cl, pane, id, aerr := g.paneOn(rq.dev, req.Pane)
+	if aerr != nil {
+		return nil, aerr
+	}
+	if aerr := g.lacks(fleet.MachineOf(id), cl, proto.CapChat); aerr != nil {
+		return nil, aerr
+	}
+	if aerr := g.callOn(rq, cl, callTimeout, method, proto.ChatQueueParams{ID: pane, Item: req.Item, Text: req.Text}, nil); aerr != nil {
 		return nil, aerr
 	}
 	return nil, nil
