@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Amitgb14/conch/internal/config"
+	"github.com/Amitgb14/conch/internal/sshkey"
 )
 
 // SSHBinary is the ssh client conch reaches machines with.
@@ -181,6 +182,16 @@ func quoteConfig(s string) string {
 	return s
 }
 
+// hostKeyArgs keeps a host's key under alias in conch's own file, or
+// says nothing for an empty alias. Not hashed: a deleted sandbox's line is
+// found by its alias and removed (conch-sandbox does).
+func hostKeyArgs(alias string) []string {
+	if alias == "" {
+		return nil
+	}
+	return []string{"-o", "HostKeyAlias=" + alias, "-o", "UserKnownHostsFile=" + quoteConfig(sshkey.KnownHosts()), "-o", "HashKnownHosts=no"}
+}
+
 func exists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
@@ -206,6 +217,10 @@ type sshOpts struct {
 	// acceptNew takes a host's key the first time without asking, for a
 	// gateway nobody is there to vouch for (a sandbox provider's).
 	acceptNew bool
+	// hostKeyAlias keeps the host's key in sshkey.KnownHosts under this
+	// name rather than under the address in the person's known_hosts: a
+	// sandbox gateway's one address answers with each sandbox's own key.
+	hostKeyAlias string
 	// identity is the private key to log in with, and only that one: where
 	// conch authorized a key itself it must offer that key, since the
 	// generated config names conch's own and so stops ssh trying the
@@ -241,6 +256,7 @@ func sshCmdWith(ctx context.Context, target, script string, o sshOpts) (*exec.Cm
 	if o.identity != "" {
 		args = append(args, "-i", o.identity, "-o", "IdentitiesOnly=yes")
 	}
+	args = append(args, hostKeyArgs(o.hostKeyAlias)...)
 	args = append(args, o.args...)
 	args = append(args, "--", target, script)
 	cmd := exec.CommandContext(ctx, sshBinary(), args...)

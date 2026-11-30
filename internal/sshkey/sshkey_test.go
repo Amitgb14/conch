@@ -2,6 +2,9 @@ package sshkey
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha1"
+	"encoding/base64"
 	"errors"
 	"os"
 	"path/filepath"
@@ -242,5 +245,68 @@ func TestUseSetsTheCreateKey(t *testing.T) {
 	Use(nil)
 	if _, err := sandbox.PublicKey(context.Background()); err == nil {
 		t.Fatal("no key")
+	}
+}
+
+func TestHostsName(t *testing.T) {
+	for line, want := range map[string]bool{
+		// ssh-keygen -H's hash of "conch-a-b", and of another name.
+		"|1|ZmFrZXNhbHRmYWtlc2FsdGZhaw==|" + hashedHost("ZmFrZXNhbHRmYWtlc2FsdGZhaw==", "conch-a-b") + " ssh-ed25519 K":  true,
+		"|1|ZmFrZXNhbHRmYWtlc2FsdGZhaw==|" + hashedHost("ZmFrZXNhbHRmYWtlc2FsdGZhaw==", "conch-a-bc") + " ssh-ed25519 K": false,
+		"|1|not-base64|x ssh-ed25519 K":   false,
+		"conch-a-b ssh-ed25519 K":         true,
+		"[conch-a-b]:2222 ssh-ed25519 K":  true,
+		"x,conch-a-b ssh-ed25519 K":       true,
+		"conch-a-bc ssh-ed25519 K":        false,
+		"[conch-a-b]:22x ssh-ed25519 K":   false,
+		"[conch-a-bc]:2222 ssh-ed25519 K": false,
+		"":                                false,
+		"# conch-a-b":                     false,
+	} {
+		if hostsName(line, "conch-a-b") != want {
+			t.Errorf("%q: %v", line, !want)
+		}
+	}
+}
+
+// hashedHost is known_hosts' hash of host with salt (base64), as
+// HashKnownHosts writes it — worked out here independently of hostsName.
+func hashedHost(salt, host string) string {
+	key, _ := base64.StdEncoding.DecodeString(salt)
+	m := hmac.New(sha1.New, key)
+	m.Write([]byte(host))
+	return base64.StdEncoding.EncodeToString(m.Sum(nil))
+}
+
+// A deleted sandbox's host keys go — plain, with a port, hashed, one of
+// several names on a line — and nothing else does: not a sandbox whose ID
+// begins with the same letters, a comment, or another provider's.
+func TestForgetSandbox(t *testing.T) {
+	t.Setenv("CONCH_HOME", t.TempDir())
+	if err := ForgetSandbox("tensorlake", "sb1"); err != nil {
+		t.Fatalf("no file yet: %v", err)
+	}
+	salt := "ZmFrZXNhbHRmYWtlc2FsdGZhaw=="
+	keep := "conch-tensorlake-sb10 ssh-ed25519 K\n# conch-tensorlake-sb1\nconch-daytona-sb1 ssh-ed25519 K\n"
+	text := "conch-tensorlake-sb1 ssh-ed25519 K\n[conch-tensorlake-sb1]:2222 ssh-ed25519 K\n" +
+		"x,conch-tensorlake-sb1 ssh-ed25519 K\n|1|" + salt + "|" + hashedHost(salt, "conch-tensorlake-sb1") + " ssh-ed25519 K\n" + keep
+	os.MkdirAll(filepath.Dir(KnownHosts()), 0o700)
+	os.WriteFile(KnownHosts(), []byte(text), 0o600)
+	if err := ForgetSandbox("tensorlake", "sb1"); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(KnownHosts()); string(b) != keep {
+		t.Fatalf("%q", b)
+	}
+	// The last line going leaves an empty file, not a blank line.
+	os.WriteFile(KnownHosts(), []byte("conch-a-b K\n"), 0o600)
+	if err := ForgetSandbox("a", "b"); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(KnownHosts()); string(b) != "" {
+		t.Fatalf("%q", b)
+	}
+	if !filepath.IsAbs(KnownHosts()) || HostKeyAlias("p", "i") != "conch-p-i" {
+		t.Fatal(KnownHosts(), HostKeyAlias("p", "i"))
 	}
 }

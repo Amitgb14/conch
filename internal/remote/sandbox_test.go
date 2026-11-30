@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -268,7 +269,7 @@ func TestTransportForSandboxThatCantBeReached(t *testing.T) {
 
 func TestSandboxTransportKeepsTheTokenOutOfErrors(t *testing.T) {
 	a4Env(t)
-	tr := sandboxSSH("box", sandbox.Access{User: "tok-secret", Host: "gw.test"}, "")
+	tr := sandboxSSH("box", "daytona", "sb1", sandbox.Access{User: "tok-secret", Host: "gw.test"}, "")
 	err := tr.failed(errors.New("exit status 255"), "tok-secret@gw.test: Permission denied (publickey).\n")
 	if strings.Contains(err.Error(), "tok-secret") || !strings.Contains(err.Error(), "…@gw.test: Permission denied") {
 		t.Fatalf("err %q", err)
@@ -348,6 +349,47 @@ func TestConnectToASandbox(t *testing.T) {
 		if !strings.Contains(joined, "ssh://tok-secret@gw.test:2222") || !strings.Contains(joined, "StrictHostKeyChecking=accept-new") {
 			t.Fatalf("argv: %s", joined)
 		}
+		hasSandboxHostKey(t, argv, "daytona", "sb1")
+	}
+}
+
+// hasSandboxHostKey says the gateway's host key is kept under the
+// sandbox's own name in conch's file, not under the gateway's address in
+// the person's known_hosts. Found on Tensorlake: every sandbox is reached
+// at sandbox.tensorlake.ai and each answers with a key of its own, so the
+// key the first one left in ~/.ssh/known_hosts refused every one after it
+// ("Host key for sandbox.tensorlake.ai has changed").
+func hasSandboxHostKey(t *testing.T, argv []string, provider, id string) {
+	t.Helper()
+	joined := strings.Join(argv, " ")
+	for _, want := range []string{
+		"-o HostKeyAlias=conch-" + provider + "-" + id + " ",
+		"-o UserKnownHostsFile=" + filepath.Join(os.Getenv("CONCH_HOME"), "ssh", "sandboxes_known_hosts") + " ",
+		"-o HashKnownHosts=no ",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("lacks %q: %s", want, joined)
+		}
+	}
+	// Before the destination, where ssh reads options.
+	if strings.Index(joined, "HostKeyAlias") > strings.Index(joined, " -- ") {
+		t.Errorf("host key options after the destination: %s", joined)
+	}
+}
+
+// A CONCH_HOME with a space in it is one path to ssh, not two words.
+func TestSandboxKnownHostsWithASpace(t *testing.T) {
+	a4Env(t)
+	home := filepath.Join(t.TempDir(), "my conch")
+	t.Setenv("CONCH_HOME", home)
+	tr := sandboxSSH("box", "tensorlake", "6k5p", sandbox.Access{User: "tok", Host: "sandbox.tensorlake.ai"}, "")
+	cmd, err := tr.Command(context.Background(), "true")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `UserKnownHostsFile="` + filepath.Join(home, "ssh", "sandboxes_known_hosts") + `"`
+	if !slices.Contains(cmd.Args, want) {
+		t.Fatalf("want %s in %q", want, cmd.Args)
 	}
 }
 
@@ -408,6 +450,7 @@ func TestSandboxShell(t *testing.T) {
 			t.Errorf("shell lacks %q: %s", want, args)
 		}
 	}
+	hasSandboxHostKey(t, cmd.Args, "daytona", "sb1")
 	// A shell prompts nobody through the batch options background runs use,
 	// and gets no forced terminal: ssh gives it one when there is one here.
 	for _, not := range []string{"BatchMode", " -T", " -t", "IdentitiesOnly"} {

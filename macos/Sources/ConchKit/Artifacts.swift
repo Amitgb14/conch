@@ -361,8 +361,12 @@ public struct ArtifactShelf: Equatable, Sendable {
     public func list(_ machine: String) -> [Artifact] { lists[machine] ?? [] }
 
     /// A machine's whole list, as artifact.list answered.
+    /// Only claude.ai artifact links are kept: what a server sends is
+    /// opened with a click — in the person's browser, or a tab here — so a
+    /// server that was not conch (one on a machine somebody else controls)
+    /// could otherwise hand over a custom-scheme or file:// link.
     public mutating func load(_ machine: String, _ list: [Artifact]) {
-        lists[machine] = list
+        lists[machine] = list.filter { isArtifactURL($0.url) }
         notes[machine] = nil
     }
 
@@ -380,7 +384,11 @@ public struct ArtifactShelf: Equatable, Sendable {
     }
 
     /// A publish told by the server: into the list, newest, marked unseen.
-    public mutating func published(_ machine: String, _ ev: ArtifactPublished) {
+    /// False for a link that is not a claude.ai artifact's, which is
+    /// dropped (see load).
+    @discardableResult
+    public mutating func published(_ machine: String, _ ev: ArtifactPublished) -> Bool {
+        guard isArtifactURL(ev.artifact.url) else { return false }
         var l = lists[machine] ?? []
         var a = ev.artifact
         if let i = l.firstIndex(where: { $0.url == a.url }) {
@@ -392,6 +400,7 @@ public struct ArtifactShelf: Equatable, Sendable {
         l.insert(a, at: 0)
         lists[machine] = l
         unseen.insert(machine + "|" + a.url)
+        return true
     }
 
     /// Opened: no longer news.
@@ -407,6 +416,14 @@ public struct ArtifactShelf: Equatable, Sendable {
         return (mine.count, mine.contains { isUnseen(machine, $0.url) })
     }
 
+    /// Whether an agent's header offers its Artifacts tab: only once it
+    /// has published something. A chip reading "Artifacts" over an agent
+    /// that never made one read as a name, or an empty promise; ⌥⌘A still
+    /// opens the tab for any agent.
+    public func showsChip(_ machine: String, pane: String) -> Bool {
+        count(machine, pane: pane).count > 0
+    }
+
     /// An artifact by its address, on any machine; the machine it is on.
     public func find(_ url: String) -> (machine: String, artifact: Artifact)? {
         let base = artifactBase(url)
@@ -415,6 +432,19 @@ public struct ArtifactShelf: Equatable, Sendable {
         }
         return nil
     }
+}
+
+/// Whether workspace ws lists artifact a, published on machine (whose
+/// snapshot is snap and whose panes ws shows are shown): a pane that
+/// published it is in ws, or its project is. One with neither to go by —
+/// no project, and every pane that published it gone — is the first
+/// workspace's, as whatever no later one claims is. ws nil: every one.
+public func artifactShown(_ a: Artifact, machine: String, snapshot snap: Snapshot, shown: Set<String>, in ws: Workspace?) -> Bool {
+    guard let ws else { return true }
+    let panes = a.panes ?? []
+    if panes.contains(where: shown.contains) { return true }
+    if let pr = a.project, !pr.isEmpty { return ws.shows(project: pr, machine: machine) }
+    return ws.first && !panes.contains { snap.pane($0) != nil }
 }
 
 /// An agent's Artifacts ▸ on its row's menu: its newest, then Show All.
@@ -426,14 +456,21 @@ public func artifactsMenu(pane k: String, artifacts: [Artifact], most: Int = 8) 
     return RowMenuItem("Artifacts", .divider, children: kids)
 }
 
-/// ⌘K's artifacts: every machine's, newest first, each saying whose and
-/// when — at most `most`, since a machine can hold hundreds. label names
-/// a machine in a window showing more than one (nil: no machine named);
-/// agent names a pane, by machine and pane id.
-public func artifactPaletteItems(_ shelf: ArtifactShelf, machines: [String], label: (String) -> String?,
-                                 agent: (String, String) -> String?, now: Date, most: Int = 40) -> [PaletteItem] {
+/// ⌘K's artifacts: those of the workspace on screen, on every machine,
+/// newest first, each saying whose and when — at most `most`, since a
+/// machine can hold hundreds. An artifact is a workspace's when one of
+/// the panes that published it is there or its project is
+/// (artifactShown); ws nil is every one. label names a machine in a
+/// window showing more than one (nil: no machine named); agent names a
+/// pane, by machine and pane id.
+public func artifactPaletteItems(_ shelf: ArtifactShelf, machines: [String], snapshots: [String: Snapshot] = [:], in ws: Workspace? = nil,
+                                 label: (String) -> String?, agent: (String, String) -> String?, now: Date, most: Int = 40) -> [PaletteItem] {
     var all: [(machine: String, a: Artifact)] = []
-    for m in machines { all += shelf.list(m).map { (m, $0) } }
+    for m in machines {
+        let snap = snapshots[m] ?? Snapshot()
+        let shown = Set(snap.shown(in: ws, machine: m).map(\.id))
+        all += shelf.list(m).filter { artifactShown($0, machine: m, snapshot: snap, shown: shown, in: ws) }.map { (m, $0) }
+    }
     all.sort { ($0.a.updated ?? .distantPast) > ($1.a.updated ?? .distantPast) }
     return all.prefix(most).map { m, a in
         let who = (a.panes ?? []).compactMap { agent(m, $0) }.first

@@ -59,7 +59,39 @@ public func savingHost(_ h: SavedHost, save: Bool = true, in data: Data?) throws
     }
     ui["saved_ssh"] = saved
     if info.isEmpty { ui.removeValue(forKey: "ssh_hosts") } else { ui["ssh_hosts"] = info }
+    if !save { forgetHostEverywhere(h.host, in: &ui) }
     return try JSONSerialization.data(withJSONObject: ui, options: [.prettyPrinted, .sortedKeys])
+}
+
+/// A forgotten host out of every folder and every workspace's list too, as
+/// the TUI's forgetSSH does: left there, a host saved again later came
+/// back in its old folder and in workspaces it had been taken out of.
+func forgetHostEverywhere(_ host: String, in ui: inout [String: Any]) {
+    if var all = ui["folders"] as? [String: Any] {
+        for (key, v) in all {
+            guard var list = v as? [[String: Any]] else { continue }
+            for i in list.indices {
+                guard var mems = list[i]["members"] as? [[String: Any]] else { continue }
+                mems.removeAll { $0["host"] as? String == host }
+                if mems.isEmpty { list[i].removeValue(forKey: "members") } else { list[i]["members"] = mems }
+            }
+            all[key] = list
+        }
+        ui["folders"] = all
+    }
+    func drop(_ space: inout [String: Any]) {
+        guard var hosts = space["hosts"] as? [String] else { return }
+        hosts.removeAll { $0 == host }
+        if hosts.isEmpty { space.removeValue(forKey: "hosts") } else { space["hosts"] = hosts }
+    }
+    if var first = ui["first_space"] as? [String: Any] {
+        drop(&first)
+        ui["first_space"] = first
+    }
+    if var spaces = ui["spaces"] as? [[String: Any]] {
+        for i in spaces.indices { drop(&spaces[i]) }
+        ui["spaces"] = spaces
+    }
 }
 
 /// ui.json with saved host h listed in workspace ws ("first" for the
@@ -84,6 +116,55 @@ func joiningSpace(_ field: String, _ item: String, workspace ws: String, keepInF
     if ws != "first" && keepInFirst { FolderEdit.editSpaceList(&ui, workspace: "first", field: field, add) }
     FolderEdit.editSpaceList(&ui, workspace: ws, field: field, add)
     return try FolderEdit.write(ui)
+}
+
+/// ui.json with team t listed in workspace ws ("first" for the first): a
+/// team made there is offered, with nobody in it, only there.
+public func joiningTeam(_ t: String, workspace ws: String, in data: Data?) throws -> Data {
+    try joiningSpace("teams", t, workspace: ws, keepInFirst: false, in: data)
+}
+
+/// ui.json with item renamed in every workspace's list field — a team
+/// renamed is still the same workspace's — or, to nil, taken out of all of
+/// them. Nothing else changes; a workspace without an id is not given one.
+public func changingInSpaces(_ field: String, _ item: String, to new: String?, in data: Data?) throws -> Data {
+    var ui = try FolderEdit.read(data)
+    func edit(_ space: inout [String: Any]) {
+        guard var list = space[field] as? [String], list.contains(item) else { return }
+        list.removeAll { $0 == item }
+        if let new, !list.contains(new) { list.append(new) }
+        if list.isEmpty { space.removeValue(forKey: field) } else { space[field] = list }
+    }
+    if var first = ui["first_space"] as? [String: Any] {
+        edit(&first)
+        ui["first_space"] = first
+    }
+    if var spaces = ui["spaces"] as? [[String: Any]] {
+        for i in spaces.indices { edit(&spaces[i]) }
+        ui["spaces"] = spaces
+    }
+    return try FolderEdit.write(ui)
+}
+
+/// The workspace team t belongs to: the first later one that lists it,
+/// else the first (index 0) — a team none made, from before teams were
+/// kept per workspace, or made in Settings, is the first's.
+public func teamWorkspace(_ t: String, in spaces: [Workspace]) -> Int {
+    spaces.indices.dropFirst().first { spaces[$0].teams.contains(t) } ?? 0
+}
+
+/// ui.json with team t moved to workspace ws ("first" for the first): out
+/// of every workspace's list, then into ws's, unless that is the first,
+/// which has every team no other workspace lists.
+public func movingTeam(_ t: String, to ws: String, in data: Data?) throws -> Data {
+    let out = try changingInSpaces("teams", t, to: nil, in: data)
+    return ws == "first" ? out : try joiningTeam(t, workspace: ws, in: out)
+}
+
+/// What a workspace is called where it is picked: its name, else its
+/// place ("Workspace 2").
+public func workspaceTitle(_ ws: Workspace, at i: Int) -> String {
+    ws.name.trimmingCharacters(in: .whitespaces).isEmpty ? "Workspace \(i + 1)" : ws.name
 }
 
 extension PaneInfo {

@@ -108,6 +108,10 @@ type entry struct {
 	// switchedFrom is the agent and session its conversation was switched
 	// from (switch.go), guarded by mu.
 	switchedFrom *proto.SwitchOrigin
+	// continuing is a "continue" waiting for the agent to be ready
+	// (continueWhenReady), guarded by mu: carried through a reload, whose
+	// new process has none of the old one's goroutines.
+	continuing bool
 }
 
 func newEntry(p *pane.Pane, dir string, t *detect.Tracker, proj *project) *entry {
@@ -654,7 +658,7 @@ func (s *Server) findAgents() []proto.AgentAvailability {
 			// An ACP agent is asked what it can do, which is the only
 			// way to know whether its sessions can be listed.
 			if aa, ok := adapter.AsACP(ad); ok && avs[i].Installed {
-				if init, ok := s.acpCapabilities(aa); ok {
+				if init, ok := s.acpCapabilitiesWithin(aa, acpGrace()); ok {
 					lists[i] = init.CanList()
 				}
 			}

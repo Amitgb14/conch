@@ -15,11 +15,33 @@ extension Store {
         }
         struct Params: Encodable { var id: String; var team: String }
         Task {
-            do { try await c.call("pane.team", Params(id: id, team: team)) } catch { self.error = "\(error)" }
+            do {
+                let p = try await c.call("pane.team", Params(id: id, team: team), as: PaneInfo.self)
+                // Kept in config.toml too, so the team is still there once
+                // its agents close — once the server took it, and by the
+                // name it kept (control characters made printable): a name
+                // it refused, too long, would have been a team with nobody.
+                // Only for this computer's panes: config.toml is this Mac's.
+                if let kept = teamKeptInConfig(machine: m, asked: team, answered: p.team) {
+                    // A team new to config.toml is this workspace's: with
+                    // nobody in it, it is offered here and not in the others.
+                    let isNew = !self.teams.contains { $0.name == kept } && !self.workspaces.contains { $0.teams.contains(kept) }
+                    self.changeConfig("the team") { addTeamTOML($0, name: kept) }
+                    if isNew {
+                        let w = self.homeWs?.id ?? "first"
+                        _ = self.editUI("keep the team in this workspace") { try joiningTeam(kept, workspace: w, in: $0) }
+                    }
+                }
+            } catch { self.error = "\(error)" }
         }
-        // Kept in config.toml too, so the team is still there once its
-        // agents close; a team on the pane alone went with them.
-        changeConfig("the team") { addTeamTOML($0, name: team) }
+    }
+
+    /// Moves team name to workspace i (Settings → Teams): offered there,
+    /// with nobody in it, and not in the others.
+    func moveTeam(_ name: String, to i: Int) {
+        guard workspaces.indices.contains(i) else { return }
+        let id = i == 0 ? "first" : workspaces[i].id
+        _ = editUI("move the team") { try movingTeam(name, to: id, in: $0) }
     }
 
     /// Asks a new team's name and puts the pane in it. A team made here
@@ -61,6 +83,8 @@ extension Store {
             return
         }
         guard to != name else { return }
+        // The same workspace's under its new name, before its agents move to it.
+        _ = editUI("rename the team in its workspace") { try changingInSpaces("teams", name, to: to, in: $0) }
         if teams.contains(where: { $0.name == name }) {
             changeConfig("the team") { renameTeamTOML($0, from: name, to: to) }
         }
@@ -103,6 +127,7 @@ extension Store {
         if teams.contains(where: { $0.name == name }) {
             changeConfig("the team") { removeTeamTOML($0, name: name) }
         }
+        _ = editUI("take the team out of its workspace") { try changingInSpaces("teams", name, to: nil, in: $0) }
     }
 
     /// Ends a pane without asking: the question was asked for all of them.

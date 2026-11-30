@@ -21,6 +21,7 @@ import (
 	"github.com/Amitgb14/conch/internal/proto"
 	"github.com/Amitgb14/conch/internal/remote"
 	"github.com/Amitgb14/conch/internal/sandbox"
+	"github.com/Amitgb14/conch/internal/sshkey"
 )
 
 // sandboxProvider is the provider a command works with. Every command but
@@ -429,6 +430,7 @@ func abandonSandbox(p sandbox.Provider, id string, why error, yes, keep bool) bo
 		return false
 	}
 	noteDeletedSandbox(p.Name(), id, time.Now())
+	forgetSandboxHostKeys(p.Name(), id)
 	fmt.Fprintf(os.Stderr, "  deleted sandbox %s\n", id)
 	return true
 }
@@ -874,6 +876,7 @@ func sandboxRemove(args []string) error {
 	default:
 		noteDeletedSandbox(sandboxProvider, id, time.Now())
 	}
+	forgetSandboxHostKeys(sandboxProvider, id)
 	if m != nil {
 		if err := remote.RemoveMachine(m.ID); err != nil {
 			return err
@@ -1190,4 +1193,13 @@ func sandboxProviders(args []string) error {
 		fmt.Fprintf(tw, "%s\t%s\t%s\n", j.Name, label, ready)
 	}
 	return tw.Flush()
+}
+
+// forgetSandboxHostKeys drops a deleted sandbox's host keys from conch's
+// file, saying so when it cannot: a line left behind names that sandbox
+// alone, so it refuses no other, and the delete itself went through.
+func forgetSandboxHostKeys(provider, id string) {
+	if err := sshkey.ForgetSandbox(provider, id); err != nil {
+		fmt.Fprintf(os.Stderr, "  couldn't forget its host key (%v): it is in %s\n", err, sshkey.KnownHosts())
+	}
 }

@@ -68,6 +68,31 @@ func fixture() -> Snapshot {
     #expect(env["TERM"] == "xterm-256color")
 }
 
+// What Ghostty does: start a program from this process's environment, not
+// from the dictionary it was given — so leaving the pane out of that was
+// not enough, and an app launched from pane p6 could not open p6.
+@Test func launchForgetsThePaneForEveryChild() throws {
+    setenv("CONCH_PANE_ID", "p6", 1)
+    setenv("CONCH_TOKEN", "conch_p_x_y_z", 1)
+    setenv("CONCH_SOCKET_KEPT_BY_TEST", "/s", 1)
+    defer { unsetenv("CONCH_SOCKET_KEPT_BY_TEST") }
+    forgetLaunchingPane()
+    #expect(getenv("CONCH_PANE_ID") == nil)
+    #expect(getenv("CONCH_TOKEN") == nil)
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/usr/bin/env") // inherits, as a pane's command does
+    let out = Pipe()
+    p.standardOutput = out
+    try p.run()
+    let text = String(decoding: out.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    p.waitUntilExit()
+    #expect(!text.contains("CONCH_PANE_ID="))
+    #expect(!text.contains("CONCH_TOKEN="))
+    #expect(text.contains("CONCH_SOCKET_KEPT_BY_TEST=/s")) // the rest is left alone
+    forgetLaunchingPane() // twice, or with nothing set, is fine
+    #expect(getenv("CONCH_PANE_ID") == nil)
+}
+
 @Test func treeIsTheTUIsForOneMachine() {
     let tree = fixture().tree()
     #expect(tree.title == "local" && tree.kind == .machine("local"))
@@ -2608,6 +2633,34 @@ private func c(_ h: String, _ parents: String...) -> LogCommit { LogCommit(hash:
     #expect(t.label == "ENG-7 Export as CSV · Todo" && list.tickets[1].label == "ENG-9 Dark mode")
     // An empty reply, and one with no tickets at all.
     #expect(try JSONDecoder().decode(TicketList.self, from: Data(#"{}"#.utf8)).tickets.isEmpty)
+}
+
+// Forgetting a host takes it out of its folder and every workspace's list
+// too, as the TUI's forgetSSH does, and leaves the other hosts, folders
+// and workspaces as they were (#311).
+@Test func forgettingAHostLeavesNoTrace() throws {
+    let ui = #"""
+    {"saved_ssh":["busybox","dev"],
+     "folders":{"local/ssh":[{"name":"lab","members":[{"host":"busybox"},{"host":"dev"}]},{"name":"old","members":[{"host":"busybox"}]}],
+                "r1/4":[{"name":"eng","members":[{"id":"p1"}]}]},
+     "first_space":{"hosts":["busybox","dev"]},
+     "spaces":[{"id":"w2","hosts":["busybox"]},{"hosts":["dev"]}]}
+    """#
+    let out = try savingHost(SavedHost(host: "busybox"), save: false, in: Data(ui.utf8))
+    let obj = try #require(try JSONSerialization.jsonObject(with: out) as? [String: Any])
+    #expect(loadSavedHosts(uiJSON: out).map(\.host) == ["dev"])
+    let folders = try #require(obj["folders"] as? [String: Any])
+    let ssh = try #require(folders["local/ssh"] as? [[String: Any]])
+    #expect((ssh[0]["members"] as? [[String: Any]])?.compactMap { $0["host"] as? String } == ["dev"])
+    #expect(ssh[1]["name"] as? String == "old" && ssh[1]["members"] == nil) // the folder stays, empty
+    #expect(((folders["r1/4"] as? [[String: Any]])?.first?["members"] as? [[String: Any]])?.first?["id"] as? String == "p1")
+    #expect((obj["first_space"] as? [String: Any])?["hosts"] as? [String] == ["dev"])
+    let spaces = try #require(obj["spaces"] as? [[String: Any]])
+    #expect(spaces[0]["id"] as? String == "w2" && spaces[0]["hosts"] == nil)
+    #expect(spaces[1]["hosts"] as? [String] == ["dev"] && spaces[1]["id"] == nil) // no id written in
+    // Saving it again does not bring the old folder or workspaces back.
+    let again = try savingHost(SavedHost(host: "busybox"), in: out)
+    #expect(!String(decoding: again, as: UTF8.self).contains(#"{"host":"busybox"}"#) && !String(decoding: again, as: UTF8.self).contains(#""host" : "busybox""#))
 }
 
 // Saved ssh hosts as the TUI keeps them in ui.json: read in order with

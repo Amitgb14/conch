@@ -40,6 +40,10 @@ type space struct {
 	folders  map[string]bool // spaceFolder: folders made here, shown even empty
 	machines map[string]bool // machine IDs added here, shown even with nothing on them
 	hosts    map[string]bool // saved ssh hosts saved here
+	// teams is the agent teams made here (Conch.app): a team with nobody
+	// in it yet is offered only in its own workspace. The TUI draws no
+	// team rows, but keeps the list as it rewrites ui.json.
+	teams map[string]bool
 
 	tabs       []*tab
 	activeTab  int
@@ -61,13 +65,14 @@ type savedSpace struct {
 	Folders   []string   `json:"folders,omitempty"`
 	Machines  []string   `json:"machines,omitempty"`
 	Hosts     []string   `json:"hosts,omitempty"`
+	Teams     []string   `json:"teams,omitempty"`
 	Tabs      []savedTab `json:"tabs,omitempty"`
 	ActiveTab int        `json:"active_tab,omitempty"`
 }
 
 func newSpace() *space {
 	return &space{id: newSpaceID(), projects: map[string]bool{}, panes: map[string]bool{}, folders: map[string]bool{},
-		machines: map[string]bool{}, hosts: map[string]bool{}}
+		machines: map[string]bool{}, hosts: map[string]bool{}, teams: map[string]bool{}}
 }
 
 // newSpaceID is a fresh workspace id: random, so two TUIs making one at
@@ -724,7 +729,8 @@ func (m *Model) closeSpace(i int, end bool) tea.Cmd {
 	}
 	gone, first := m.spaces[i], m.spaces[0]
 	for _, pick := range []func(*space) map[string]bool{projectsOf, foldersOf, hostsOf,
-		func(s *space) map[string]bool { return s.panes }, func(s *space) map[string]bool { return s.machines }} {
+		func(s *space) map[string]bool { return s.panes }, func(s *space) map[string]bool { return s.machines },
+		func(s *space) map[string]bool { return s.teams }} {
 		maps.Copy(pick(first), pick(gone))
 	}
 	if m.activeSpace == 0 {
@@ -895,6 +901,7 @@ func saveSpace(s *space, tabs []*tab, active int) savedSpace {
 		Folders:   sortedKeys(s.folders),
 		Machines:  sortedKeys(s.machines),
 		Hosts:     sortedKeys(s.hosts),
+		Teams:     sortedKeys(s.teams),
 		Tabs:      saveTabs(tabs),
 		ActiveTab: active,
 	}
@@ -912,9 +919,9 @@ func loadSpace(ss savedSpace) *space {
 // setMembers makes s hold what ss says, and be called what it says.
 func setMembers(s *space, ss savedSpace) {
 	s.name = ss.Name
-	s.projects, s.panes, s.folders, s.machines, s.hosts = map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
+	s.projects, s.panes, s.folders, s.machines, s.hosts, s.teams = map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for set, keys := range map[*map[string]bool][]string{&s.projects: ss.Projects, &s.panes: ss.Panes,
-		&s.folders: ss.Folders, &s.machines: ss.Machines, &s.hosts: ss.Hosts} {
+		&s.folders: ss.Folders, &s.machines: ss.Machines, &s.hosts: ss.Hosts, &s.teams: ss.Teams} {
 		for _, k := range keys {
 			(*set)[k] = true
 		}

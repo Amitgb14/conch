@@ -2,6 +2,7 @@ package tui
 
 import (
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -1130,5 +1131,33 @@ func TestSpaceOnlyPanesRange(t *testing.T) {
 	}
 	if m.closeSpace(0, true) != nil || m.closeSpace(9, true) != nil {
 		t.Fatal("closed the first or one that isn't there")
+	}
+}
+
+// A workspace's teams (Conch.app's: a team made there, offered only
+// there) go through the TUI unchanged: it draws no team rows, but it
+// rewrites ui.json, and a list it did not know it dropped.
+func TestSpaceKeepsItsTeams(t *testing.T) {
+	ss := savedSpace{ID: "s2", Name: "two", Teams: []string{"Backend", "UI"}, Hosts: []string{"bb"}}
+	back := saveSpace(loadSpace(ss), nil, 0)
+	if !slices.Equal(back.Teams, []string{"Backend", "UI"}) || !slices.Equal(back.Hosts, []string{"bb"}) {
+		t.Fatalf("saved again: %+v", back)
+	}
+	// Through ui.json as Conch.app writes it.
+	path := filepath.Join(t.TempDir(), "ui.json")
+	if err := os.WriteFile(path, []byte(`{"spaces":[{"id":"s2","name":"two","teams":["Backend"]}],"first_space":{"teams":["Ops"]}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(path)
+	var st uiState
+	if err := decodeUIState(b, &st); err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Spaces) != 1 || !slices.Equal(st.Spaces[0].Teams, []string{"Backend"}) || st.FirstSpace == nil || !slices.Equal(st.FirstSpace.Teams, []string{"Ops"}) {
+		t.Fatalf("read: %+v %+v", st.Spaces, st.FirstSpace)
+	}
+	// An older file, with no teams: none, not a failure.
+	if back := saveSpace(loadSpace(savedSpace{ID: "s3"}), nil, 0); len(back.Teams) != 0 {
+		t.Fatalf("teams from nowhere: %+v", back.Teams)
 	}
 }

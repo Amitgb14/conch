@@ -52,10 +52,32 @@ type switcher struct {
 
 	mu      sync.Mutex
 	pending map[string]*pendingSwitch
+	// busy is the panes a switch is being made in now: reading,
+	// writing and restarting take seconds, and a second switch in that
+	// time — another client, a retry, the countdown — started an agent
+	// of its own and left the first one running with no pane.
+	busy map[string]bool
 }
 
 func newSwitcher() *switcher {
-	return &switcher{tick: moveTick, jobWait: moveJobWait, pending: map[string]*pendingSwitch{}}
+	return &switcher{tick: moveTick, jobWait: moveJobWait, pending: map[string]*pendingSwitch{}, busy: map[string]bool{}}
+}
+
+// claim marks a switch under way in pane, or says one is already.
+func (w *switcher) claim(pane string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.busy[pane] {
+		return false
+	}
+	w.busy[pane] = true
+	return true
+}
+
+func (w *switcher) release(pane string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	delete(w.busy, pane)
 }
 
 func (w *switcher) set(p proto.AgentSwitchParams, from string) {
@@ -339,6 +361,15 @@ func (s *Server) makeSwitch(e *entry, p proto.AgentSwitchParams) (proto.AgentSwi
 	info := e.info()
 	from := paneAgent(e, info)
 	res := proto.AgentSwitchResult{Pane: info, From: from, To: p.To}
+	if !s.switcher.claim(p.ID) {
+		return res, proto.Errorf(proto.ErrBadRequest, "%s is being switched already: wait for that switch to finish", p.ID)
+	}
+	defer s.switcher.release(p.ID)
+	// A switch that finished just before this one claimed the pane put a
+	// new agent in it: this one was asked about the agent that is gone.
+	if cur, perr := s.get(p.ID); perr != nil || cur != e {
+		return res, proto.Errorf(proto.ErrBadRequest, "%s was switched while this switch waited: look at what runs there now and switch again if you still want to", p.ID)
+	}
 	if why := midTurn(info); why != "" {
 		return res, proto.Errorf(proto.ErrBadRequest, "%s is mid-turn (%s)", p.ID, why)
 	}
@@ -427,7 +458,7 @@ func (s *Server) makeSwitch(e *entry, p proto.AgentSwitchParams) (proto.AgentSwi
 		// one goes.
 		if record != nil {
 			_, _, _ = record.Undo()
-			os.Remove(filepath.Join(s.switchesDir(), res.Record+".json"))
+			sessions.RemoveSwitchRecord(s.switchesDir(), res.Record)
 		}
 		return res, perr
 	}
@@ -442,7 +473,7 @@ func (s *Server) makeSwitch(e *entry, p proto.AgentSwitchParams) (proto.AgentSwi
 	log.Printf("switch: %s switched from %s to %s (%s, %s%s)", p.ID, from, p.To, reason, res.Crossed, map[bool]string{true: ": " + res.Why, false: ""}[res.Why != ""])
 	s.broadcast(proto.EventAgentSwitched, res)
 	if pl.native && !p.NoContinue {
-		goSafe("continue after a switch", func() { s.continueWhenReady(p.ID) })
+		s.continueLater(p.ID, "continue after a switch")
 	}
 	return res, nil
 }
@@ -531,16 +562,52 @@ func (s *Server) undoSwitch(p proto.AgentSwitchUndoParams) (proto.AgentSwitchUnd
 		}
 		return proto.AgentSwitchUndoResult{}, proto.Errorf(proto.ErrInternal, "%v", err)
 	}
+	// A session the new agent has not written to yet still hashes as it
+	// was written, so the hash alone would let undo delete the
+	// conversation an agent is running on.
+	if id := s.runningSwitched(rec); id != "" {
+		return proto.AgentSwitchUndoResult{}, proto.Errorf(proto.ErrBadRequest,
+			"%s is still running the session switch %s wrote; end it or switch it first", id, p.Record)
+	}
 	removed, kept, err := rec.Undo()
 	res := proto.AgentSwitchUndoResult{Removed: removed, Kept: kept}
 	if err != nil {
 		return res, proto.Errorf(proto.ErrInternal, "%v", err)
 	}
 	if len(kept) == 0 {
-		os.Remove(filepath.Join(s.switchesDir(), p.Record+".json"))
+		sessions.RemoveSwitchRecord(s.switchesDir(), p.Record)
 	}
 	log.Printf("switch: undid %s: %d file(s) removed, %d kept", p.Record, len(removed), len(kept))
 	return res, nil
+}
+
+// runningSwitched is the running pane whose agent is on the session rec
+// wrote, or "": one that reports that session, or the agent the switch
+// started there, which has reported none yet.
+func (s *Server) runningSwitched(rec sessions.SwitchRecord) string {
+	s.mu.Lock()
+	entries := make([]*entry, 0, len(s.panes))
+	for _, e := range s.panes {
+		entries = append(entries, e)
+	}
+	s.mu.Unlock()
+	for _, e := range entries {
+		info := e.info()
+		if info.State != proto.PaneRunning || paneAgent(e, info) != rec.To {
+			continue
+		}
+		sid := ""
+		if info.Agent != nil {
+			sid = info.Agent.SessionID
+		}
+		if sid != "" && sid == rec.ToID {
+			return info.ID
+		}
+		if sf := info.SwitchedFrom; sid == "" && sf != nil && sf.Agent == rec.From && sf.Session == rec.FromID && (rec.Pane == "" || rec.Pane == info.ID) {
+			return info.ID
+		}
+	}
+	return ""
 }
 
 // watchSwitches makes the waiting switches whose moment has come.

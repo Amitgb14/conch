@@ -196,24 +196,50 @@ struct SidebarEdge: View {
 /// glyph in the agent's colour (Claude's asterisk), from a Nerd Font on
 /// this Mac or else an SF Symbol of the same shape; otherwise the mock's
 /// coloured dot, or nothing for "off".
+/// Which agents run over ACP, from every machine's agent list, so a mark
+/// drawn anywhere — the tree, a menu, a card — knows one by its name.
+@MainActor
+enum ACPMarks {
+    static var agents: [AgentAvailability] = []
+
+    static func shown(_ agent: String) -> String { markAgent(agent, acp: agents) }
+
+    /// Takes a machine's agent list in, keeping the other machines' ACP agents.
+    static func note(_ list: [AgentAvailability]) {
+        let names = Set(list.map(\.name))
+        agents = agents.filter { !names.contains($0.name) } + list.filter(\.isACP)
+    }
+}
+
 struct Mark: View {
     /// Read so this is drawn again when the theme changes (ThemeLook).
     @Environment(\.conchTheme) private var look
     let agent: String?
 
+    /// The agent whose mark is drawn: an agent over ACP takes the mark of
+    /// the agent behind it (claude-agent-acp Claude's), or a plug.
+    var shown: String? { agent.map { ACPMarks.shown($0) } }
+
     var body: some View {
         let _ = look
-        if Theme.icons != .off, let logo = AgentLogos.ops(agent) {
+        let agent = shown
+        if agent == acpPlugMark {
+            if Theme.icons != .off {
+                Image(systemName: "powerplug").font(.ui(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.muted).frame(width: 16)
+                    .accessibilityLabel("an agent over ACP")
+            }
+        } else if Theme.icons != .off, let logo = AgentLogos.ops(agent) {
             // The agent's own logo, filled in its colour, wherever one is
             // known — the same in either way of marking agents.
             Lucide(ops: logo).fill(Theme.agent(agent), style: FillStyle(eoFill: AgentLogos.logo(agent)?.evenOdd ?? false))
                 .frame(width: 13, height: 13).frame(width: 16)
         } else {
-            mark
+            mark(agent)
         }
     }
 
-    @ViewBuilder var mark: some View {
+    @ViewBuilder func mark(_ agent: String?) -> some View {
         switch Theme.icons {
         case .off:
             EmptyView()
@@ -901,7 +927,7 @@ struct Sidebar: View {
                     // Direction C's "Needs you": every waiting agent as a
                     // card, answered from here, above the tree.
                     let needs = store.needsYou
-                    let moving = store.movingAgents.sorted { $0.key < $1.key }
+                    let moving = store.movingShown
                     let backs = store.moveBackGroups
                     if !needs.isEmpty || !moving.isEmpty || !backs.isEmpty {
                         HStack {
@@ -996,6 +1022,10 @@ struct NodeView: View {
                 ForEach(kids) { NodeView(store: store, node: $0, depth: depth + 1) }
             }
         }
+        // The fold animates this row's own subtree, and nothing else: a
+        // withAnimation around store.toggle animated every change the
+        // whole window drew in that update (#293).
+        .animation(.easeOut(duration: 0.12), value: open)
     }
 
     /// The focused pane's row, filled only while a terminal has the
@@ -1038,7 +1068,7 @@ struct NodeView: View {
                     .contentShape(Rectangle().inset(by: -4))
                     // An agent's helpers and subagents fold at the arrow: a
                     // click on the row itself opens the agent.
-                    .onTapGesture { if isPane { withAnimation(.easeOut(duration: 0.12)) { store.toggle(node) } } else { activateRow() } }
+                    .onTapGesture { if isPane { store.toggle(node) } else { activateRow() } }
             } else {
                 Spacer().frame(width: 10)
             }
@@ -1105,9 +1135,16 @@ struct NodeView: View {
     }
 
     func activateRow() {
-        // A click in the tree gives the tree the keyboard, as in the TUI.
-        store.focusSidebar()
         store.treeCursor = node.id
+        // A pane's row opens the pane, which takes the keyboard: giving it
+        // to the tree first and back a moment later changed the row's
+        // highlight twice in one click, which read as a flash (#293).
+        if isPane {
+            activate()
+            return
+        }
+        // Any other row gives the tree the keyboard, as in the TUI.
+        store.focusSidebar()
         activate()
     }
 
@@ -1348,7 +1385,7 @@ struct NodeView: View {
         case .groupTask(let m, let g, let b): store.openTask(m, g, b)
         // A subagent has no screen of its own: its agent's is shown.
         case .subagent(let pane, _): store.open(pane)
-        default: withAnimation(.easeOut(duration: 0.12)) { store.toggle(node) }
+        default: store.toggle(node) // animated by its NodeView, not the whole window
         }
     }
 }
@@ -1382,9 +1419,7 @@ struct RowButtonsView: View {
                     .accessibilityLabel("New Task in a Project")
             } else if let m = buttons.agentMachine {
                 Menu {
-                    ForEach(store.startable(on: m), id: \.name) { a in
-                        AgentMenuButton(agent: a.name, title: a.menuTitle) { if let act = buttons.start(a.name) { store.perform(act, on: node, agent: a.name) } }
-                    }
+                    AgentMenuList(agents: store.startable(on: m)) { a in if let act = buttons.start(a) { store.perform(act, on: node, agent: a) } }
                     if buttons.offersTerminal {
                         Divider()
                         Button("Terminal") { if let act = buttons.start(nil) { store.perform(act, on: node) } }
@@ -1520,9 +1555,7 @@ struct RowMenuItems: View, Equatable {
                 }
             } else if it.picksAgent {
                 Menu(it.title) {
-                    ForEach(startable, id: \.name) { a in
-                        AgentMenuButton(agent: a.name, title: a.menuTitle) { store.perform(it.action, on: node, agent: a.name) }
-                    }
+                    AgentMenuList(agents: startable) { a in store.perform(it.action, on: node, agent: a) }
                 }
             } else if let a = it.agent {
                 AgentMenuButton(agent: a, title: it.title) { store.perform(it.action, on: node) }
@@ -1618,7 +1651,13 @@ struct TaskSheet: View {
                 .focused($promptFocused)
             HStack(spacing: 12) {
                 Picker("Agent", selection: $draft.agent) {
-                    ForEach(store.startable(on: m), id: \.name) { Text($0.title).tag($0.name) }
+                    let g = agentMenuGroups(store.startable(on: m))
+                    ForEach(g.native, id: \.name) { a in AgentPickerRow(agent: a).tag(a.name) }
+                    if !g.acp.isEmpty {
+                        Section("Over ACP") {
+                            ForEach(g.acp, id: \.name) { a in AgentPickerRow(agent: a).tag(a.name) }
+                        }
+                    }
                 }
                 .frame(maxWidth: 240)
                 if project?.git != false {
@@ -2227,8 +2266,10 @@ struct PaneCard: View {
                 if store.offersChat, let t = store.layout.current, t.benchAgent == pane, t.bench != .agent {
                     ChatTerminalSwitch(store: store, chat: false)
                 }
-                // What a Claude agent published, beside it (artifact.list.v1).
-                if p?.agent?.name == "claude", store.listsArtifacts(unkey(pane).machine) {
+                // What a Claude agent published, beside it (artifact.list.v1),
+                // once it has published something.
+                if p?.agent?.name == "claude", store.listsArtifacts(unkey(pane).machine),
+                   store.artifactShelf.showsChip(unkey(pane).machine, pane: unkey(pane).id) {
                     ArtifactsChip(store: store, pane: pane)
                 }
                 // What conch's commands call it — conch read p12 — a click away.

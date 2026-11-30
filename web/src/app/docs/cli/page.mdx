@@ -198,7 +198,7 @@ Its pane runs `conch acp`, the protocol's client, and is an ordinary pane — ta
 - **A first message** goes through the protocol, so tasks and handoffs work.
 - **Sessions** list in [Sessions](/docs/sessions) where the agent offers `session/list`, and reopen where it offers `loadSession`; one it cannot reopen is refused rather than started afresh. conch does not delete them.
 
-The agent menu marks these *over ACP*.
+Every agent menu — a row's agents button, Start an Agent Here, Hand Off To and the TUI's `c` — lists them after the others, under **Over ACP**. Each takes the mark of the agent behind it (Claude's for `claude-agent-acp`, Codex's for `codex-acp`, Gemini's and Goose's for their own), and one conch does not know a plug (🔌).
 
 #### Antigravity CLI
 
@@ -517,12 +517,12 @@ An access token is a limited right for an agent outside conch — an MCP client 
 
 | Level | What it may do |
 | --- | --- |
-| `read` | read: screens, panes, projects, diffs, sessions, files in its projects |
-| `prompt` | also send to agents — a prompt, a reply, keys — never type into a shell, where what is typed runs |
-| `drive` | also start and stop agents: tasks, agent panes, resumed sessions, closing and interrupting them |
+| `read` | read: screens, panes, projects, diffs, sessions, files in its projects (with none, in any of conch's projects — never elsewhere, such as `~/.ssh`) |
+| `prompt` | also send to agents — a prompt, a reply, keys — only into agents, never a shell. An agent may still run what it is sent: Claude Code runs a line starting with `!` as a shell command without asking |
+| `drive` | also start and stop agents: tasks, agent panes, resumed sessions, closing and interrupting them. It picks the agent and its `--model`, no other flags and no environment |
 | `full` | what you can do — within its projects; with none, making and revoking tokens too |
 
-`-project` (name, id or folder; repeat it) limits a token to those projects: every pane, project and folder a call names must be in one of them, and anything about all of them — the server, the library, other tokens — is refused. Lists are not filtered. Without `-project` it reaches every project. Tokens last 30 days unless `-expires` says otherwise (`12h`, `90d`, `never`). A token belongs to the machine whose conch made it; another machine's is refused by name.
+`-project` (name, id or folder; repeat it) limits a token to those projects: every pane, project and folder a call names must be in one of them, and anything about all of them — the server, the library, other tokens — is refused, and so are another project's task runs. Lists are not filtered. Without `-project` it reaches every project. Tokens last 30 days unless `-expires` says otherwise (`12h`, `90d`, `never`). A token belongs to the machine whose conch made it; another machine's is refused by name.
 
 The secret is printed once and kept only as a hash, in `tokens.json` beside `config.toml`. A token revoked or expired stops connections already holding it, not only new ones. Every refusal is written to the server's log with the token's name. **Settings → Web → Access tokens…** lists and revokes them too.
 

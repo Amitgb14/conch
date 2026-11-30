@@ -1,9 +1,6 @@
 package main
 
 import (
-	"crypto/hmac"
-	"crypto/sha1"
-	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/url"
@@ -15,6 +12,7 @@ import (
 	"unicode"
 
 	"github.com/Amitgb14/conch/internal/config"
+	"github.com/Amitgb14/conch/internal/sshkey"
 )
 
 // The aliases live in a file of their own, not in ssh/config beside it:
@@ -28,7 +26,7 @@ func aliasFile() string { return sshPath("sandboxes") }
 // knownHostsFile keeps the sandboxes' host keys apart from the person's:
 // a provider hands a deleted sandbox's address to the next, and a host key
 // remembered under the address would then refuse it.
-func knownHostsFile() string { return sshPath("sandboxes_known_hosts") }
+func knownHostsFile() string { return sshkey.KnownHosts() }
 
 // sshPath is name in conch's ssh folder, made absolute: ssh reads a
 // relative path in an Include against ~/.ssh, and a relative CONCH_HOME
@@ -42,7 +40,7 @@ func sshPath(name string) string {
 }
 
 // aliasName is the ssh alias of provider's sandbox id.
-func aliasName(provider, id string) string { return "conch-" + provider + "-" + id }
+func aliasName(provider, id string) string { return sshkey.HostKeyAlias(provider, id) }
 
 const (
 	aliasHeader = "# ssh aliases for conch's sandboxes, written by conch-sandbox. Each block between\n" +
@@ -356,6 +354,13 @@ func writeAliases(lines []string) error {
 // one whose meta line names another sandbox: conch-a-b-c is provider a's
 // sandbox b-c, and provider a-b's sandbox c, alike.
 func setAlias(al alias) error {
+	// The alias is "conch-PROVIDER-ID", written as a Host line: neither may
+	// carry a line break, a space or a pattern, whichever path got here.
+	for _, part := range []string{al.Provider, al.ID} {
+		if err := checkID(part); err != nil {
+			return fmt.Errorf("no ssh alias for it: %w", err)
+		}
+	}
 	if o, ok := blockOwner(al.name()); ok && (o.Provider != al.Provider || o.ID != al.ID) {
 		return fmt.Errorf("ssh alias %s is %s's sandbox %s already; remove it first (conch-sandbox ssh-alias --remove --machine %s)", al.name(), o.Provider, o.ID, al.name())
 	}
@@ -419,63 +424,5 @@ func removeAlias(provider, id string) (bool, error) {
 			return true, err
 		}
 	}
-	return found, forgetHostKeys(name)
-}
-
-// forgetHostKeys drops the host keys remembered for alias: the next
-// sandbox to be given its name is a different machine.
-func forgetHostKeys(alias string) error {
-	b, err := os.ReadFile(knownHostsFile())
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	var keep []string
-	changed := false
-	for _, line := range strings.Split(strings.TrimRight(string(b), "\n"), "\n") {
-		if hostsName(line, alias) {
-			changed = true
-			continue
-		}
-		keep = append(keep, line)
-	}
-	if !changed {
-		return nil
-	}
-	text := strings.Join(keep, "\n")
-	if text != "" {
-		text += "\n"
-	}
-	return config.WriteFileAtomic(knownHostsFile(), []byte(text), 0o600)
-}
-
-// hostsName says whether a known_hosts line is for alias, plain or with a
-// port ([alias]:2222), or hashed (|1|salt|hash, HashKnownHosts: ssh looks
-// a HostKeyAlias up as it is, so the alias alone is hashed).
-func hostsName(line, alias string) bool {
-	f := strings.Fields(line)
-	if len(f) == 0 {
-		return false
-	}
-	if rest, ok := strings.CutPrefix(f[0], "|1|"); ok {
-		salt64, hash64, _ := strings.Cut(rest, "|")
-		salt, err1 := base64.StdEncoding.DecodeString(salt64)
-		hash, err2 := base64.StdEncoding.DecodeString(hash64)
-		if err1 != nil || err2 != nil {
-			return false
-		}
-		m := hmac.New(sha1.New, salt)
-		m.Write([]byte(alias))
-		return hmac.Equal(m.Sum(nil), hash)
-	}
-	for _, h := range strings.Split(f[0], ",") {
-		if h == alias || strings.HasPrefix(h, "["+alias+"]:") {
-			if _, err := strconv.Atoi(strings.TrimPrefix(h, "["+alias+"]:")); h == alias || err == nil {
-				return true
-			}
-		}
-	}
-	return false
+	return found, sshkey.ForgetHostKeys(name)
 }

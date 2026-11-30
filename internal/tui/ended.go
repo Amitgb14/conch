@@ -196,6 +196,12 @@ func (m *Model) replacePane(mid, old, to string) {
 	if old == "" || to == "" || old == to {
 		return
 	}
+	// The new pane belongs wherever the old one did.
+	for _, s := range m.spaces {
+		if s.panes[paneKey(mid, old)] {
+			s.panes[paneKey(mid, to)] = true
+		}
+	}
 	from, into := paneNodeID(mid, old), paneNodeID(mid, to)
 	shown := false
 	for _, t := range m.allTabs() {

@@ -231,6 +231,15 @@ public func scratchPane(_ panes: [PaneInfo], project: String?) -> PaneInfo? {
     panes.first { $0.running && $0.projectID == project && $0.name == scratchName && $0.createdBy == nil && $0.agent == nil }
 }
 
+/// The scratch pane for the workspace on screen: one it shows. Each
+/// workspace has its own — option-space in workspace 2 brought workspace
+/// 1's up, a pane listed in 1's tree while it floated over 2's tabs — and
+/// a new one joins the workspace it was started in. A project two
+/// workspaces both show shares its scratch, as it shares its panes.
+public func scratchPane(_ snap: Snapshot, in ws: Workspace?, machine: String, project: String?) -> PaneInfo? {
+    scratchPane(snap.shown(in: ws, machine: machine), project: project)
+}
+
 /// Whether the scratch layer on screen has lost its pane — closed, its
 /// shell exited, or gone while the machine was away — and so must come
 /// down: left up, it showed "no pane p218" and Ghostty's failure over

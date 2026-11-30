@@ -281,6 +281,11 @@ public struct Workspace: Equatable, Sendable {
     /// list between them.
     public var machines: Set<String> = []
     public var claimedMachines: Set<String> = []
+    /// The agent teams made in it: a team with nobody in it yet is offered
+    /// only in its own workspace, as a host saved there is. For the first,
+    /// those the later ones list between them.
+    public var teams: Set<String> = []
+    public var claimedTeams: Set<String> = []
 
     public init(id: String = "first", name: String, projects: Set<String> = [], panes: Set<String> = [], first: Bool = false) {
         self.id = id
@@ -303,9 +308,30 @@ public struct Workspace: Equatable, Sendable {
         hosts.contains(h) || first && !claimedHosts.contains(h)
     }
 
+    /// Whether it offers team t with nobody in it: one made in it, or —
+    /// for the first — one no other workspace made (a team from before
+    /// teams were kept per workspace, or made in Settings).
+    public func shows(team t: String) -> Bool {
+        teams.contains(t) || first && !claimedTeams.contains(t)
+    }
+
     public func shows(_ p: ProjectInfo, machine: String = "local") -> Bool {
-        let k = Self.projectKey(machine, p.id)
+        shows(project: p.id, machine: machine)
+    }
+
+    /// Whether it lists the project with that id on machine.
+    public func shows(project id: String, machine: String = "local") -> Bool {
+        let k = Self.projectKey(machine, id)
         return projects.contains(k) || first && !claimedProjects.contains(k)
+    }
+
+    /// Every pane ws shows across machines, as key(machine, id): what the
+    /// sidebar's cards about single panes — an agent being moved, one that
+    /// can move back — are narrowed to. ws nil is every pane.
+    public static func shownKeys(_ snapshots: [String: Snapshot], in ws: Workspace?) -> Set<String> {
+        var out: Set<String> = []
+        for (m, snap) in snapshots { for p in snap.shown(in: ws, machine: m) { out.insert(ConchKit.key(m, p.id)) } }
+        return out
     }
 
     /// The workspaces in a ui.json: the first, then those saved after it,
@@ -320,6 +346,7 @@ public struct Workspace: Equatable, Sendable {
             var folders: [String]?
             var hosts: [String]?
             var machines: [String]?
+            var teams: [String]?
         }
         struct UI: Decodable {
             var spaces: [Saved]?
@@ -332,6 +359,7 @@ public struct Workspace: Equatable, Sendable {
             w.folders = Set(s.folders ?? [])
             w.hosts = Set(s.hosts ?? [])
             w.machines = Set(s.machines ?? [])
+            w.teams = Set(s.teams ?? [])
             return w
         }
         var first = Workspace(name: ui?.first_space?.name ?? "", first: true)
@@ -341,12 +369,14 @@ public struct Workspace: Equatable, Sendable {
             first.panes = Set(f.panes ?? [])
             first.hosts = Set(f.hosts ?? [])
             first.machines = Set(f.machines ?? [])
+            first.teams = Set(f.teams ?? [])
         }
         first.claimedProjects = later.reduce(into: []) { $0.formUnion($1.projects) }
         first.claimedPanes = later.reduce(into: []) { $0.formUnion($1.panes) }
         first.claimedFolders = later.reduce(into: []) { $0.formUnion($1.folders) }
         first.claimedHosts = later.reduce(into: []) { $0.formUnion($1.hosts) }
         first.claimedMachines = later.reduce(into: []) { $0.formUnion($1.machines) }
+        first.claimedTeams = later.reduce(into: []) { $0.formUnion($1.teams) }
         return [first] + later
     }
 
@@ -392,6 +422,34 @@ public struct Workspace: Equatable, Sendable {
         spaces[i]["panes"] = panes.sorted()
         ui["spaces"] = spaces
         return try JSONSerialization.data(withJSONObject: ui, options: [.prettyPrinted, .sortedKeys])
+    }
+
+    /// ui.json with pane old (key(machine, id)) listed as new wherever a
+    /// workspace lists it — the first's included — and nothing else
+    /// changed: an agent moved to another account comes back as a new
+    /// pane, which without this fell back to the first workspace. nil when
+    /// no workspace lists old, or the file does not parse: nothing to write.
+    public static func replacingPane(_ old: String, with new: String, in data: Data?) -> Data? {
+        guard old != new, let data, !data.isEmpty,
+              var ui = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        var changed = false
+        func swap(_ entry: inout [String: Any]) {
+            guard var panes = entry["panes"] as? [String], panes.contains(old) else { return }
+            panes.removeAll { $0 == old }
+            if !panes.contains(new) { panes.append(new) }
+            entry["panes"] = panes.sorted()
+            changed = true
+        }
+        if var first = ui["first_space"] as? [String: Any] {
+            swap(&first)
+            ui["first_space"] = first
+        }
+        if var spaces = ui["spaces"] as? [[String: Any]] {
+            for i in spaces.indices { swap(&spaces[i]) }
+            ui["spaces"] = spaces
+        }
+        guard changed else { return nil }
+        return try? JSONSerialization.data(withJSONObject: ui, options: [.prettyPrinted, .sortedKeys])
     }
 
     /// ui.json with the workspace of that id named name — "" numbers it
@@ -502,6 +560,17 @@ public struct Workspace: Equatable, Sendable {
 
     /// A project's key in ui.json, as the TUI writes it.
     public static func key(project id: String, machine: String) -> String { projectKey(machine, id) }
+
+    /// The first project ws shows, as key(machine, id): this computer's
+    /// before the others', for a task started with nothing focused. A
+    /// project in another workspace is not where one started here goes.
+    public static func firstProject(in ws: Workspace?, machines: [(id: String, snapshot: Snapshot)]) -> String? {
+        let ordered = machines.filter { $0.id == "local" } + machines.filter { $0.id != "local" }
+        for (m, snap) in ordered {
+            if let pr = snap.projects.first(where: { ws?.shows($0, machine: m) ?? true }) { return ConchKit.key(m, pr.id) }
+        }
+        return nil
+    }
 
     /// A fresh id, as the TUI's newSpaceID makes them: "s" and twelve hex.
     public static func newID() -> String {
@@ -638,7 +707,7 @@ extension Snapshot {
                 // Every agent, helpers nested under theirs included, as the TUI counts.
                 sections.append(TreeNode(id: "s:\(pk):agents", kind: .section("Agents"), title: "Agents", badge: "\(agentPanes.count)",
                                          children: byTeam(agents, panes: agentPanes, machine: machine, project: pk, name: pr.name,
-                                                          teams: teams, fold: tui + "/agents"),
+                                                          teams: teams, fold: tui + "/agents", in: ws),
                                          fold: tui + "/agents"))
             }
             if !branches.isEmpty {
@@ -658,9 +727,15 @@ extension Snapshot {
                                          children: sections, fold: tui, foldDefault: !mine.isEmpty))
         }
         // A group task's agent works at the task's folder, in no project,
-        // and is listed under its task rather than in CLI.
+        // and is listed under its task rather than in CLI. A pane this
+        // workspace shows in a project it does not is under no project row
+        // here, so it is in CLI, as the TUI's machineRows puts it.
         let taskPanes = Set(groups.flatMap { ($0.tasks ?? []).flatMap { $0.panes ?? [] } })
-        let loose = shown.filter { ($0.projectID == nil || project($0.projectID!) == nil) && !taskPanes.contains($0.id) }
+        let loose = shown.filter { p in
+            guard !taskPanes.contains(p.id) else { return false }
+            guard let id = p.projectID, let pr = project(id) else { return true }
+            return !(ws?.shows(pr, machine: machine) ?? true)
+        }
         // The projects under a Workspace row, the CLI group beside it: the
         // TUI's tree (kindWorkspace, open unless folded).
         var top: [TreeNode] = []
@@ -675,7 +750,7 @@ extension Snapshot {
         let listedHosts = machine == "local" ? savedHosts.filter { ws?.shows(host: $0.host) ?? true } : []
         let idle = idleSavedHosts(listedHosts, panes: panes)
         let cli = cliSections(loose: loose, idle: idle, saved: Set(listedHosts.map(\.host)),
-                              machine: machine, ws: ws, shown: shown, folders: folders)
+                              machine: machine, ws: ws, shown: shown, folders: folders, teams: teams)
         if !cli.isEmpty {
             // Its count is what it lists: panes and saved hosts both.
             top.append(TreeNode(id: "cli:\(machine)", kind: .cli(machine), title: "CLI", badge: "\(loose.count + idle.count)",
@@ -784,7 +859,7 @@ extension Snapshot {
     /// place is settled before any session's (sshSectionRows). A section
     /// with nothing in it, not even an empty folder, is left out.
     func cliSections(loose: [PaneInfo], idle: [SavedHost], saved: Set<String>, machine: String, ws: Workspace?, shown: [PaneInfo],
-                     folders: [String: [Folder]]) -> [TreeNode] {
+                     folders: [String: [Folder]], teams: [AgentTeam] = []) -> [TreeNode] {
         let agents = loose.filter { $0.agent != nil }
         let ssh = loose.filter { $0.agent == nil && $0.isSSH }
         let terms = loose.filter { $0.agent == nil && !$0.isSSH }
@@ -815,7 +890,14 @@ extension Snapshot {
                 let mine = f.claim(panes, taken: &taken)
                 kids.append(folderNode(sec, f, paneForest(mine, machine), count: mine.count))
             }
-            kids += paneForest(panes.filter { !taken.contains($0.id) }, machine)
+            let rest = paneForest(panes.filter { !taken.contains($0.id) }, machine)
+            // CLI's agents under their teams too, as a project's are: an
+            // agent of a project the workspace does not show is listed
+            // here, and its team was nowhere in the workspace's tree.
+            kids += sec == .agents
+                ? byTeam(rest, panes: panes, machine: machine, project: key(machine, "cli"), name: nil, teams: teams,
+                         fold: "m:\(machine)/agents", in: ws)
+                : rest
             section(sec, kids, count: panes.count)
         }
         // SSH: a saved host's folder first, then each folder's own panes.
@@ -856,12 +938,16 @@ extension Snapshot {
     /// any team put on a pane by hand, then "No team" — or as they are
     /// when none of them is in a team, so a project nobody sorted looks
     /// as it always did. Helpers stay under the agent that started them.
-    func byTeam(_ roots: [TreeNode], panes: [PaneInfo], machine: String, project pk: String, name: String,
-                teams: [AgentTeam], fold: String) -> [TreeNode] {
+    /// name nil: CLI's agents, each in its own project (or none) and
+    /// matched by that; a team is drawn there only with an agent in it,
+    /// since a CLI team row has no project to start a new agent in.
+    func byTeam(_ roots: [TreeNode], panes: [PaneInfo], machine: String, project pk: String, name: String?,
+                teams: [AgentTeam], fold: String, in ws: Workspace? = nil) -> [TreeNode] {
         let byKey = Dictionary(panes.map { (key(machine, $0.id), $0) }, uniquingKeysWith: { a, _ in a })
         func team(_ n: TreeNode) -> String? {
             guard case .agent(let k) = n.kind, let p = byKey[k] else { return nil }
-            return teamFor(teams, set: p.team, project: name, branch: p.branch)
+            let projectName = name ?? p.projectID.flatMap { project($0)?.name }
+            return teamFor(teams, set: p.team, project: projectName, branch: p.branch)
         }
         let placed = roots.map { (node: $0, team: team($0)) }
         guard placed.contains(where: { $0.team != nil }) else { return roots }
@@ -871,8 +957,12 @@ extension Snapshot {
             return c + (n.children ?? []).reduce(0) { $0 + count($1) }
         }
         // A team in config.toml with nobody here yet is shown too, so an
-        // agent can be started in it — unless its rules name other projects.
+        // agent can be started in it — unless its rules name other projects,
+        // or it was made in another workspace: teams are config.toml's, for
+        // every workspace, and one made in workspace 2 was offered in 1.
         func belongs(_ t: String) -> Bool {
+            guard let name else { return false } // CLI: only teams with agents here
+            if let ws, !ws.shows(team: t) { return false }
             guard let rule = teams.first(where: { $0.name == t }) else { return false }
             return rule.projects.isEmpty || rule.projects.contains { $0.caseInsensitiveCompare(name) == .orderedSame }
         }

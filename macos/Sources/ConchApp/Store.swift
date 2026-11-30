@@ -59,6 +59,8 @@ final class Store: ObservableObject {
         didSet {
             rosterMemo = nil
             reviewMemo = nil
+            treeMemo = nil
+            needsYouMemo = nil
             snapshotsChanged.mark()
         }
     }
@@ -316,6 +318,7 @@ final class Store: ObservableObject {
         projectScope = project
         tabsOwner = workspace
         binary = conchBinary()
+        if let b = binary { AttachUsageCache.shared.warm(b) } // before the first pane opens, off the main thread
         if let saved { layout = saved }
         // The welcome is the app's, said in its first window only.
         if !primary { welcomeOpen = false }
@@ -655,23 +658,35 @@ final class Store: ObservableObject {
     }
 
     /// The sidebar: a tree per machine, this computer first.
+    /// Built once per change of the store, as the roster is: the sidebar,
+    /// its keyboard navigation, the toolbar's place and each click's focus
+    /// all read it, and building it walks every project, pane and branch.
     var tree: [TreeNode] {
-        shownMachines.map { m in
+        if let t = treeMemo { return t }
+        let t = shownMachines.map { m in
             var node = (snapshots[m.id] ?? Snapshot()).tree(machine: m.id, label: m.label, in: ws, sessions: sessions, allBranches: allBranches,
                                                             savedHosts: savedHosts, folders: folders, teams: teams)
             if !m.online { node.badge = m.state }
             return node
         }
+        treeMemo = t
+        return t
     }
+    private var treeMemo: [TreeNode]?
 
     /// Every agent waiting for you, across the machines, longest first:
-    /// the sidebar's Needs you.
+    /// the sidebar's Needs you. Built once per change, as tree is.
     var needsYou: [(key: String, pane: PaneInfo, machine: String)] {
-        machines.flatMap { m in
+        if let n = needsYouMemo { return n }
+        typealias Waiting = (key: String, pane: PaneInfo, machine: String)
+        let all: [Waiting] = machines.flatMap { m -> [Waiting] in
             (snapshots[m.id] ?? Snapshot()).needsYou(in: ws, machine: m.id).map { (key(m.id, $0.id), $0, m.id) }
         }
-        .sorted { ($0.pane.agent?.since ?? .distantPast) < ($1.pane.agent?.since ?? .distantPast) }
+        let n = all.sorted { ($0.pane.agent?.since ?? .distantPast) < ($1.pane.agent?.since ?? .distantPast) }
+        needsYouMemo = n
+        return n
     }
+    private var needsYouMemo: [(key: String, pane: PaneInfo, machine: String)]?
 
     /// The project the Cel roster is narrowed to ("machine|id"), or every one.
     @Published var rosterProject: String?
@@ -737,12 +752,13 @@ final class Store: ObservableObject {
         }
     }
 
-    /// What needs a decision, across every machine reached: the TUI's
-    /// review queue, as its "N to review" counts it. Built once per change.
+    /// What needs a decision in the workspace on screen, across every
+    /// machine reached: the TUI's review queue, as its "N to review" counts
+    /// it. Built once per change — a switch of workspace is one.
     var reviewItems: [ReviewItem] {
         if let r = reviewMemo { return r }
         let online = machines.filter { $0.state.isEmpty }.map { (id: $0.id, snapshot: snapshots[$0.id] ?? Snapshot()) }
-        let r = reviewQueue(online, dismissed: queueDismissed)
+        let r = reviewQueue(online, in: ws, dismissed: queueDismissed)
         reviewMemo = r
         return r
     }
@@ -757,6 +773,8 @@ final class Store: ObservableObject {
         memoWatch = objectWillChange.sink { [weak self] _ in
             self?.rosterMemo = nil
             self?.reviewMemo = nil
+            self?.treeMemo = nil
+            self?.needsYouMemo = nil
         }
     }
 
@@ -810,7 +828,7 @@ final class Store: ObservableObject {
             p += b
             pl += c
         }
-        let arts = artifactPaletteItems(artifactShelf, machines: machines.map(\.id), label: { many ? self.machineLabel($0) : nil },
+        let arts = artifactPaletteItems(artifactShelf, machines: machines.map(\.id), snapshots: snapshots, in: ws, label: { many ? self.machineLabel($0) : nil },
                                         agent: { m, p in self.pane(key(m, p))?.displayName }, now: Date())
         return w + p + pl + arts + paletteCommandItems(chat: offersChat)
     }
@@ -897,9 +915,11 @@ final class Store: ObservableObject {
                 let out = (try? await runProgram("/bin/ps", psArguments)) ?? ""
                 let cur = ProcSample(at: Date(), procs: parsePS(out))
                 guard let self else { return }
-                self.resources = resourceRows(prev: prev, cur: cur, app: ("This window (Conch.app)", Int(ProcessInfo.processInfo.processIdentifier)),
-                                              server: self.conns["local"]?.hello?.pid,
-                                              panes: (self.snapshots["local"]?.panes ?? []).compactMap { p in p.pid.map { (p.displayName, $0) } })
+                let rows = resourceRows(prev: prev, cur: cur, app: ("This window (Conch.app)", Int(ProcessInfo.processInfo.processIdentifier)),
+                                        server: self.conns["local"]?.hello?.pid,
+                                        panes: (self.snapshots["local"]?.panes ?? []).compactMap { p in p.pid.map { (p.displayName, $0) } })
+                // Assigned only when it moved: each assignment redraws the window.
+                if self.resources.map({ $0.rows != rows.rows || $0.total != rows.total }) ?? true { self.resources = rows }
                 // The whole machine for the strip at its top, unless the
                 // System Monitor is asking already.
                 if self.systemPoll == nil { await self.readSystem("local", summary: true) }
@@ -2763,6 +2783,13 @@ final class Store: ObservableObject {
     func focusTerminal() {
         guard let p = layout.focused else { return }
         if !leafHasTerminal(p) { terminalHasKeyboard = false }
+        // A terminal already in the window takes the keyboard now, in this
+        // state change; only one that is not there yet — just made, or in
+        // a tab being switched to — waits for the next turn.
+        if let v = terminals[p]?.view, let w = v.window, w.makeFirstResponder(v) {
+            terminalHasKeyboard = true
+            return
+        }
         DispatchQueue.main.async {
             if let v = self.terminals[p]?.view, v.window?.makeFirstResponder(v) == true { self.terminalHasKeyboard = true }
             if parseBrowserKey(p) != nil, let w = self.browserViews[p]?.web, let win = w.window, win.firstResponder !== w,
@@ -2915,7 +2942,7 @@ final class Store: ObservableObject {
         Task {
             defer { starting.remove(key(m, wt.path)) }
             if let p = try? await c.call("pane.create", Create(cwd: wt.path), as: PaneInfo.self) {
-                snapshots[m, default: Snapshot()].upsert(p)
+                added(machine: m, pane: p)
                 open(key(m, p.id))
             }
         }
@@ -3069,7 +3096,8 @@ final class Store: ObservableObject {
                            canGroupTask: conns[m]?.hello?.capabilities?.contains("group.task.v1") == true,
                            offerCloud: offersCloud, mobile: m == "local" ? mobileProjectIDs : [],
                            teams: teams, canTeam: conns[m]?.hello?.capabilities?.contains("pane.team.v1") == true,
-                           integrations: conns[m]?.hello?.capabilities?.contains("integration.detect.v1") == true)
+                           integrations: conns[m]?.hello?.capabilities?.contains("integration.detect.v1") == true,
+                           in: ws)
         // An agent's Switch Account ▸, where its server can move it.
         if case .agent(let k) = node.kind, let p = pane(k), p.agent?.name == "claude", p.running, canMoveAgents(on: m) {
             let ranks = accountRanks[m + "|claude"] ?? []
@@ -3524,6 +3552,7 @@ final class Store: ObservableObject {
             do {
                 let p = try await c.call("pane.create", Create(name: "machine add · " + target, command: command, cwd: NSHomeDirectory(), no_project: true), as: PaneInfo.self)
                 snapshots["local", default: Snapshot()].upsert(p)
+                joinWorkspace(machine: "local", pane: p)
                 layout.open(key("local", p.id))
                 focusTerminal()
             } catch {
@@ -3565,6 +3594,7 @@ final class Store: ObservableObject {
                 let p = try await c.call("pane.create", Create(name: name, command: [b] + args, cwd: NSHomeDirectory(), no_project: true,
                                                                env: env.isEmpty ? nil : env), as: PaneInfo.self)
                 snapshots["local", default: Snapshot()].upsert(p)
+                joinWorkspace(machine: "local", pane: p)
                 layout.open(key("local", p.id))
                 focusTerminal()
             } catch {
@@ -3690,6 +3720,7 @@ final class Store: ObservableObject {
             if agentStatus[machine] != all {
                 agents[machine] = all.filter(\.installed)
                 agentStatus[machine] = all
+                ACPMarks.note(all)
             }
         }
     }
@@ -3770,10 +3801,10 @@ final class Store: ObservableObject {
     func newTaskHere() {
         if let f = layout.focused, let p = pane(f), let pr = p.projectID {
             newTask(project: key(unkey(f).machine, pr))
-        } else if let pr = snapshots["local"]?.projects.first {
-            newTask(project: key("local", pr.id))
+        } else if let pk = Workspace.firstProject(in: ws, machines: machines.filter { $0.state.isEmpty }.map { (id: $0.id, snapshot: snapshots[$0.id] ?? Snapshot()) }) {
+            newTask(project: pk)
         } else {
-            error = "Add a project first (conch project add PATH): a task needs one"
+            error = "Add a project to this workspace first (conch project add PATH): a task needs one"
         }
     }
 
@@ -4372,8 +4403,9 @@ extension Store {
         box.addArrangedSubview(one)
         box.addArrangedSubview(each)
         let pick = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 200, height: 26), pullsDown: false)
-        let agents = startable(on: machine)
-        pick.addItems(withTitles: agents.map(\.title))
+        // The others first, then the agents over ACP, said to be.
+        let agents = agentsGroupedFlat(startable(on: machine))
+        pick.addItems(withTitles: agents.map { $0.isACP ? $0.title + " · ACP" : $0.title })
         box.addArrangedSubview(pick)
         a.accessoryView = box
         a.addButton(withTitle: "Start Task")
@@ -4401,6 +4433,8 @@ extension Store {
                                                as: Result.self)
                     for p in res.panes ?? [] {
                         self.snapshots[machine, default: Snapshot()].upsert(p)
+                        // In the workspace it was started from, where its tab is.
+                        self.joinWorkspace(machine: machine, pane: p)
                         self.layout.open(key(machine, p.id))
                     }
                     self.focusTerminal()

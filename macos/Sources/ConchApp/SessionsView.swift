@@ -159,7 +159,7 @@ final class SessionsModel: ObservableObject {
         Task {
             do {
                 let p = try await c.call("session.resume", Ref(agent: s.agent, id: s.sessionID, dir: s.dir), as: PaneInfo.self)
-                store.snapshots[machine, default: Snapshot()].upsert(p)
+                store.added(machine: machine, pane: p)
                 store.open(ConchKit.key(machine, p.id))
                 load()
             } catch {
@@ -318,9 +318,7 @@ struct SessionRow: View {
             if !(session.sessionID ?? "").isEmpty {
                 Button(session.starred == true ? "Unstar" : "Star") { model.star(session) }
                 Menu("Hand Off To") {
-                    ForEach(model.store.startable(on: model.machine), id: \.name) { a in
-                        AgentMenuButton(agent: a.name, title: a.menuTitle) { model.handOff(session, to: a.name) }
-                    }
+                    AgentMenuList(agents: model.store.startable(on: model.machine)) { a in model.handOff(session, to: a) }
                 }
             }
             Divider()

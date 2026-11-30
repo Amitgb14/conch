@@ -1,0 +1,66 @@
+export const metadata = { title: "Mac app: reviewing work", description: "Reviewing agents' work in Conch.app step by step: a branch's changes, commits and notes, the commit graph, files, sessions and agent setup." }
+
+# Mac app: reviewing work
+
+What the agents did, in [Conch.app](/docs/mac-app): a branch's diff, its commits and pull request, the project's files and its saved conversations.
+
+## A branch's changes
+
+1. Click a branch under the project's **Branches**, or right-click an agent → **View Changes on BRANCH**.
+2. The branch's tab opens; **Overview**, **Changes** and **Graph** at the top switch between its summary, its diff and its history.
+3. In **Changes**, tick files, or hunks in the diff, then **Stage** or **Commit**. **✦ Write** drafts the message.
+
+<Shot
+  name="desktop-git"
+  alt="Conch.app's Changes view with a diff and a note to the agent"
+  caption="Commit hunks and leave the agent notes."
+/>
+
+## Notes for the agent
+
+1. Hover a line in the diff and click **+** (*Comment on this line*).
+2. Write the note, then **Add Note for the Agent**, or **Add to PR Review** for the pull request.
+3. A sent note says *sent to* the agent; **Open** it to watch the fix.
+
+## Push, merge and pull request
+
+The ⋯ button at the top right of the branch's tab holds **Push**, **Merge into BASE…**, **Open Pull Request** and **Delete Branch…**. **Agent or Terminal** there opens one on the branch.
+
+A failed check shows **Re-run Failed Jobs**, and can be handed to the branch's agent. See [Tasks and worktrees](/docs/tasks).
+
+## Commit graph
+
+Every agent's branch, conflicts, **CI** and **Autopilot**, over the project's history.
+
+1. Right-click a project → **Commit Graph**, or a branch → **Show in Commit Graph**.
+2. Click a commit to see it; right-click it for **Copy Hash** or **Hand to an Agent…**.
+
+## Files
+
+1. Click **Files** under a project.
+2. ⌘P goes to a file, ⇧⌘F searches every file, ⌥⌘F finds and replaces in one.
+3. ⌘I (**Edit with Agent…**) asks an agent to change what you are looking at.
+
+<Shot
+  name="desktop-files"
+  alt="Conch.app's Files tab with a file open in the editor"
+  caption="The checkout in a tab."
+/>
+
+## Sessions
+
+1. Click **Sessions** under a project: every agent's saved conversations there.
+2. **Resume** starts the agent on one again, in a pane; **Resume N interrupted** brings back those a restart cut off.
+3. Right-click one for **Star**, **Hand Off To** another agent, or **Delete…**.
+
+See [Sessions](/docs/sessions). To carry a running conversation to another agent: [Switching agents](/docs/switching).
+
+## Agent setup
+
+What each agent loads in a checkout: instructions, skills, MCP servers.
+
+**How:** right-click a project → **Agent Setup**, or a branch → **Agent Setup Here**.
+
+## Left running
+
+An agent that left a server running shows *idle · 2 running*: hover for each command, click one to stop it.
