@@ -158,6 +158,10 @@ final class GhosttyRuntime {
             rawConfig = raw
         }
         for v in rawViews.allObjects { if let s = v.surface, let r = rawConfig { ghostty_surface_update_config(s, r) } }
+        // A new font size changes how many cells a raw pane's space holds:
+        // laid out again, it says so to the server (RoomWatch); the pane's
+        // own once-a-second look catches cells Ghostty measures later.
+        for v in rawViews.allObjects { v.superview?.needsLayout = true }
         theme = t
     }
 
