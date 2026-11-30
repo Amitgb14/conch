@@ -186,6 +186,37 @@ public struct CellMetrics: Equatable, Sendable {
     }
 }
 
+/// The room a raw pane's space holds, kept up to date. The space is what
+/// the last layout gave; the cells are what the terminal measures now.
+/// A font size change alters the cells with no layout at all, so a room
+/// worked out only when laid out went stale: the server was told 244
+/// columns while Ghostty drew 231, and every repaint of an agent's screen
+/// landed on the wrong rows — one reply piled on itself (2026-11-30).
+public struct RoomWatch: Equatable, Sendable {
+    public private(set) var width: Double?
+    public private(set) var height: Double?
+    /// The room last said to attach.
+    public private(set) var said: CellSize?
+    public init() {}
+
+    /// A layout gave the pane this space: the room it holds with these
+    /// cells, when that is not what was said — to be said now.
+    public mutating func laidOut(width: Double, height: Double, metrics: CellMetrics?) -> CellSize? {
+        self.width = width
+        self.height = height
+        guard let r = metrics?.room(width: width, height: height), r != said else { return nil }
+        said = r
+        return r
+    }
+
+    /// Whether the cells measured now make a different room of the same
+    /// space: the pane is to be laid out again, which says it.
+    public func stale(_ metrics: CellMetrics?) -> Bool {
+        guard let width, let height, let r = metrics?.room(width: width, height: height) else { return false }
+        return r != said
+    }
+}
+
 /// Whether a pane is drawn letterboxed: its size is known and is not what
 /// this window has room for — another window holds it. Unknown either way
 /// is not a letterbox: the terminal fills its space, as before.
