@@ -214,6 +214,10 @@ var turnStarts = map[string]bool{"UserPromptSubmit": true, "BeforeAgent": true, 
 // hooks and staleness say, as before.
 const interruptHold = 30 * time.Second
 
+// blockedHookHold is how long after a blocked hook a working screen is
+// still taken for the spinner the dialog has not replaced yet.
+const blockedHookHold = 3 * time.Second
+
 // Interrupted notes that the agent was just sent its interrupt key.
 func (t *Tracker) Interrupted(now time.Time) { t.interrupted = now }
 
@@ -300,6 +304,20 @@ func (t *Tracker) Observe(o Observation) bool {
 				// Evidence the agent is at work, so a hook that said so
 				// is not retired for going quiet.
 				t.screenWorking = o.Now
+			}
+		}
+		// A hook's "blocked" ends with the next hook or with somebody
+		// typing here, and neither comes when auto mode approves the
+		// request or it is answered elsewhere and a long tool runs: the
+		// pane stayed waiting — the app's card up — over an agent at
+		// work. The agent showing work again is the question answered.
+		// The screen counts only past a moment, since the hook arrives
+		// before the dialog replaces the spinner.
+		if t.hook.state == StateBlocked {
+			screenWork := rule != nil && rule.State == StateWorking && o.Now.Sub(t.hook.at) >= blockedHookHold
+			progWork := prog != nil && prog.State == programWorking && prog.At.After(t.hook.at)
+			if screenWork || progWork {
+				t.hook.state, t.hook.reason, t.hook.message = StateWorking, "answered", ""
 			}
 		}
 		next = Status{Agent: m.Agent, SessionID: t.sessionID}
