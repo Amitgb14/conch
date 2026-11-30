@@ -427,6 +427,8 @@ function questionCard(p, onError) {
     h("div", { class: "kicker" }, "Waiting for you"),
     h("p", { class: "ask" }, q?.text || "The agent is waiting for an answer."))
   if (q?.choices?.length && mayReply()) card.append(choiceButtons(p, q, onError))
+  // A chat's question of several parts is answered on its page.
+  else if (p.chat && mayReply() && state.hello?.features?.includes("chat")) card.append(h("a", { href: `/agent/${p.pane}`, "data-nav": true, class: "button" }, "Answer in the chat"))
   else if (mayType()) card.append(h("a", { href: `/agent/${p.pane}/terminal`, "data-nav": true, class: "button" }, "Answer in the terminal"))
   else card.append(h("p", { class: "hint" }, mayReply() ? "Its choices couldn't be read; answer it at your laptop." : "This device can look but not answer."))
   return card

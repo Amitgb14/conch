@@ -873,6 +873,9 @@ func (g *Gateway) answer(rq *request) (any, *APIError) {
 	if info.State != proto.PaneRunning || info.Agent == nil || info.Agent.State != proto.AgentBlocked {
 		return nil, apiErr(CodeNotWaiting, "the agent in "+req.Pane+" isn't waiting for an answer; nothing was sent")
 	}
+	if info.Chat && len(c.MissingCapabilities([]string{proto.CapChat})) == 0 {
+		return g.chatAnswerChoice(rq, c, info, id, req)
+	}
 	// The screen is read once, and both the question and the keys come
 	// from that one reading.
 	var screen proto.PaneReadResult

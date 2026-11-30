@@ -1,10 +1,15 @@
 package phone
 
 import (
+	"context"
+	"fmt"
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+
+	"crypto/subtle"
 
 	"github.com/Amitgb14/conch/internal/fleet"
 	"github.com/Amitgb14/conch/internal/proto"
@@ -294,4 +299,92 @@ func (g *Gateway) chatPicture(rq *request) (any, *APIError) {
 		return nil, apiErr(CodeTooLarge, name+" grew past "+byteSize(maxPicture)+" while it was read")
 	}
 	return out, nil
+}
+
+// chatWaiting is the oldest item a chat waits on the person for, from
+// the items chat.subscribe gives; nil when it waits on nothing.
+func chatWaiting(items []proto.ChatItem) *proto.ChatItem {
+	for i := range items {
+		it := &items[i]
+		if (it.Approval != nil || it.Question != nil) && it.Answer == nil && it.EndedAs == "" {
+			return it
+		}
+	}
+	return nil
+}
+
+// chatQuestion is a waiting chat's question as the agent list and a push
+// say it: an approval's title and options, or one question's choices. A
+// question of several parts, or several answers, has no buttons: it is
+// answered in the chat. Its ID covers the item and its version, so an
+// answer to one that has since changed is refused.
+func chatQuestion(p proto.PaneInfo, it *proto.ChatItem) *Question {
+	if p.Agent == nil || p.Agent.State != proto.AgentBlocked {
+		return nil
+	}
+	q := &Question{Text: strings.TrimSpace(p.Agent.Message), Choices: []Choice{}}
+	switch {
+	case it == nil:
+	case it.Approval != nil:
+		q.Text = it.Approval.Title
+		for i, o := range it.Approval.Options {
+			q.Choices = append(q.Choices, Choice{Choice: strconv.Itoa(i + 1), Label: o.Label})
+		}
+	case it.Question != nil && len(it.Question.Questions) > 0:
+		first := it.Question.Questions[0]
+		q.Text = first.Question
+		if len(it.Question.Questions) == 1 && !first.Multi {
+			for i, o := range first.Options {
+				q.Choices = append(q.Choices, Choice{Choice: strconv.Itoa(i + 1), Label: o.Label})
+			}
+		}
+	}
+	key := p.ID
+	if it != nil {
+		key += fmt.Sprintf("\x00%s\x00%d", it.ID, it.Ver)
+	}
+	q.ID = questionID(key, p.Agent.Since, q)
+	return q
+}
+
+// chatItems is a chat's items, read and let go, as a list does.
+func chatItems(ctx context.Context, c caller, pane string) ([]proto.ChatItem, error) {
+	var b proto.ChatBatch
+	if err := c.Call(ctx, proto.MethodChatSubscribe, proto.ChatSubscribeParams{ID: pane}, &b); err != nil {
+		return nil, err
+	}
+	_ = c.Call(ctx, proto.MethodChatUnsubscribe, proto.PaneRef{ID: pane}, nil)
+	return b.Items, nil
+}
+
+// chatAnswerChoice answers a waiting chat from the agent list: the
+// question looked up again, refused when it is not the one the phone was
+// shown, and the choice sent as chat.answer rather than keys.
+func (g *Gateway) chatAnswerChoice(rq *request, c caller, info proto.PaneInfo, id string, req AnswerRequest) (any, *APIError) {
+	items, err := chatItems(rq.r.Context(), c, info.ID)
+	if err != nil {
+		return nil, apiErr(CodeServerUnavailable, "the chat couldn't be read: "+err.Error())
+	}
+	it := chatWaiting(items)
+	q := chatQuestion(info, it)
+	if it == nil || subtle.ConstantTimeCompare([]byte(q.ID), []byte(req.QuestionID)) != 1 {
+		return nil, apiErr(CodeQuestionChanged, "the chat in "+req.Pane+" is asking something else now; nothing was sent")
+	}
+	if len(q.Choices) == 0 {
+		return nil, apiErr(CodeNoChoices, "this question is answered in the chat itself")
+	}
+	n, err := strconv.Atoi(req.Choice)
+	if err != nil || n < 1 || n > len(q.Choices) {
+		return nil, apiErr(CodeBadRequest, "the question has no choice "+strconv.Quote(req.Choice))
+	}
+	ans := proto.ChatAnswer{}
+	if it.Approval != nil {
+		ans.Option = it.Approval.Options[n-1].ID
+	} else {
+		ans.Answers = []proto.ChatAskAnswer{{Choices: []string{it.Question.Questions[0].Options[n-1].Label}}}
+	}
+	if err := c.Call(rq.r.Context(), proto.MethodChatAnswer, proto.ChatAnswerParams{ID: info.ID, Item: it.ID, Ver: it.Ver, Answer: ans, By: "phone"}, nil); err != nil {
+		return nil, apiErr(CodeQuestionChanged, "the chat would not take it: "+err.Error())
+	}
+	return AnswerResponse{Pane: id, Sent: true}, nil
 }
