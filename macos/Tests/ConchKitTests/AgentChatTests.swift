@@ -975,3 +975,10 @@ private func step(_ id: String, _ parent: String, _ title: String, _ status: Str
     #expect(marks.map { String(text[$0]) } == ["Retry", "CLOCK", "retry"])
     #expect(chatSearchMarks(text, query: "  ").isEmpty)
 }
+
+@Test func chatFilesAddedOnce() {
+    #expect(chatAddFiles(["/w/a.go"], ["/w/b.go", "/w/a.go", "/w/b.go", "/w/c.png"]) == ["/w/a.go", "/w/b.go", "/w/c.png"])
+    #expect(chatAddFiles([], []) == [])
+    // A folder dropped is not a file to attach.
+    #expect(chatAddFiles([], ["/w/dir/"]) == [])
+}

@@ -1920,3 +1920,11 @@ public func chatSearchMarks(_ text: String, query: String) -> [Range<String.Inde
     }
     return out.sorted { $0.lowerBound < $1.lowerBound }
 }
+
+/// Files put on a message (the + button, a drop): each once, in the order
+/// given, a folder left out.
+public func chatAddFiles(_ existing: [String], _ new: [String]) -> [String] {
+    var out = existing
+    for p in new where !p.hasSuffix("/") && !out.contains(p) { out.append(p) }
+    return out
+}

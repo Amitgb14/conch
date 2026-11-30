@@ -161,3 +161,17 @@ does.
       from its journal, ⌘⏎ beside. The chat's own ⌘F now matches each
       word as Find in Chats does. Live: an open chat and the same chat
       closed and reopened, each at the hit, 1 of 2.*
+
+## Round three: less friction
+
+- [x] **Drop files on a chat**: files and pictures dropped on the
+      conversation go on the next message, as + puts them. *Done
+      2026-11-29: dashed outline saying what will be attached; files by
+      path once each, folders left out (`chatAddFiles`), a picture with no
+      file saved as a paste; a remote chat says why not. Not seen live: a
+      drag cannot be made from the agent session.*
+- [ ] **A chat names itself** from its first message, as a terminal agent
+      names its pane from its task, unless it was named by hand.
+- [ ] **Notified when a chat needs you**: a turn done or an approval
+      waiting while you are elsewhere, as for an agent in a terminal
+      (check, then fix what is missing).

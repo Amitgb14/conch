@@ -1,6 +1,7 @@
 import AppKit
 import ConchKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 // A Chat session (#428): an agent spoken to in its own protocol by
 // `conch chat` in its pane, drawn here as a chat. The server sends every
@@ -769,6 +770,8 @@ struct AgentChatView: View {
     /// The rows there were when the reader scrolled back, and the first
     /// row since: where the "New" divider goes.
     @State private var seen: [String]?
+    /// Files held over the chat, to drop on the next message.
+    @State private var dropping = 0
     @State private var marker: String?
 
     /// The chat reads as a column, as the mock has it, however wide the pane.
@@ -854,6 +857,17 @@ struct AgentChatView: View {
         return VStack(spacing: 0) {
             RaceStrip(store: store, pane: model.key)
             messages(st)
+                .overlay {
+                    if dropping > 0 {
+                        RoundedRectangle(cornerRadius: 12).strokeBorder(Theme.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                            .background(RoundedRectangle(cornerRadius: 12).fill(Theme.accent.opacity(0.06)))
+                            .overlay(Text(model.machine == "local" ? "Drop to attach \(dropping == 1 ? "it" : "\(dropping) files") to your next message"
+                                : "Attaching files reaches an agent on this Mac only, for now")
+                                .font(.ui(size: 14, weight: .medium)).foregroundStyle(Theme.text))
+                            .padding(12).allowsHitTesting(false)
+                    }
+                }
+                .onDrop(of: [.fileURL, .image], delegate: AgentChatDrop(count: $dropping, model: model))
                 .overlay {
                     if let m = model.move, !m.pending { movingCard(m) }
                 }
@@ -1622,7 +1636,7 @@ struct AgentChatView: View {
             panel.canChooseDirectories = false
             panel.directoryURL = store.pane(model.key)?.cwd.map { URL(fileURLWithPath: $0) }
             if panel.runModal() == .OK {
-                model.files += panel.urls.map(\.path).filter { !model.files.contains($0) }
+                model.files = chatAddFiles(model.files, panel.urls.map(\.path))
             }
         } label: {
             Image(systemName: "plus").font(.system(size: 12, weight: .medium)).foregroundStyle(local ? Theme.text2 : Theme.muted.opacity(0.5))
@@ -2894,5 +2908,40 @@ struct SwitchDivider: View {
         .overlay(Capsule().stroke(Theme.spot.opacity(0.45)))
         .fixedSize()
         .help(full ? "" : (item.text ?? ""))
+    }
+}
+
+/// Files and pictures dropped on a chat: on the next message, as + puts
+/// them (a picture with no file saved as a paste is).
+struct AgentChatDrop: DropDelegate {
+    @Binding var count: Int
+    let model: AgentChatSession
+
+    func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [.fileURL, .image]) }
+    func dropEntered(info: DropInfo) { count = max(info.itemProviders(for: [.fileURL, .image]).count, 1) }
+    func dropExited(info: DropInfo) { count = 0 }
+
+    func performDrop(info: DropInfo) -> Bool {
+        count = 0
+        guard model.machine == "local" else {
+            model.note = "Attaching files reaches an agent on this Mac only, for now"
+            return false
+        }
+        let providers = info.itemProviders(for: [.fileURL, .image])
+        for p in providers {
+            if p.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                _ = p.loadObject(ofClass: URL.self) { url, _ in
+                    guard let url else { return }
+                    let path = url.hasDirectoryPath ? url.path + "/" : url.path
+                    Task { @MainActor in model.files = chatAddFiles(model.files, [path]) }
+                }
+            } else if p.canLoadObject(ofClass: NSImage.self) {
+                _ = p.loadObject(ofClass: NSImage.self) { img, _ in
+                    guard let png = (img as? NSImage).flatMap(pngData) else { return }
+                    Task { @MainActor in model.pasteImage(png) }
+                }
+            }
+        }
+        return !providers.isEmpty
     }
 }
