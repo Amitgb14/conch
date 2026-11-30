@@ -161,6 +161,11 @@ enum ChatDrive {
             // ⏎ in Find in Chats
             NotificationCenter.default.post(name: .conchFindInChatsOpen, object: nil)
             return "opened the first hit"
+        case "summary":
+            // what the header's usage line opens
+            guard let chat else { return "no chat" }
+            let s = chatSummary(chat.t.list)
+            return "turns \(s.turns) failed \(s.failed) stopped \(s.stopped) worked \(s.workedMs)ms commands \(s.commands) reads \(s.reads) files \(s.files) +\(s.added) -\(s.removed) context \(s.context ?? 0) cost \(s.cost ?? 0)"
         case "markdown":
             // markdown PATH: the chat as Copy as Markdown gives it, to a file
             guard let chat else { return "no chat" }

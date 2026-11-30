@@ -203,3 +203,11 @@ does.
       its own there): the picture, the CSV, a 6 MB recording. Found on the way: a picture waiting to fetch drew
       nothing, so its fetch never began; and the same file fetched twice
       at once removed itself.*
+- [x] **What a chat has taken**: the header's usage line opens the whole
+      chat's totals. *Done 2026-11-29: turns and how they ended, time
+      worked, commands and reads, files changed (each once, +/−), context
+      now, cost only on an API key (`chatSummary`). Live: a two-turn
+      Claude chat, 2.4s worked, 3% of context, no cost on its plan (the
+      drive's summary; the popover itself is not opened from the agent
+      session).*
+- [ ] **Agent Chat on the phone** (board 15, waiting for review).

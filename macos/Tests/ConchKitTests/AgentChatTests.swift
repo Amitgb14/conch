@@ -993,3 +993,39 @@ private func step(_ id: String, _ parent: String, _ title: String, _ status: Str
     #expect(chatRemoteFetch(ChatMedia(path: "https://e.com/a.png", kind: .image, online: true)) == .never)
     #expect(chatRemoteFetch(ChatMedia(path: "https://i.imgur.com/x", kind: .unknown, online: true)) == .never)
 }
+
+@Test func chatSummaryAddsTheChatUp() {
+    func turn(_ n: Int, ms: Int64, stop: String, cost: Double? = nil, ctx: Double? = nil) -> ChatItem {
+        var e = ChatItem(id: "e\(n)", turn: n, kind: "turn")
+        e.end = ChatTurnEnd(durationMs: ms, cost: cost, stop: stop)
+        e.end?.context = ctx
+        return e
+    }
+    func tool(_ id: String, _ n: Int, _ kind: String) -> ChatItem {
+        var i = ChatItem(id: id, turn: n, kind: "tool")
+        i.tool = ChatToolCall(kind: kind)
+        return i
+    }
+    func diff(_ id: String, _ n: Int, _ path: String, _ a: Int, _ r: Int) -> ChatItem {
+        var i = ChatItem(id: id, turn: n, kind: "diff")
+        i.diff = ChatFileDiff(path: path, added: a, removed: r)
+        return i
+    }
+    var rewound = diff("d9", 3, "gone.go", 9, 9)
+    rewound.meta = ["rewound": "true"]
+    let items = [
+        ChatItem(id: "u1", turn: 1, kind: "user", text: "a"), tool("t1", 1, "execute"), tool("t2", 1, "read"),
+        diff("d1", 1, "a.go", 4, 2), turn(1, ms: 60_000, stop: "done", cost: 0.10, ctx: 0.12),
+        ChatItem(id: "u2", turn: 2, kind: "user", text: "b"), tool("t3", 2, "execute"),
+        diff("d2", 2, "a.go", 1, 1), diff("d3", 2, "b.go", 7, 0), turn(2, ms: 30_000, stop: "failed"),
+        ChatItem(id: "u3", turn: 3, kind: "user", text: "c"), rewound, turn(3, ms: 5_000, stop: "interrupted", cost: 0.05, ctx: 0.2),
+    ]
+    let s = chatSummary(items)
+    #expect(s.turns == 3 && s.failed == 1 && s.stopped == 1)
+    #expect(s.workedMs == 95_000 && s.commands == 2 && s.reads == 1)
+    #expect(s.files == ["a.go", "b.go"] && s.added == 12 && s.removed == 3)
+    #expect(abs((s.cost ?? 0) - 0.15) < 1e-9 && s.context == 0.2)
+    // A chat on a plan says no cost.
+    #expect(chatSummary([turn(1, ms: 1000, stop: "done")]).cost == nil)
+    #expect(chatSummary([]).turns == 0)
+}

@@ -1939,3 +1939,48 @@ public func chatRemoteFetch(_ m: ChatMedia) -> ChatRemoteFetch {
     if m.online { return .never }
     return m.kind == .image ? .auto : .asked
 }
+
+/// What a whole chat has taken: its turns and how they ended, time worked,
+/// commands and reads, the files it changed (each once) and by how much,
+/// what it cost where the agent said (an API key; nil on a plan), and its
+/// context now. What was rewound is left out.
+public struct ChatSummary: Equatable, Sendable {
+    public var turns = 0
+    public var failed = 0
+    public var stopped = 0
+    public var workedMs: Int64 = 0
+    public var commands = 0
+    public var reads = 0
+    public var files: [String] = []
+    public var added = 0
+    public var removed = 0
+    public var cost: Double?
+    public var context: Double?
+}
+
+public func chatSummary(_ items: [ChatItem]) -> ChatSummary {
+    var s = ChatSummary()
+    for it in items where it.meta?["rewound"] != "true" {
+        switch it.kind {
+        case "turn":
+            guard let e = it.end else { continue }
+            s.turns += 1
+            s.workedMs += e.durationMs ?? 0
+            if e.stop == "failed" || e.stop == "agent_ended" { s.failed += 1 }
+            if e.stop == "interrupted" { s.stopped += 1 }
+            if let c = e.cost, c > 0 { s.cost = (s.cost ?? 0) + c }
+            if let c = e.context, c > 0 { s.context = c }
+        case "tool":
+            if it.tool?.kind == "execute" { s.commands += 1 }
+            if it.tool?.kind == "read" { s.reads += 1 }
+        case "diff":
+            guard let d = it.diff else { continue }
+            if !s.files.contains(d.path) { s.files.append(d.path) }
+            s.added += d.added
+            s.removed += d.removed
+        default:
+            break
+        }
+    }
+    return s
+}

@@ -2273,7 +2273,12 @@ struct PaneCard: View {
                 // Its context against the model's window, output and cost,
                 // as the TUI's pane header has them.
                 if store.showCost, let t = p?.agent?.tokens {
-                    Text(tokenSummary(t)).font(.ui(size: 11, design: .monospaced)).foregroundStyle(Theme.muted).lineLimit(1)
+                    if p?.chat == true {
+                        // A chat's: what the whole chat has taken, a click away.
+                        ChatUsageButton(store: store, pane: pane, line: tokenSummary(t))
+                    } else {
+                        Text(tokenSummary(t)).font(.ui(size: 11, design: .monospaced)).foregroundStyle(Theme.muted).lineLimit(1)
+                    }
                 }
                 Spacer()
                 if store.appLook.ports, let ports = p?.listening, !ports.isEmpty {
