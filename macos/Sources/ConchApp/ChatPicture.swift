@@ -133,7 +133,12 @@ struct RemoteChatMedia: View {
             }
         }
         .task(id: media.path) {
-            if case .idle = stage, chatRemoteFetch(media) == .auto { load() }
+            // A picture by itself; anything already fetched this run, as
+            // it is cached and costs nothing to show.
+            if case .idle = stage, chatRemoteFetch(media) == .auto || Store.fetchedMedia.contains(machine + "|" + media.path) { load() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .conchRemoteMediaFetched)) { n in
+            if case .idle = stage, n.object as? String == machine + "|" + media.path { load() }
         }
         .onAppear { if ChatMediaPlayer.drivePlay.remove(media.path) != nil { load() } }
     }

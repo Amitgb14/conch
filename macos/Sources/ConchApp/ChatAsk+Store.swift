@@ -24,6 +24,8 @@ extension Store {
                 try await fetchFile(c, path, to: dest) { done, total in progress(done, total); return true }
                 Store.fetchedMedia.insert(k)
                 ChatPicture.forget(dest.path) // a picture fetched again is read again
+                // Every other place the chat names it shows it too.
+                NotificationCenter.default.post(name: .conchRemoteMediaFetched, object: k)
                 return dest
             }
             Store.fetchingMedia[k] = task
@@ -206,4 +208,9 @@ extension Store {
     @MainActor static var fetchedMedia: Set<String> = []
     /// Fetches under way, so a file named twice is fetched once.
     @MainActor static var fetchingMedia: [String: Task<URL, Error>] = [:]
+}
+
+extension Notification.Name {
+    /// A remote chat's file is in the cache now (machine|path).
+    static let conchRemoteMediaFetched = Notification.Name("conch.remoteMediaFetched")
 }

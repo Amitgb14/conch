@@ -199,6 +199,7 @@ does.
       file named twice; a remote chat's attached pictures the same way.
       Live against a second conch reached through a stand-in ssh: the
       picture under the message and the reply "from fakebox", the CSV's
-      table on Show Here. Found on the way: a picture waiting to fetch drew
+      table on Show Here; then on busybox over the real ssh (in a home of
+      its own there): the picture, the CSV, a 6 MB recording. Found on the way: a picture waiting to fetch drew
       nothing, so its fetch never began; and the same file fetched twice
       at once removed itself.*
