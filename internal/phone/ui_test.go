@@ -161,9 +161,11 @@ func TestUIFiles(t *testing.T) {
 	// ones it can start — Copilot CLI, Cline, Qwen Code and Goose — with
 	// 4.5 KB of logos between them; 176 until the app took the Conch iOS
 	// design's look — tints for each state in both schemes and drawn tab
-	// icons, 2.2 KB.
-	if total > 180<<10 {
-		t.Errorf("the app is %d bytes; keep it under 180 KiB", total)
+	// icons, 2.2 KB; 180 until Chat sessions (#428) were read as their
+	// conversation — messages, runs of work, edits, approvals and questions
+	// as buttons, the queue and Steer — 26 KB of screen and its logic.
+	if total > 208<<10 {
+		t.Errorf("the app is %d bytes; keep it under 208 KiB", total)
 	}
 	if images > 64<<10 {
 		t.Errorf("the icons are %d bytes; keep them under 64 KiB", images)
@@ -276,7 +278,7 @@ func TestUIFiles(t *testing.T) {
 func TestUILogic(t *testing.T) {
 	node := nodetest.Path(t)
 	for _, args := range [][]string{
-		{"--test", "uitest/lib.test.mjs", "uitest/sw.test.mjs"},
+		{"--test", "uitest/lib.test.mjs", "uitest/sw.test.mjs", "uitest/chat.test.mjs"},
 		// The rest has no tests of its own; it must at least parse.
 		{"--check", "ui/app.mjs"},
 		{"--check", "ui/sw.js"},
@@ -461,9 +463,10 @@ func TestUIIsServedDeflated(t *testing.T) {
 		shell, deflated, 100*float64(deflated)/float64(shell), icons)
 	// 48 KiB until the relay and the views for many agents took it to 50;
 	// 52 until the agents' logos (logos.mjs), whose paths barely deflate;
-	// 56 until four more agents' logos.
-	if deflated > 60<<10 {
-		t.Errorf("a phone downloads %d bytes to start the app; keep it under 60 KiB", deflated)
+	// 56 until four more agents' logos; 60 until Chat sessions (#428),
+	// 9 KB served.
+	if deflated > 68<<10 {
+		t.Errorf("a phone downloads %d bytes to start the app; keep it under 68 KiB", deflated)
 	}
 }
 

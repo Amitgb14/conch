@@ -683,3 +683,191 @@ export function onVisibility(visibility, connected, paired) {
   return null
 }
 
+// ---- a Chat session (#428): its conversation, read through /api/chat ----
+
+// chatApply takes a GET /api/chat answer into what the phone holds: items
+// by id, a newer version replacing an older, in the order each first came;
+// another epoch, or a reset, starts again.
+export function chatApply(chat, v) {
+  let c = chat && !v.reset && chat.epoch === v.epoch ? { ...chat, items: { ...chat.items }, order: [...chat.order] }
+    : { epoch: v.epoch, seq: 0, items: {}, order: [], state: chat?.state || null, queue: [] }
+  for (const it of v.items || []) {
+    const old = c.items[it.id]
+    if (old && (it.ver || 0) < (old.ver || 0)) continue
+    if (!old) c.order.push(it.id)
+    c.items[it.id] = it
+  }
+  c.epoch = v.epoch
+  c.seq = Math.max(v.seq || 0, v.reset ? 0 : c.seq || 0)
+  if (v.state) c.state = v.state
+  if (v.queue) c.queue = v.queue
+  return c
+}
+
+// chatList is the items in order.
+export function chatList(c) {
+  return c ? c.order.map((id) => c.items[id]).filter(Boolean) : []
+}
+
+const WORK = new Set(["tool", "reasoning", "subagent"])
+const asks = (i) => i.kind === "approval" || i.kind === "question" || (i.kind === "plan" && i.approval)
+
+// chatWaiting is what waits on the person, oldest first: pinned, not a row.
+export function chatWaiting(items) {
+  return items.filter((i) => asks(i) && !i.answer && !i.ended_as)
+}
+
+function plural(n, one, many) { return n === 1 ? one : many.replace("%d", n) }
+
+// chatWorkLine says a run of work as the Mac's does: "read 2 files · ran 1
+// command · thought once".
+export function chatWorkLine(items) {
+  const asked = items.filter((i) => i.kind === "approval").length
+  items = items.filter((i) => i.kind !== "approval")
+  const k = items.map((i) => i.kind === "reasoning" ? "think" : i.tool?.kind || "")
+  const n = (x) => k.filter((y) => y === x).length
+  const other = k.filter((y) => !["read", "execute", "edit", "search", "fetch", "think"].includes(y)).length
+  const parts = []
+  if (n("read")) parts.push(plural(n("read"), "read 1 file", "read %d files"))
+  if (n("search")) parts.push(plural(n("search"), "searched once", "searched %d times"))
+  if (n("execute")) parts.push(plural(n("execute"), "ran 1 command", "ran %d commands"))
+  if (n("edit")) parts.push(plural(n("edit"), "edited once", "edited %d times"))
+  if (n("fetch")) parts.push(plural(n("fetch"), "fetched once", "fetched %d times"))
+  if (n("think")) parts.push(plural(n("think"), "thought once", "thought %d times"))
+  // One call of a kind of its own says what it was.
+  if (other === 1 && items.length === 1) parts.push(toolName(items[0].tool))
+  else if (other) parts.push(plural(other, "1 other call", "%d other calls"))
+  if (asked) parts.push(plural(asked, "asked once", "asked %d times"))
+  return parts.join(" · ")
+}
+
+// toolName is a tool as a person reads it: an MCP tool's server and verb.
+function toolName(t) {
+  const n = t?.title || t?.name || "a tool"
+  const m = /^mcp__(?:claude_ai_)?(.+?)__(.+)$/.exec(n)
+  return m ? `${m[1].replace(/_/g, " ")} ${m[2].replace(/_/g, " ")}` : n
+}
+
+// chatDuration is how long, as the chat says it: 42s, 3m 12s, 1h 4m.
+export function chatDuration(ms) {
+  const s = Math.round(ms / 1000)
+  if (s < 60) return `${s}s`
+  if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`
+  return `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`
+}
+
+// chatTurnLine is a turn's line: how it ended, how long, its cost on an
+// API key, how much of the context, whether its files are saved.
+export function chatTurnLine(e) {
+  const took = e.duration_ms > 0 ? chatDuration(e.duration_ms) : ""
+  let head
+  switch (e.stop) {
+    case "interrupted": head = took ? `Interrupted after ${took}` : "Interrupted"; break
+    case "failed": head = took ? `Failed after ${took}` : "Failed"; break
+    case "agent_ended": head = "The agent ended" + (took ? ` after ${took}` : ""); break
+    default: head = took ? `Worked for ${took}` : "Done"
+  }
+  if ((e.stop === "failed" || e.stop === "agent_ended") && e.error) head += `: ${e.error}`
+  const parts = [head]
+  if (e.cost > 0) parts.push(`$${e.cost.toFixed(2)}`)
+  if (e.context > 0) parts.push(`${Math.max(1, Math.round(e.context * 100))}% of context`)
+  if (e.checkpoint) parts.push("◆ checkpoint")
+  return parts.join(" · ")
+}
+
+// chatRows is what the phone draws: messages, a line per run of work, an
+// edit's card, the turn's line, notes and settled asks; task lists and
+// what waits are not rows (chatNow, chatWaiting).
+export function chatRows(items) {
+  const rows = []
+  let work = []
+  const flush = () => {
+    if (work.length) rows.push({ kind: "work", id: "work:" + work[0].id, items: work, line: chatWorkLine(work) })
+    work = []
+  }
+  for (const i of items) {
+    if (i.meta?.rewound) continue
+    if (WORK.has(i.kind)) { work.push(i); continue }
+    if (i.kind === "todos") continue
+    if (asks(i) && !i.answer && !i.ended_as) continue
+    // A settled approval is part of the work it let through.
+    if (i.kind === "approval") { work.push(i); continue }
+    flush()
+    switch (i.kind) {
+      case "user": rows.push({ kind: "user", id: i.id, item: i }); break
+      case "assistant": rows.push({ kind: "answer", id: i.id, item: i }); break
+      case "diff": rows.push({ kind: "diff", id: i.id, item: i }); break
+      case "turn": rows.push({ kind: "end", id: i.id, item: i, line: i.end ? chatTurnLine(i.end) : "" }); break
+      case "approval": case "question": case "plan": rows.push({ kind: "ask", id: i.id, item: i }); break
+      default: if (i.text) rows.push({ kind: "note", id: i.id, item: i })
+    }
+  }
+  flush()
+  return rows
+}
+
+// chatNow is what it is doing while it works: a running command and its
+// newest lines, else thinking or writing, and the turn's task list; null
+// when it is not working.
+export function chatNow(items, state) {
+  if (!state || state.state !== "working") return null
+  const turn = items.filter((i) => i.turn === state.turn)
+  const running = [...turn].reverse().find((i) => i.kind === "tool" && i.tool?.status === "running")
+  let doing = "Thinking"
+  let tail = []
+  if (running) {
+    const t = running.tool
+    const title = (t.title || t.name || "a tool").replace(/^Bash /, "")
+    doing = `Running ${title}`
+    tail = (t.output || "").replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "").split("\n").map((l) => l.split("\r").filter(Boolean).pop() || "")
+    while (tail.length && !tail[tail.length - 1].trim()) tail.pop()
+    tail = tail.slice(-6)
+  } else if (turn.some((i) => i.kind === "assistant" && i.partial)) {
+    doing = "Writing"
+  }
+  const todos = [...turn].reverse().find((i) => i.kind === "todos")?.todos || []
+  return { doing, tail, todos }
+}
+
+// chatInline is a line's runs: text, `code`, **bold** and links that are
+// http(s); anything else is text.
+export function chatInline(s) {
+  const out = []
+  const re = /`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g
+  let at = 0
+  for (let m; (m = re.exec(s));) {
+    if (m.index > at) out.push({ t: "text", text: s.slice(at, m.index) })
+    if (m[1] !== undefined) out.push({ t: "code", text: m[1] })
+    else if (m[2] !== undefined) out.push({ t: "strong", text: m[2] })
+    else out.push({ t: "a", text: m[3], href: m[4] })
+    at = re.lastIndex
+  }
+  if (at < s.length) out.push({ t: "text", text: s.slice(at) })
+  return out
+}
+
+// chatMarkdown is an answer's Markdown as blocks the page builds with
+// elements — paragraphs, lists and code — never as HTML.
+export function chatMarkdown(md) {
+  const out = []
+  const lines = (md || "").split("\n")
+  const item = (l) => /^\s*[-*] /.test(l)
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i]
+    if (l.startsWith("```")) {
+      const code = []
+      for (i++; i < lines.length && !lines[i].startsWith("```"); i++) code.push(lines[i])
+      out.push({ t: "pre", text: code.join("\n") })
+    } else if (item(l)) {
+      const li = []
+      for (; i < lines.length && item(lines[i]); i++) li.push(chatInline(lines[i].replace(/^\s*[-*] /, "")))
+      i--
+      out.push({ t: "ul", items: li })
+    } else if (l.trim()) {
+      const para = [l]
+      for (; i + 1 < lines.length && lines[i + 1].trim() && !lines[i + 1].startsWith("```") && !item(lines[i + 1]); i++) para.push(lines[i + 1])
+      out.push({ t: "p", runs: chatInline(para.join("\n")) })
+    }
+  }
+  return out
+}

@@ -11,6 +11,7 @@ import {
   keyFromEvent, withMods, tapModifier, usedModifier, TERMINAL_KEYS, kids, scrollback, olderOffset, wheelSteps, ttyInput,
   markOf, counts, filterPanes, inProject, lastLine, neighbours, swipeTo, projectsOn, replyTargets, FILTERS, QUICK_REPLIES, BROADCASTS, relayWhy, paneRef,
   onVisibility,
+  chatApply, chatList, chatRows, chatNow, chatWaiting, chatMarkdown,
 } from "/lib.mjs"
 import { Tunnel, relayLink, cookieFrom, fingerprint, fromB64url, NO_GATEWAY } from "/tunnel.mjs"
 import { LOGOS } from "/logos.mjs"
@@ -590,7 +591,9 @@ function render() {
     const p = paneOf(r.pane)
     // A terminal has no conversation: it opens on its screen.
     const term = r.view === "terminal" || p?.kind === "terminal"
-    return show(term ? terminalView(r.pane) : chatView(r.pane), {
+    // A Chat session is read as its conversation, where the gateway can.
+    const talk = !term && p?.chat && state.hello.features?.includes("chat")
+    return show(term ? terminalView(r.pane) : talk ? chatSessionView(r.pane) : chatView(r.pane), {
       title: p ? agentLabel(p) : r.pane, sub: withRef(p ? subtitle(p) : "", r.pane),
       copy: paneRef(r.pane, state.machines), back: "/", more: () => paneMenu(r.pane),
     })
@@ -1064,6 +1067,8 @@ function chatView(pane) {
       composer.hidden = true
       return
     }
+    // Opened before the list said it is a chat: open it as one.
+    if (p.chat && state.hello?.features?.includes("chat")) return render()
     $("title").textContent = agentLabel(p)
     $("sub").textContent = withRef(subtitle(p), pane)
     const since = ago(p.since)
@@ -1102,6 +1107,287 @@ function chatView(pane) {
     connected: () => send({ type: "frame.open", pane }),
     socketError: (e) => { if (e?.code !== "not_found") note.textContent = e?.message || "" },
     leave: () => send({ type: "frame.close", pane }),
+  }
+}
+
+// chatSessionView is a Chat session (#428): its conversation as the
+// server keeps it, read through /api/chat — messages, a line for each run
+// of work, edits, each turn's line — what it is doing while it works,
+// what it asks as buttons, and a box that queues or steers.
+function chatSessionView(pane) {
+  let chat = null
+  let busy = false
+  let gone = false
+  let steer = false
+  const nodes = new Map() // row id → { sig, el }
+  const status = h("div", { class: "status" })
+  const list = h("div", { class: "cs-list", role: "log", "aria-live": "polite" })
+  const now = h("div", {})
+  const asks = h("div", {})
+  const queue = h("div", { class: "cs-queue" })
+  const note = h("p", { class: "error", role: "alert" })
+  const say = (m) => { note.textContent = m || "" }
+  const text = h("textarea", { placeholder: "Message…", rows: "1", "aria-label": "Message" })
+  const action = h("button", { class: "send", "aria-label": "Send" }, "↑")
+  const hint = h("p", { class: "hint composer-hint" })
+  const segQ = h("button", { type: "button", class: "on", onclick: () => { steer = false; draw() } }, "Queue")
+  const segS = h("button", { type: "button", onclick: () => { steer = true; draw() } }, "Steer")
+  const seg = h("div", { class: "cs-seg", role: "group", "aria-label": "When it goes" }, segQ, segS)
+  text.addEventListener("input", () => {
+    text.style.height = "auto"
+    text.style.height = Math.min(text.scrollHeight, 160) + "px"
+    draw()
+  })
+  const st = () => chat?.state?.state || ""
+  const composer = h("form", {
+    class: "composer",
+    hidden: !mayReply(),
+    onsubmit: async (ev) => {
+      ev.preventDefault()
+      const body = text.value.trim()
+      const waits = chat ? chatWaiting(chatList(chat)) : []
+      if (!body) {
+        if (st() === "working") await post("/api/chat/stop", { pane })
+        return
+      }
+      // A reason typed while an approval waits is sent with its Deny.
+      const ask = waits.find((i) => i.kind === "approval")
+      if (ask) {
+        const deny = ask.approval.options.find((o) => o.kind?.startsWith("reject")) || ask.approval.options.at(-1)
+        if (await post("/api/chat/answer", { pane, item: ask.id, ver: ask.ver, option: deny.id, reason: body })) clear()
+        return
+      }
+      // Typed while a question waits: its answer, in words.
+      const q = waits.find((i) => i.kind === "question")
+      if (q) {
+        if (await post("/api/chat/answer", { pane, item: q.id, ver: q.ver, answers: q.question.questions.map(() => ({ text: body })) })) clear()
+        return
+      }
+      const dispatch = st() === "working" ? (steer ? "steer" : "queue") : ""
+      const res = await post("/api/chat/send", { pane, text: body, dispatch })
+      if (res) {
+        clear()
+        if (res.done === "queued" && res.why) say(res.why)
+      }
+    },
+  }, hint, h("div", { class: "field" },
+    mayType() ? h("a", { href: `/agent/${pane}/terminal`, "data-nav": true, class: "icon", "aria-label": "Terminal" }, "⌨") : null,
+    text, seg, action))
+  const clear = () => { text.value = ""; text.style.height = "auto"; draw() }
+  const post = async (path, body) => {
+    action.disabled = true
+    say("")
+    try {
+      const r = await api("POST", path, body)
+      fetchNow()
+      return r || {}
+    } catch (err) {
+      say(err.message)
+      return null
+    } finally {
+      draw()
+    }
+  }
+
+  const el = h("section", { class: "chat cs" }, status, list, now, queue, asks, note, composer)
+
+  // Each row is drawn again only when what it shows changed.
+  const rowEl = (r) => {
+    const i = r.item
+    switch (r.kind) {
+      case "user": return h("div", { class: "cs-you" }, i.text || "", i.files?.length ? h("div", { class: "cs-files" }, i.files.map((f) => f.split("/").pop()).join(" · ")) : null)
+      case "answer": return h("div", { class: "cs-ans" }, chatMarkdown(i.text).map(block))
+      case "work": {
+        const failed = r.items.some((x) => x.tool?.status === "failed")
+        const open = h("details", { class: "cs-work" }, h("summary", {}, h("span", { class: failed ? "error" : "cs-ok" }, failed ? "✕" : "✓"), " ", r.line || "worked"))
+        open.addEventListener("toggle", () => {
+          if (open.open && open.children.length === 1) {
+            open.append(...r.items.map((x) => h("div", { class: "cs-step" },
+              x.kind === "reasoning" ? "Thought"
+                : x.approval ? `Asked: ${x.approval.title} — ${x.approval.options.find((o) => o.id === x.answer?.option)?.label || (x.ended_as ? "not answered" : "answered")}${x.answered_by ? ` (${x.answered_by})` : ""}`
+                  : x.tool?.title || x.tool?.name || x.kind,
+              x.tool?.output ? h("pre", {}, x.tool.output.split("\n").slice(-8).join("\n")) : null)))
+          }
+        })
+        return open
+      }
+      case "diff": {
+        const df = i.diff
+        const lines = (df.hunks || []).join("\n").split("\n").filter((l) => /^[+-]/.test(l)).slice(0, 6)
+        return h("div", { class: "cs-card cs-diff" },
+          h("div", { class: "cs-diff-head" }, h("span", { class: "cs-mono" }, df.path.split("/").pop()),
+            h("span", {}, h("span", { class: "cs-add" }, `+${df.added}`), " ", h("span", { class: "cs-del" }, `−${df.removed}`))),
+          lines.map((l) => h("div", { class: l[0] === "+" ? "cs-add" : "cs-del" }, l)))
+      }
+      case "end": return h("div", { class: `cs-line${i.end?.stop === "failed" ? " error" : ""}` }, r.line)
+      case "ask": {
+        const a = i.answer
+        const said = a?.option ? (i.approval?.options.find((o) => o.id === a.option)?.label || a.option)
+          : a?.answers?.map((x) => x.choices?.join(", ") || x.text).join(" · ") || (a?.skipped ? "skipped" : i.ended_as ? "not answered" : "")
+        return h("div", { class: "cs-line" }, `${i.approval?.title || i.question?.questions?.[0]?.question || "Asked"} — ${said}${i.answered_by ? ` (${i.answered_by})` : ""}`)
+      }
+      default: return h("div", { class: "cs-note" }, i.text)
+    }
+  }
+  const runs = (rs) => rs.map((r) => r.t === "text" ? r.text : r.t === "a" ? h("a", { href: r.href, target: "_blank", rel: "noopener" }, r.text) : h(r.t, {}, r.text))
+  const block = (b) => b.t === "pre" ? h("pre", {}, h("code", {}, b.text))
+    : b.t === "ul" ? h("ul", {}, b.items.map((li) => h("li", {}, runs(li)))) : h("p", {}, runs(b.runs))
+  const sig = (r) => r.kind === "work" ? r.items.map((x) => `${x.id}:${x.ver}`).join(",") : `${r.item.id}:${r.item.ver}`
+
+  const askCard = (i) => {
+    const card = h("div", { class: "question" }, h("div", { class: "kicker" }, "Waiting for you"))
+    if (i.kind === "approval" || i.approval) {
+      const ap = i.approval
+      card.append(h("p", { class: "ask" }, ap.title), ap.detail && !ap.title.includes(ap.detail.trim()) ? h("pre", { class: "cs-detail" }, ap.detail) : "")
+      if (!mayReply()) { card.append(h("p", { class: "hint" }, "This device can look but not answer.")); return card }
+      const buttons = ap.options.map((o, n) => h("button", { class: "choice", onclick: async (ev) => {
+        ev.preventDefault()
+        buttons.forEach((b) => { b.disabled = true })
+        if (!await post("/api/chat/answer", { pane, item: i.id, ver: i.ver, option: o.id })) buttons.forEach((b) => { b.disabled = false })
+      } }, h("span", { class: "num" }, String(n + 1)), h("span", { class: "text" }, o.label)))
+      card.append(h("div", { class: "choices" }, buttons), h("p", { class: "hint" }, "or type why below, and it is sent with Deny"))
+      return card
+    }
+    const qs = i.question?.questions || []
+    const chosen = qs.map(() => new Set())
+    const sendBtn = h("button", { class: "button", disabled: true }, "Send answers")
+    const submit = async () => {
+      sendBtn.disabled = true
+      if (!await post("/api/chat/answer", { pane, item: i.id, ver: i.ver, answers: chosen.map((s) => ({ choices: [...s] })) })) sendBtn.disabled = false
+    }
+    // One question with one answer goes at the tap; more wait for Send.
+    const atTap = qs.length === 1 && !qs[0].multi
+    qs.forEach((q, n) => {
+      card.append(h("p", { class: "ask" }, q.question))
+      if (!mayReply()) return
+      const buttons = (q.options || []).map((o, k) => {
+        const b = h("button", { class: "choice", onclick: (ev) => {
+          ev.preventDefault()
+          if (!q.multi) chosen[n].clear()
+          chosen[n].has(o.label) ? chosen[n].delete(o.label) : chosen[n].add(o.label)
+          buttons.forEach((x, j) => x.classList.toggle("chosen", chosen[n].has(q.options[j].label)))
+          if (atTap) { buttons.forEach((x) => { x.disabled = true }); submit(); return }
+          sendBtn.disabled = chosen.some((s) => s.size === 0)
+        } }, h("span", { class: "num" }, String(k + 1)), h("span", { class: "text" }, o.label,
+          o.description ? h("span", { class: "cs-desc" }, o.description) : null))
+        return b
+      })
+      card.append(h("div", { class: "choices" }, buttons))
+    })
+    if (!mayReply()) card.append(h("p", { class: "hint" }, "This device can look but not answer."))
+    else {
+      if (!atTap) { sendBtn.addEventListener("click", (ev) => { ev.preventDefault(); submit() }); card.append(sendBtn) }
+      card.append(h("p", { class: "hint" }, "or type your own answer below"))
+    }
+    return card
+  }
+  let asksShown = ""
+  let nowShown = ""
+  let queueShown = ""
+
+  const draw = () => {
+    const p = paneOf(pane)
+    if (p) {
+      $("title").textContent = agentLabel(p)
+      $("sub").textContent = withRef(subtitle(p), pane)
+    }
+    if (gone) {
+      put(status, h("p", { class: "quiet" }, "This chat has gone: its pane closed."))
+      composer.hidden = true
+      return
+    }
+    const items = chatList(chat)
+    const s = chat?.state
+    put(status, s ? pill(s.state === "blocked" ? "waiting" : s.state === "working" ? "working" : "idle") : h("span", { class: "quiet" }, "Loading…"),
+      s?.label || s?.agent ? h("span", { class: "quiet" }, ` ${s.label || s.agent}${s.model ? " · " + s.model : ""}`) : null,
+      s && !s.attached ? h("span", { class: "error" }, " · not connected to its agent") : null)
+
+    // The conversation, kept to the bottom while the reader is there.
+    const atEnd = window.innerHeight + window.scrollY >= document.body.scrollHeight - 80
+    const rows = chatRows(items)
+    const keep = new Set()
+    const els = rows.map((r) => {
+      keep.add(r.id)
+      const k = sig(r)
+      const had = nodes.get(r.id)
+      if (had && had.sig === k) return had.el
+      const e = rowEl(r)
+      nodes.set(r.id, { sig: k, el: e })
+      return e
+    })
+    for (const id of nodes.keys()) if (!keep.has(id)) nodes.delete(id)
+    if (els.length !== list.children.length || els.some((e, n) => list.children[n] !== e)) list.replaceChildren(...els)
+    if (!rows.length && chat) list.replaceChildren(h("p", { class: "quiet cs-empty" }, "Nothing said yet. Write below to start."))
+
+    const n = chatNow(items, s)
+    const nk = JSON.stringify(n)
+    if (nk !== nowShown) {
+      nowShown = nk
+      now.replaceChildren(n ? h("div", { class: "cs-card cs-now" },
+        h("div", { class: "cs-doing" }, h("span", { class: "cs-spin" }, "✻"), h("b", {}, n.doing)),
+        n.tail.length ? h("pre", { class: "cs-tail" }, n.tail.join("\n")) : null,
+        n.todos.length ? h("div", { class: "cs-todos" }, n.todos.map((t) => h("div", { class: `cs-todo ${t.status}` },
+          t.status === "completed" ? "✓ " : t.status === "in_progress" ? "◐ " : "○ ", h("span", {}, t.text)))) : null) : "")
+    }
+    const q = chat?.queue || []
+    const qk = JSON.stringify(q.map((x) => [x.id, x.text])) + mayReply()
+    if (qk !== queueShown) {
+      queueShown = qk
+      queue.replaceChildren(...q.map((x) => h("div", { class: "cs-card cs-queued" }, h("span", { class: "cs-chip" }, "Queued"), h("span", { class: "cs-qtext" }, x.text),
+        mayReply() ? h("button", { class: "cs-icon", "aria-label": "Change", onclick: () => {
+          const t = prompt("Change the queued message", x.text)
+          if (t !== null && t.trim()) post("/api/chat/queue", { pane, item: x.id, text: t })
+        } }, "✎") : null,
+        mayReply() ? h("button", { class: "cs-icon", "aria-label": "Drop", onclick: () => post("/api/chat/queue", { pane, item: x.id, action: "drop" }) }, "✕") : null)))
+    }
+    const waits = chatWaiting(items)
+    const ak = JSON.stringify(waits.map((x) => [x.id, x.ver])) + mayReply()
+    if (ak !== asksShown) {
+      asksShown = ak
+      asks.replaceChildren(...waits.map(askCard))
+    }
+    if (atEnd && (rows.length || n)) window.scrollTo(0, document.body.scrollHeight)
+
+    composer.hidden = !mayReply()
+    const working = st() === "working"
+    const waiting = waits.length > 0
+    const stop = working && !text.value.trim()
+    seg.hidden = !working || waiting
+    segQ.classList.toggle("on", !steer)
+    segS.classList.toggle("on", steer)
+    action.textContent = stop ? "■" : "↑"
+    action.setAttribute("aria-label", stop ? "Stop" : "Send")
+    action.classList.toggle("stop", stop)
+    action.disabled = !state.online || !chat || (!stop && !text.value.trim())
+    text.placeholder = waits.some((x) => x.kind === "approval") ? "Why not…" : waits.length ? "Your own answer…"
+      : working ? (steer ? "Steer it mid-turn…" : "Queue a message…") : "Message…"
+    hint.textContent = working && !waiting ? (steer ? "Goes into the turn that is running." : "Sent when this turn ends.") : ""
+  }
+
+  // Asked again every second while on screen, and whenever the pane
+  // changes; only what changed since comes back.
+  const fetchNow = async () => {
+    if (busy || gone || !state.online) return
+    busy = true
+    try {
+      const q = chat ? `&epoch=${encodeURIComponent(chat.epoch)}&seq=${chat.seq}` : ""
+      chat = chatApply(chat, await api("GET", `/api/chat?pane=${encodeURIComponent(pane)}${q}`))
+      say("")
+    } catch (err) {
+      if (err.code === "not_found") gone = true
+      else say(err.message)
+    } finally {
+      busy = false
+      draw()
+    }
+  }
+  const timer = setInterval(() => { if (!document.hidden) fetchNow() }, 1000)
+  fetchNow()
+  return {
+    name: "chat", el,
+    update: () => { draw(); fetchNow() },
+    connected: fetchNow,
+    leave: () => clearInterval(timer),
   }
 }
 
