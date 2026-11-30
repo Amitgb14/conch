@@ -196,6 +196,10 @@ struct AgentChatTests {
     #expect(chatFind(rows, "retry") == ["a1"])
     #expect(chatFind(rows, "  ") == [])
     #expect(chatFind(rows, "nothing like it") == [])
+    // Each word, anywhere in the row and in any order, as Find in Chats
+    // matches — so a search opened from there finds what it found.
+    #expect(chatFind(rows, "retry LOGIN") == ["a1"])
+    #expect(chatFind(rows, "login nothing") == [])
 }
 
 @Test func chatNewMarkerIsTheFirstUnseenRow() {
@@ -556,7 +560,10 @@ private func step(_ id: String, _ parent: String, _ title: String, _ status: Str
     }
     let took = Date().timeIntervalSince(start)
     #expect(t.list.count == 5001 && t.list.last?.text?.count == 2000 && t.rows == chatRows(t.list))
-    #expect(took < 2.0, "2000 streamed changes to a 5000-item chat took \(took)s")
+    // 0.02s on an idle machine; the work done whole each time took 50s.
+    // The bound sits far from both, so a machine loaded past a hundred
+    // (seen: 2.2s at load 141) does not fail it and that cost would.
+    #expect(took < 10.0, "2000 streamed changes to a 5000-item chat took \(took)s")
     print("long chat: \(took)s")
 }
 
@@ -950,4 +957,21 @@ private func step(_ id: String, _ parent: String, _ title: String, _ status: Str
     ```
 
     """)
+}
+
+@Test func chatSearchHitsGroupAndMark() throws {
+    let json = #"{"hits":[{"chat":"codex-s2","agent":"codex","turn":1,"item":"t1","kind":"tool","text":"go test -run TestRetry","time":"2026-11-29T15:50:00Z"},{"chat":"claude-s1","pane":"p4","agent":"claude","name":"fix-login-flake","cwd":"/src/api","turn":3,"item":"u3","kind":"user","text":"Check the retry and the clock."},{"chat":"claude-s1","pane":"p4","agent":"claude","turn":4,"item":"a4","kind":"assistant","text":"The Retry waits on the real CLOCK."}],"more":true}"#
+    let r = try conchDecoder().decode(ChatSearchResult.self, from: Data(json.utf8))
+    #expect(r.more == true && r.hits.count == 3)
+    let groups = chatSearchGroups(r.hits, machine: "local")
+    #expect(groups.map(\.chat) == ["codex-s2", "claude-s1"])
+    #expect(groups[1].hits.count == 2 && groups[1].name == "fix-login-flake" && groups[1].pane == "local|p4" && groups[0].pane == nil)
+    #expect(chatSearchWho(r.hits[0], agent: { _ in "Codex" }) == "Codex ran")
+    #expect(chatSearchWho(r.hits[1], agent: { _ in "Claude Code" }) == "you asked")
+    #expect(chatSearchWho(r.hits[2], agent: { _ in "Claude Code" }) == "Claude Code answered")
+    // The words to mark, any case, each place they are.
+    let text = "The Retry waits on the real CLOCK, retry again."
+    let marks = chatSearchMarks(text, query: "retry clock")
+    #expect(marks.map { String(text[$0]) } == ["Retry", "CLOCK", "retry"])
+    #expect(chatSearchMarks(text, query: "  ").isEmpty)
 }

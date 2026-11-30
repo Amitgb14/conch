@@ -112,6 +112,10 @@ enum ChatDrive {
             chat.findOpen = true
             chat.findQuery = arg
             return "find \(arg): \(chat.findHits.count) hits, at \(chat.findAt)"
+        case "findstate":
+            // where find is: its query, its matches, the one shown
+            guard let chat else { return "no chat" }
+            return "find \(chat.findQuery): \(chat.findAt + 1) of \(chat.findHits.count) — \(chat.findCurrent ?? "-")"
         case "findnext":
             chat?.findNext(back: arg == "back")
             return "at \(chat?.findAt ?? -1)"
@@ -148,6 +152,15 @@ enum ChatDrive {
             // what is in the box
             guard let chat else { return "no chat" }
             return "draft: \(chat.draft) files: \(chat.files)"
+        case "findall":
+            // Find in Chats, open; the panel is typed into by the person
+            store.chatSearchSeed = arg
+            store.chatSearchOpen = true
+            return "find in chats: \(arg)"
+        case "findopen":
+            // ⏎ in Find in Chats
+            NotificationCenter.default.post(name: .conchFindInChatsOpen, object: nil)
+            return "opened the first hit"
         case "markdown":
             // markdown PATH: the chat as Copy as Markdown gives it, to a file
             guard let chat else { return "no chat" }

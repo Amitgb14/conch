@@ -944,26 +944,29 @@ public let chatPlanKeep = "keep_planning"
 /// chat steps through. A run of work matches on what each call acted on
 /// and its output; a card on its title, its question or its plan.
 public func chatFind(_ rows: [ChatRow], _ query: String) -> [String] {
-    let q = query.trimmingCharacters(in: .whitespaces)
-    guard !q.isEmpty else { return [] }
-    func has(_ s: String?) -> Bool { (s ?? "").range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
-    return rows.filter { r in
+    // Every word, anywhere in what the row shows, in any order — as Find
+    // in Chats matches, so a search opened from there finds what it found.
+    let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
+    guard !words.isEmpty else { return [] }
+    func texts(_ r: ChatRow) -> [String?] {
         switch r {
-        case .user(let i), .assistant(let i), .note(let i):
-            return has(i.text)
-        case .plan(let i):
-            return has(i.text)
+        case .user(let i), .assistant(let i), .note(let i), .plan(let i):
+            return [i.text]
         case .ask(let i):
-            return has(i.approval?.title) || has(i.approval?.detail) || (i.question?.questions.contains { has($0.question) } ?? false)
+            return [i.approval?.title, i.approval?.detail] + (i.question?.questions.map(\.question) ?? [])
         case .diff(let i):
-            return has(i.diff?.path) || (i.diff?.hunks?.contains { has($0) } ?? false)
+            return [i.diff?.path] + (i.diff?.hunks ?? [])
         case .agents(let g):
-            return g.agents.contains { a in has(a.item.text) || a.steps.contains { has($0.tool?.title) || has($0.tool?.output) } }
+            return g.agents.flatMap { a in [a.item.text] + a.steps.flatMap { [$0.tool?.title, $0.tool?.output] } }
         case .work(let w):
-            return w.items.contains { has($0.tool?.title) || has($0.tool?.output) || has($0.text) }
+            return w.items.flatMap { [$0.tool?.title, $0.tool?.output, $0.text] }
         case .end:
-            return false
+            return []
         }
+    }
+    return rows.filter { r in
+        let all = texts(r).compactMap { $0 }.joined(separator: "\n")
+        return !all.isEmpty && words.allSatisfy { all.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
     }.map(\.id)
 }
 
@@ -1839,4 +1842,81 @@ public func chatMarkdown(_ items: [ChatItem], title: String, agent: (String) -> 
     // One newline at the end, as a file has.
     while out.hasSuffix("\n\n") { out.removeLast() }
     return out
+}
+
+// MARK: - find across every chat (chat.search)
+
+public struct ChatSearchHit: Decodable, Equatable, Sendable, Identifiable {
+    public var chat: String
+    public var pane: String?
+    public var agent: String?
+    public var session: String?
+    public var name: String?
+    public var cwd: String?
+    public var turn: Int
+    public var item: String
+    public var kind: String
+    public var text: String
+    public var time: Date?
+    public var id: String { chat + "#" + item }
+}
+
+public struct ChatSearchResult: Decodable, Sendable {
+    public var hits: [ChatSearchHit]
+    public var more: Bool?
+}
+
+/// One chat's hits, under its name: the machine's pane key where it is
+/// open, nil where it is closed.
+public struct ChatSearchGroup: Identifiable, Sendable {
+    public var chat: String
+    public var machine: String
+    public var pane: String?
+    public var agent: String
+    public var session: String
+    public var name: String?
+    public var cwd: String?
+    public var newest: Date?
+    public var hits: [ChatSearchHit]
+    public var id: String { machine + "|" + chat }
+}
+
+/// Hits by chat, in the order the server gave them (newest chat first).
+public func chatSearchGroups(_ hits: [ChatSearchHit], machine: String) -> [ChatSearchGroup] {
+    var out: [ChatSearchGroup] = []
+    var at: [String: Int] = [:]
+    for h in hits {
+        if let i = at[h.chat] {
+            out[i].hits.append(h)
+            if out[i].name == nil { out[i].name = h.name }
+            if let t = h.time, t > (out[i].newest ?? .distantPast) { out[i].newest = t }
+            continue
+        }
+        at[h.chat] = out.count
+        out.append(ChatSearchGroup(chat: h.chat, machine: machine, pane: h.pane.map { key(machine, $0) }, agent: h.agent ?? "",
+                                   session: h.session ?? "", name: h.name, cwd: h.cwd, newest: h.time, hits: [h]))
+    }
+    return out
+}
+
+/// Who a hit is: "you asked", "Claude Code answered", "Codex ran".
+public func chatSearchWho(_ h: ChatSearchHit, agent: (String) -> String) -> String {
+    switch h.kind {
+    case "user": return "you asked"
+    case "tool": return agent(h.agent ?? "") + " ran"
+    default: return agent(h.agent ?? "") + " answered"
+    }
+}
+
+/// Where the query's words are in text, any case, each place, in order.
+public func chatSearchMarks(_ text: String, query: String) -> [Range<String.Index>] {
+    var out: [Range<String.Index>] = []
+    for w in query.split(whereSeparator: \.isWhitespace) {
+        var from = text.startIndex
+        while let r = text.range(of: w, options: [.caseInsensitive], range: from..<text.endIndex) {
+            out.append(r)
+            from = r.upperBound
+        }
+    }
+    return out.sorted { $0.lowerBound < $1.lowerBound }
 }

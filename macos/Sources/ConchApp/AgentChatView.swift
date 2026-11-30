@@ -91,12 +91,28 @@ final class AgentChatSession: ObservableObject {
     @Published var findOpen = false
     @Published var findQuery = "" {
         didSet {
+            // The bar's field writes the same text back as it appears:
+            // that is no new search, and must not move off the match.
+            guard findQuery != oldValue else { return }
             refind()
             findAt = max(findHits.count - 1, 0) // the newest match first
         }
     }
     @Published private(set) var findHits: [String] = []
     @Published var findAt = 0
+    /// The item find starts at when its bar opens (a hit from Find in
+    /// Chats), rather than the newest match.
+    var findFrom: String?
+
+    /// Which match holds item: its own row, or the run of work it is in.
+    func findIndex(of item: String) -> Int? {
+        findHits.firstIndex { id in
+            id == item || rows.first { $0.id == id }.map { r in
+                if case .work(let w) = r { return w.items.contains { $0.id == item } }
+                return false
+            } == true
+        }
+    }
     private var subscribed = false
     /// Drawn from fixtures (--render-chat): no server to ask.
     var offline = false
@@ -2207,8 +2223,14 @@ struct ChatFindBar: View {
         .shadow(color: .black.opacity(0.1), radius: 6, y: 2)
         .onAppear {
             typing = true
-            // The newest match first, as a terminal's find starts.
-            if !model.findHits.isEmpty { model.findAt = model.findHits.count - 1 }
+            // The newest match first, as a terminal's find starts — or the
+            // one it was opened at.
+            if let id = model.findFrom, let i = model.findIndex(of: id) {
+                model.findAt = i
+            } else if !model.findHits.isEmpty {
+                model.findAt = model.findHits.count - 1
+            }
+            model.findFrom = nil
         }
     }
 

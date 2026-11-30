@@ -421,6 +421,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item("Search…", "k", .command, "palette"),
             item("Go to File…", "p", .command, "goToFile"),
             item("Search in Files…", "f", [.command, .shift], "searchFiles"),
+            item("Find in Chats…", "f", [.command, .shift, .option], "findInChats"),
             item("Edit with Agent…", "i", .command, "editWithAgent"),
             item("Sidebar", "0", .command, "focusSidebar"),
             item("Next Agent Waiting", ".", .command, "nextWaiting"),
@@ -637,6 +638,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case "cycleWindowsBack": cycleWindows(back: true)
         case "settings": self.store.command(cmd)
         case "palette": store.paletteOpen.toggle()
+        case "findInChats": store.chatSearchOpen.toggle()
         case let t where t.hasPrefix("tab"):
             if let n = Int(t.dropFirst(3)) {
                 store.layout.select(n - 1)

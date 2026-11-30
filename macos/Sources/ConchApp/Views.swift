@@ -797,6 +797,9 @@ struct MainView: View {
             if store.paletteOpen {
                 Palette(store: store)
             }
+            if store.chatSearchOpen {
+                ChatSearchPanel(store: store)
+            }
         }
         .background { GeometryReader { g in Color.clear.onAppear { size = g.size }.onChange(of: g.size) { size = $0 } } }
         .sheet(item: $store.taskDraft) { d in TaskSheet(store: store, draft: d) }

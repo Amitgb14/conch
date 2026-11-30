@@ -152,5 +152,12 @@ does.
       the turn's line, notes quoted, steers under the message, rewound
       turns left out). Live: a chat of nine turns with a switch, /clear
       and media exported whole.*
-- [ ] **Find across every chat**: one search over all the chats'
+- [x] **Find across every chat**: one search over all the chats'
       journals, a result opening its chat at the turn (mock first).
+      *Done 2026-11-29 (board 14, approved): Find in Chats ⌥⇧⌘F
+      (⇧⌘F was Search in Files) over chat.search on every machine,
+      grouped by chat, words marked, filtered by project, agent and kind;
+      ⏎ opens the chat with its find on that hit, a closed chat continued
+      from its journal, ⌘⏎ beside. The chat's own ⌘F now matches each
+      word as Find in Chats does. Live: an open chat and the same chat
+      closed and reopened, each at the hit, 1 of 2.*

@@ -164,6 +164,10 @@ final class Store: ObservableObject {
     private var limitSeen: [String: Int] = (UserDefaults.standard.dictionary(forKey: "conch.limitSeen") as? [String: Int]) ?? [:]
     @Published var status: String = "Connecting to conch…"
     @Published var paletteOpen = false
+    /// Find in Chats (⌥⇧⌘F): every chat's journal searched (chat.search).
+    @Published var chatSearchOpen = false
+    /// Words it opens with (the test drive's; a search started elsewhere).
+    @Published var chatSearchSeed = ""
     /// Help → Keyboard Shortcuts and Help → Check conch… on screen.
     @Published var helpOpen = false
     /// The welcome (WelcomeSheet): shown when the app opens until it has
