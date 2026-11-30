@@ -117,3 +117,31 @@ private let answer = #"""
     // Nothing to do is an empty answer, not an error.
     #expect(try JSONDecoder().decode(AgentSyncResult.self, from: Data(#"{"dir":""}"#.utf8)).writes.isEmpty)
 }
+
+/// "Give it to" lists the agents down columns, never across one line
+/// where nine names were cut off at the sheet's edge.
+@Test func agentTickColumnsRunDown() {
+    #expect(agentTickColumns([]) == [])
+    #expect(agentTickColumns(["claude"]) == [["claude"]])
+    // Up to four: one column.
+    #expect(agentTickColumns(["a", "b", "c", "d"]) == [["a", "b", "c", "d"]])
+    // Five: two columns, filled down the first.
+    #expect(agentTickColumns(["a", "b", "c", "d", "e"]) == [["a", "b", "c"], ["d", "e"]])
+    #expect(agentTickColumns(Array("abcdefgh").map(String.init)) == [["a", "b", "c", "d"], ["e", "f", "g", "h"]])
+    // The nine supported agents: three by three.
+    let nine = ["claude", "codex", "gemini", "opencode", "devin", "copilot", "cline", "qwen", "goose"]
+    #expect(agentTickColumns(nine) == [["claude", "codex", "gemini"], ["opencode", "devin", "copilot"], ["cline", "qwen", "goose"]])
+    // More never makes a fourth column; the columns grow instead.
+    let twenty = (1...20).map { "a\($0)" }
+    let cols = agentTickColumns(twenty)
+    #expect(cols.count == 3)
+    #expect(cols.flatMap { $0 } == twenty)
+    #expect(cols.map(\.count) == [7, 7, 6])
+}
+
+/// Every supported agent is ticked by the name people know it by.
+@Test func agentTickNames() {
+    #expect(agentTitle("copilot") == "Copilot CLI")
+    #expect(agentTitle("goose") == "Goose")
+    #expect(agentTitle("mine") == "mine")
+}
