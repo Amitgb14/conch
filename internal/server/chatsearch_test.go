@@ -93,3 +93,30 @@ func stringsRepeat(s string, n int) string {
 	}
 	return out
 }
+
+// A chat's title, from its first message as a terminal agent's comes from
+// its task: the first line, cut at a word; a slash command or nothing is
+// no title.
+func TestChatTitle(t *testing.T) {
+	for in, want := range map[string]string{
+		"Fix the flaky login test":                      "Fix the flaky login test",
+		"  fix the\n\nlogin test\nand more lines here ": "fix the",
+		"Why does the login retry still fail on CI when every other test in the auth package passes?": "Why does the login retry still fail on CI when…",
+		"/clear":       "",
+		"/compact now": "",
+		"   ":          "",
+		"":             "",
+	} {
+		if got := chatTitle(in); got != want {
+			t.Errorf("chatTitle(%q) = %q, want %q", in, got, want)
+		}
+	}
+	items := []proto.ChatItem{
+		{Kind: proto.ChatKindUser, Turn: 1, Text: "/clear"},
+		{Kind: proto.ChatKindUser, Turn: 2, Text: "also docs", Meta: map[string]string{"steer": "true"}},
+		{Kind: proto.ChatKindUser, Turn: 2, Text: "Add a health check"},
+	}
+	if got := firstChatTitle(items); got != "Add a health check" {
+		t.Fatalf("first title %q", got)
+	}
+}

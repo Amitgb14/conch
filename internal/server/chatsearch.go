@@ -235,3 +235,64 @@ func snippet(text, word string) string {
 	}
 	return s
 }
+
+// chatTitleMax is how long a chat's title from its first message may be.
+const chatTitleMax = 48
+
+// chatTitle is what a chat is called by its first message: its first line,
+// cut at a word; "" for a slash command or nothing.
+func chatTitle(text string) string {
+	line := ""
+	for _, l := range strings.Split(text, "\n") {
+		if l = strings.Join(strings.Fields(l), " "); l != "" {
+			line = l
+			break
+		}
+	}
+	if line == "" || strings.HasPrefix(line, "/") {
+		return ""
+	}
+	if utf8.RuneCountInString(line) <= chatTitleMax {
+		return line
+	}
+	r := []rune(line)[:chatTitleMax]
+	cut := string(r)
+	if i := strings.LastIndex(cut, " "); i > chatTitleMax/2 {
+		cut = cut[:i]
+	}
+	return strings.TrimRight(cut, " ,.;:") + "…"
+}
+
+// firstChatTitle is the title the first message of items gives, steers
+// and slash commands passed over.
+func firstChatTitle(items []proto.ChatItem) string {
+	for _, it := range items {
+		if it.Kind != proto.ChatKindUser || it.Turn < 1 || it.Meta["steer"] != "" || it.Meta["rewound"] != "" {
+			continue
+		}
+		if t := chatTitle(it.Text); t != "" {
+			return t
+		}
+	}
+	return ""
+}
+
+// titleChat gives pane id's chat its title, when it has none yet, and says
+// so to the clients.
+func (s *Server) titleChat(id, title string) {
+	if title == "" {
+		return
+	}
+	e, perr := s.get(id)
+	if perr != nil {
+		return
+	}
+	e.mu.Lock()
+	if e.chatTitle != "" {
+		e.mu.Unlock()
+		return
+	}
+	e.chatTitle = title
+	e.mu.Unlock()
+	s.broadcast(proto.EventPaneUpdated, e.info())
+}

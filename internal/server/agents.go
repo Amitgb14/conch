@@ -121,6 +121,9 @@ type entry struct {
 	continuing bool
 	// chatRace is the chat answering the same question (chat.ask).
 	chatRace *proto.ChatRace
+	// chatTitle is a chat's title from its first message: what a terminal
+	// agent's own title is to its pane (chatsearch.go).
+	chatTitle string
 	// agentArgs are the flags its agent was started with, as the person
 	// (or a switch back) gave them: a switch away keeps their model and
 	// effort for the way back. Set at start, carried through a reload.
@@ -156,6 +159,9 @@ func (e *entry) info() proto.PaneInfo {
 	if e.chatRace != nil {
 		cr := *e.chatRace
 		info.ChatRace = &cr
+	}
+	if info.Title == "" && e.chatTitle != "" {
+		info.Title = e.chatTitle
 	}
 	turns := e.turns
 	subs := append([]proto.Subagent(nil), e.subagents.list...)

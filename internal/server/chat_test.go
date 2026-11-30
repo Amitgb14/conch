@@ -863,9 +863,11 @@ func TestChatAskAnotherAgent(t *testing.T) {
 		t.Fatalf("not a branch of its own: %s %s", other.Cwd, other.Branch)
 	}
 	// This chat names it back.
-	var list []proto.PaneInfo
-	chatCall(t, c, proto.MethodPaneList, nil, &list)
-	for _, p := range list {
+	var list proto.PaneList
+	if err := chatCall(t, c, proto.MethodPaneList, nil, &list); err != nil || len(list.Panes) == 0 {
+		t.Fatalf("pane.list: %v %+v", err, list)
+	}
+	for _, p := range list.Panes {
 		if p.ID == info.ID && (p.ChatRace == nil || p.ChatRace.With != other.ID) {
 			t.Fatalf("the asking chat does not name the other: %+v", p.ChatRace)
 		}
@@ -901,4 +903,45 @@ func TestChatAskAnotherAgent(t *testing.T) {
 	if n, ok := o.find(func(it proto.ChatItem) bool { return it.Kind == proto.ChatKindNote && it.Meta["asked"] == "true" }); !ok || !strings.Contains(n.Text, "Claude Code") {
 		t.Fatalf("no note: %+v", n)
 	}
+}
+
+// A chat is shown by its first message, as a terminal agent is by its task,
+// until it is named by hand.
+func TestChatTitledByItsFirstMessage(t *testing.T) {
+	fake := buildTool(t, "claudefake")
+	c, _, cwd := chatServer(t)
+	bin := filepath.Join(os.Getenv("HOME"), ".local", "bin")
+	os.MkdirAll(bin, 0o700)
+	b, _ := os.ReadFile(fake)
+	os.WriteFile(filepath.Join(bin, "claude"), b, 0o700)
+	var info proto.PaneInfo
+	if err := chatCall(t, c, proto.MethodPaneCreate, proto.PaneCreateParams{Agent: "claude", Chat: true, Cwd: cwd}, &info); err != nil {
+		t.Fatal(err)
+	}
+	v := subscribeChat(t, c, info.ID)
+	waitChat(t, "the host", func() bool { return v.st().Attached && v.st().State == proto.ChatIdle })
+	title := func() string {
+		var list proto.PaneList
+		chatCall(t, c, proto.MethodPaneList, nil, &list)
+		for _, p := range list.Panes {
+			if p.ID == info.ID {
+				return p.DisplayName()
+			}
+		}
+		return ""
+	}
+	chatCall(t, c, proto.MethodChatSend, proto.ChatSendParams{ID: info.ID, Text: "hello there, fix the login test"}, nil)
+	defer func() {
+		if t.Failed() {
+			var list proto.PaneList
+			chatCall(t, c, proto.MethodPaneList, nil, &list)
+			for _, p := range list.Panes {
+				t.Logf("%s name=%q title=%q custom=%v", p.ID, p.Name, p.Title, p.CustomName)
+			}
+		}
+	}()
+	waitChat(t, "the title", func() bool { return title() == "hello there, fix the login test" })
+	// Named by hand: that name, not the message.
+	chatCall(t, c, proto.MethodPaneRename, proto.PaneRenameParams{ID: info.ID, Name: "mine"}, nil)
+	waitChat(t, "the name given", func() bool { return title() == "mine" })
 }

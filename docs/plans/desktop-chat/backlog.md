@@ -170,8 +170,14 @@ does.
       path once each, folders left out (`chatAddFiles`), a picture with no
       file saved as a paste; a remote chat says why not. Not seen live: a
       drag cannot be made from the agent session.*
-- [ ] **A chat names itself** from its first message, as a terminal agent
-      names its pane from its task, unless it was named by hand.
+- [x] **A chat names itself** from its first message, as a terminal agent
+      names its pane from its task, unless it was named by hand. *Done
+      2026-11-29: the server titles a chat pane from its first message
+      (`chatTitle`: first line, cut at a word near 48, a slash command no
+      title), again from its journal after a reload; a rename wins, as it
+      does over a terminal agent's title. Live: an unnamed Claude chat
+      shown in the tree by its message. Found: two chat tests read
+      pane.list as a bare list and checked nothing; fixed.*
 - [ ] **Notified when a chat needs you**: a turn done or an approval
       waiting while you are elsewhere, as for an agent in a terminal
       (check, then fix what is missing).

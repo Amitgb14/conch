@@ -333,6 +333,8 @@ func (s *Server) chatHostAttach(c *client, p proto.ChatHostAttachParams) (proto.
 	e.mu.Unlock()
 	name := e.info().DisplayName() // before the room's lock: e's is taken first elsewhere
 	r := s.chats.room(p.ID, true)
+	title := ""
+	defer func() { s.titleChat(p.ID, title) }() // after the room's lock, as in chatHostEvent
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	key := attachJournal(p)
@@ -380,6 +382,11 @@ func (s *Server) chatHostAttach(c *client, p proto.ChatHostAttachParams) (proto.
 	}
 	r.state = p.State
 	r.state.Attached, r.state.Paused, r.state.PausedWhy = true, paused, why
+	if r.j != nil {
+		// A chat again after a reload, or continued: titled by its journal.
+		items, _ := r.j.Since("", 0)
+		title = firstChatTitle(items)
+	}
 	if r.key != "" {
 		// What this chat is, for finding it again once it is closed.
 		s.chats.noteIndex(r.key, chatIndexEntry{Agent: p.State.Agent, Session: p.State.Session, Cwd: e.dir, Name: name})
@@ -414,11 +421,16 @@ func (s *Server) chatHostEvent(c *client, p proto.ChatHostEventParams) *proto.Er
 	if r == nil || c.paneID() != p.ID {
 		return proto.Errorf(proto.ErrOutOfScope, "only the program in %s may speak for its chat", p.ID)
 	}
+	// The chat's title from its first message, given once the room is let
+	// go: the entry's lock is not taken under the room's.
+	title := ""
+	defer func() { s.titleChat(p.ID, title) }()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.host != c {
 		return proto.Errorf(proto.ErrBadRequest, "attach first")
 	}
+	title = firstChatTitle(p.Items)
 	var items []proto.ChatItem
 	for _, it := range p.Items {
 		if r.j == nil {
