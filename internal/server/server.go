@@ -2348,6 +2348,7 @@ func (s *Server) startTaskOnce(tp proto.TaskCreateParams) (proto.PaneInfo, strin
 		Agent:   tp.Agent,
 		Account: tp.Account,
 		Prompt:  tp.Prompt + s.shipNote(p.id),
+		Chat:    tp.Chat,
 		Cwd:     path,
 		Cols:    tp.Cols,
 		Rows:    tp.Rows,

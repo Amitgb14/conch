@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -944,4 +945,65 @@ func TestChatTitledByItsFirstMessage(t *testing.T) {
 	// Named by hand: that name, not the message.
 	chatCall(t, c, proto.MethodPaneRename, proto.PaneRenameParams{ID: info.ID, Name: "mine"}, nil)
 	waitChat(t, "the name given", func() bool { return title() == "mine" })
+}
+
+// A task can start as a Chat session (chat.task.v1): on its own branch,
+// its prompt the chat's first message, answered there.
+func TestTaskAsChat(t *testing.T) {
+	c, _, cwd := chatServer(t)
+	gitRepo(t, cwd, map[string]string{"a.txt": "a\n"})
+	var proj proto.ProjectInfo
+	if err := chatCall(t, c, proto.MethodProjectAdd, proto.ProjectAddParams{Path: cwd}, &proj); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(proto.Capabilities, proto.CapChatTask) {
+		t.Fatal("chat.task.v1 not announced")
+	}
+	var info proto.PaneInfo
+	if err := chatCall(t, c, proto.MethodTaskCreate, proto.TaskCreateParams{ProjectID: proj.ID, Prompt: "hello", Agent: "fake", Chat: true, Branch: "chat-task", Cols: 80, Rows: 20}, &info); err != nil {
+		t.Fatal(err)
+	}
+	if !info.Chat || info.Branch != "chat-task" {
+		t.Fatalf("the task's pane: chat=%v branch=%q", info.Chat, info.Branch)
+	}
+	v := subscribeChat(t, c, info.ID)
+	waitChat(t, "the task answered in the chat", func() bool {
+		_, you := v.find(func(it proto.ChatItem) bool {
+			return it.Kind == proto.ChatKindUser && strings.HasPrefix(it.Text, "hello")
+		})
+		_, answered := v.find(func(it proto.ChatItem) bool {
+			return it.Kind == proto.ChatKindAssistant && strings.HasPrefix(it.Text, "Hello, world")
+		})
+		return you && answered
+	})
+}
+
+// A message queued to a new chat before its agent is up — the phone's
+// first message with its attachments — is sent once it is, not held as
+// if conch chat had started again.
+func TestChatFirstMessageQueuedBeforeTheHost(t *testing.T) {
+	c, _, cwd := chatServer(t)
+	var info proto.PaneInfo
+	if err := chatCall(t, c, proto.MethodPaneCreate, proto.PaneCreateParams{Agent: "fake", Chat: true, Cwd: cwd, Cols: 80, Rows: 20}, &info); err != nil {
+		t.Fatal(err)
+	}
+	var res proto.ChatSendResult
+	if err := chatCall(t, c, proto.MethodChatSend, proto.ChatSendParams{ID: info.ID, Text: "hello", Dispatch: proto.ChatDispatchQueue}, &res); err != nil {
+		t.Fatal(err)
+	}
+	v := subscribeChat(t, c, info.ID)
+	defer func() {
+		if t.Failed() {
+			t.Logf("state %+v queue %+v items %d", v.st(), v.q(), 0)
+		}
+	}()
+	waitChat(t, "the first message answered", func() bool {
+		_, ok := v.find(func(it proto.ChatItem) bool {
+			return it.Kind == proto.ChatKindAssistant && strings.HasPrefix(it.Text, "Hello, world")
+		})
+		return ok
+	})
+	if st := v.st(); st.Paused {
+		t.Errorf("paused: %s", st.PausedWhy)
+	}
 }

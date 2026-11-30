@@ -46,13 +46,16 @@ type chatHub struct {
 type chatRoom struct {
 	pane string
 
-	mu    sync.Mutex
-	key   string // agent and session: the journal's name
-	j     *chat.Journal
-	host  *client
-	state proto.ChatState
-	queue []proto.ChatQueued
-	subs  map[*client]bool
+	mu   sync.Mutex
+	key  string // agent and session: the journal's name
+	j    *chat.Journal
+	host *client
+	// hosted is set once a host has attached in this server's life: one
+	// attaching after it is a host started again.
+	hosted bool
+	state  proto.ChatState
+	queue  []proto.ChatQueued
+	subs   map[*client]bool
 	// sentAt is the turn the host was at when a message was last handed
 	// to it, until it reports the turn that message began: the room is
 	// busy meanwhile, so a second message is not sent on top.
@@ -338,7 +341,7 @@ func (s *Server) chatHostAttach(c *client, p proto.ChatHostAttachParams) (proto.
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	key := attachJournal(p)
-	switched, seeded := false, false
+	switched, seeded, queueKept := false, false, false
 	if p.State.Session != "" && key != r.key {
 		switched = true
 		if r.j != nil {
@@ -363,6 +366,7 @@ func (s *Server) chatHostAttach(c *client, p proto.ChatHostAttachParams) (proto.
 		}
 		var q savedQueue
 		if b, err := os.ReadFile(r.queuePath()); err == nil && json.Unmarshal(b, &q) == nil {
+			queueKept = true
 			r.queue = q.Queue
 			r.state.Paused, r.state.PausedWhy = q.Paused, q.PausedWhy
 		} else if seeded {
@@ -391,13 +395,17 @@ func (s *Server) chatHostAttach(c *client, p proto.ChatHostAttachParams) (proto.
 		// What this chat is, for finding it again once it is closed.
 		s.chats.noteIndex(r.key, chatIndexEntry{Agent: p.State.Agent, Session: p.State.Session, Cwd: e.dir, Name: name})
 	}
+	hostedBefore := r.hosted
 	r.host = c
+	r.hosted = true
 	r.cwd = e.dir
 	if p.Fresh {
 		r.sent = false
 		// A host started again after a crash or a reload waits to be told
-		// to go on; one started by a switch carries on with the queue.
-		if !seeded {
+		// to go on; one started by a switch carries on with the queue, and
+		// so does a chat's first host with what was queued for it before
+		// it was up (a first message sent with its attachments).
+		if !seeded && (hostedBefore || queueKept) {
 			r.pauseLocked("conch chat started again")
 		}
 	}

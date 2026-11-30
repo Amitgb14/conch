@@ -24,6 +24,11 @@ const CapChatAsk = "chat.ask.v1"
 // CapChatSearch is chat.search: every chat's journal searched.
 const CapChatSearch = "chat.search.v1"
 
+// CapChatTask is task.create's Chat: a task started as a Chat session.
+// An older server ignores the field and starts a terminal, so a client
+// asks first.
+const CapChatTask = "chat.task.v1"
+
 const (
 	// MethodChatSubscribe sends the chat's items (all of them, or those
 	// changed since Seq of Epoch) and then chat.batch events.
