@@ -178,6 +178,13 @@ does.
       does over a terminal agent's title. Live: an unnamed Claude chat
       shown in the tree by its message. Found: two chat tests read
       pane.list as a bare list and checked nothing; fixed.*
-- [ ] **Notified when a chat needs you**: a turn done or an approval
+- [x] **Notified when a chat needs you**: a turn done or an approval
       waiting while you are elsewhere, as for an agent in a terminal
-      (check, then fix what is missing).
+      (check, then fix what is missing). *Checked 2026-11-29, nothing
+      missing: a chat's host reports blocked (with the ask's title), done
+      and error over OSC 7501 like any program; done is idle with nobody
+      watching, and only the chat on screen holds a terminal attached —
+      so a chat in another tab went working → done live (Claude Code,
+      haiku), which is what posts the notification and badges the Dock.
+      The notification itself goes to the desktop and is not seen from
+      the agent session.*
