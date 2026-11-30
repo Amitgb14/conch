@@ -164,9 +164,10 @@ func TestUIFiles(t *testing.T) {
 	// icons, 2.2 KB; 180 until Chat sessions (#428) were read as their
 	// conversation — messages, runs of work, edits, approvals and questions
 	// as buttons, the queue and Steer — 26 KB of screen and its logic;
-	// 208 until a reply's pictures, their viewer and finding them, 5 KB.
-	if total > 212<<10 {
-		t.Errorf("the app is %d bytes; keep it under 212 KiB", total)
+	// 208 until a reply's pictures, their viewer and finding them, 5 KB;
+	// 212 until attachments (📎, sent as base64) and New's Open as Chat.
+	if total > 216<<10 {
+		t.Errorf("the app is %d bytes; keep it under 216 KiB", total)
 	}
 	if images > 64<<10 {
 		t.Errorf("the icons are %d bytes; keep them under 64 KiB", images)
@@ -267,7 +268,7 @@ func TestUIFiles(t *testing.T) {
 		}
 	}
 	for _, m := range regexp.MustCompile(`type: "([a-z.]+)"`).FindAllStringSubmatch(string(app), -1) {
-		if _, ok := socketNeeds[m[1]]; !ok && m[1] != "button" && m[1] != "checkbox" {
+		if _, ok := socketNeeds[m[1]]; !ok && m[1] != "button" && m[1] != "checkbox" && m[1] != "file" {
 			t.Errorf("app.mjs sends %q, which isn't a socket message", m[1])
 		}
 	}
@@ -465,9 +466,9 @@ func TestUIIsServedDeflated(t *testing.T) {
 	// 48 KiB until the relay and the views for many agents took it to 50;
 	// 52 until the agents' logos (logos.mjs), whose paths barely deflate;
 	// 56 until four more agents' logos; 60 until Chat sessions (#428),
-	// 9 KB served.
-	if deflated > 68<<10 {
-		t.Errorf("a phone downloads %d bytes to start the app; keep it under 68 KiB", deflated)
+	// 9 KB served; 68 until attachments and New's Open as Chat.
+	if deflated > 70<<10 {
+		t.Errorf("a phone downloads %d bytes to start the app; keep it under 70 KiB", deflated)
 	}
 }
 

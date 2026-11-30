@@ -119,13 +119,13 @@ class APIError extends Error {
   }
 }
 
-async function api(method, path, body) {
+async function api(method, path, body, raw = false) {
   const headers = {}
-  if (body !== undefined) headers["Content-Type"] = "application/json"
+  if (body !== undefined) headers["Content-Type"] = raw ? "text/plain" : "application/json"
   if (method !== "GET" && state.hello) headers["X-CSRF-Token"] = state.hello.csrf_token
   let res
   try {
-    const payload = body === undefined ? undefined : JSON.stringify(body)
+    const payload = body === undefined || raw ? body : JSON.stringify(body)
     res = relay
       ? await relayFetch(method, path, headers, payload)
       : await fetch(path, { method, headers, credentials: "same-origin", body: payload })
@@ -1135,6 +1135,7 @@ function chatSessionView(pane) {
   const segQ = h("button", { type: "button", class: "on", onclick: () => { steer = false; draw() } }, "Queue")
   const segS = h("button", { type: "button", onclick: () => { steer = true; draw() } }, "Steer")
   const seg = h("div", { class: "cs-seg", role: "group", "aria-label": "When it goes" }, segQ, segS)
+  const att = attacher(() => draw())
   text.addEventListener("input", () => {
     text.style.height = "auto"
     text.style.height = Math.min(text.scrollHeight, 160) + "px"
@@ -1146,8 +1147,9 @@ function chatSessionView(pane) {
     hidden: !mayReply(),
     onsubmit: async (ev) => {
       ev.preventDefault()
-      const body = text.value.trim()
+      let body = text.value.trim()
       const waits = chat ? chatWaiting(chatList(chat)) : []
+      if (!body && att.files.length && !waits.length) body = "See the attached files."
       if (!body) {
         if (st() === "working") await post("/api/chat/stop", { pane })
         return
@@ -1166,15 +1168,20 @@ function chatSessionView(pane) {
         return
       }
       const dispatch = st() === "working" ? (steer ? "steer" : "queue") : ""
-      const res = await post("/api/chat/send", { pane, text: body, dispatch })
+      let files
+      if (att.files.length) {
+        try { files = await upload(att.files, { pane }) } catch (err) { say(err.message); return }
+      }
+      const res = await post("/api/chat/send", { pane, text: body, dispatch, files })
       if (res) {
+        att.clear()
         clear()
         if (res.done === "queued" && res.why) say(res.why)
       }
     },
-  }, hint, h("div", { class: "field" },
+  }, hint, att.list, h("div", { class: "field" },
     mayType() ? h("a", { href: `/agent/${pane}/terminal`, "data-nav": true, class: "icon", "aria-label": "Terminal" }, "⌨") : null,
-    text, seg, action))
+    att.button, att.input, text, seg, action))
   const clear = () => { text.value = ""; text.style.height = "auto"; draw() }
   const post = async (path, body) => {
     action.disabled = true
@@ -1401,14 +1408,14 @@ function chatSessionView(pane) {
     composer.hidden = !mayReply()
     const working = st() === "working"
     const waiting = waits.length > 0
-    const stop = working && !text.value.trim()
+    const stop = working && !text.value.trim() && !att.files.length
     seg.hidden = !working || waiting
     segQ.classList.toggle("on", !steer)
     segS.classList.toggle("on", steer)
     action.textContent = stop ? "■" : "↑"
     action.setAttribute("aria-label", stop ? "Stop" : "Send")
     action.classList.toggle("stop", stop)
-    action.disabled = !state.online || !chat || (!stop && !text.value.trim())
+    action.disabled = !state.online || !chat || (!stop && !text.value.trim() && !(att.files.length && !waiting))
     text.placeholder = waits.some((x) => x.kind === "approval") ? "Why not…" : waits.length ? "Your own answer…"
       : working ? (steer ? "Steer it mid-turn…" : "Queue a message…") : "Message…"
     hint.textContent = working && !waiting ? (steer ? "Goes into the turn that is running." : "Sent when this turn ends.") : ""
@@ -1851,6 +1858,38 @@ async function copyRef(ref) {
 
 // openNew is ＋: a task (branch, worktree and agent), an agent here, or a
 // terminal.
+// upload sends files to where an agent will read them — a pane's folder
+// (pane), or before one starts a project's or the home folder on a
+// machine — as base64, which crosses the relay too; their paths, in order.
+async function upload(files, where) {
+  const out = []
+  for (const f of files) {
+    if (relay && f.size > 6e6) throw new Error(`${f.name} is over 6 MB, the most that goes through the relay`)
+    const data = await new Promise((ok, bad) => {
+      const r = new FileReader()
+      r.onload = () => ok(String(r.result).replace(/^[^,]*,/, ""))
+      r.onerror = () => bad(r.error)
+      r.readAsDataURL(f)
+    })
+    const q = new URLSearchParams({ ...where, name: f.name, enc: "base64" })
+    out.push((await api("POST", `/api/attach?${q}`, data, true)).path)
+  }
+  return out
+}
+
+// attacher is a 📎 button and the files chosen with it, each with ✕.
+function attacher(changed = () => {}) {
+  const files = []
+  const list = h("div", { class: "att-list" })
+  const draw = () => changed(put(list, files.map((f, i) => h("span", { class: "att" }, f.name,
+    h("button", { type: "button", "aria-label": `Remove ${f.name}`, onclick: () => { files.splice(i, 1); draw() } }, "✕")))))
+  const input = h("input", { type: "file", multiple: true, hidden: true, onchange: () => { files.push(...input.files); input.value = ""; draw() } })
+  const button = h("button", { type: "button", class: "icon att-add", "aria-label": "Attach files", onclick: () => input.click() }, "📎")
+  return { files, list, button, input, clear: () => { files.length = 0; draw() } }
+}
+
+const OPEN_AS = "conch.openas"
+
 function openNew(kind = "task") {
   const err = h("p", { class: "error", role: "alert" })
   const tabs = [["task", "Task"], ["agent", "Agent"], ["terminal", "Terminal"]]
@@ -1873,11 +1912,35 @@ function openNew(kind = "task") {
   let tries = 1
   const triesRow = h("div", { class: "segmented tries" })
   const drawTries = () => put(triesRow, [1, 2, 3].map((n) => h("button", { type: "button", class: n === tries ? "on" : "",
-    onclick: () => { tries = n; drawTries(); go.textContent = n > 1 ? `Start ${n} tries` : "Start task" } }, String(n))))
+    onclick: () => { tries = n; drawTries(); drawAs() } }, String(n))))
   drawTries()
   const name = h("input", { maxlength: "64", placeholder: "optional", "aria-label": "Name" })
   const prompt = h("textarea", { rows: "4", placeholder: kind === "task" ? "What should it do?" : "Its first message (optional)", "aria-label": "Prompt" })
-  const go = h("button", { class: "primary wide" }, kind === "task" ? "Start task" : kind === "agent" ? "Start agent" : "Open terminal")
+  const go = h("button", { class: "primary wide" })
+  // Open as a Chat session or a terminal, remembered on this phone; where
+  // the machine's conch cannot, Chat is greyed and says why.
+  let chat = false
+  try { chat = localStorage.getItem(OPEN_AS) === "chat" } catch { /* private mode */ }
+  const asRow = h("div", { class: "segmented" })
+  const asWhy = h("p", { class: "hint" })
+  const att = attacher()
+  const drawAs = () => {
+    const m = state.machines.find((x) => x.id === (machine.value || "local")) || state.machines[0]
+    const can = kind === "task" ? m?.chat_tasks : m?.chat
+    const on = chat && can
+    put(asRow, [["chat", "💬 Chat"], ["terminal", "⌨ Terminal"]].map(([k, label]) => h("button", {
+      type: "button", class: (k === "chat") === !!on ? "on" : "", disabled: k === "chat" && !can,
+      onclick: () => { chat = k === "chat"; try { localStorage.setItem(OPEN_AS, k) } catch { /* private mode */ } drawAs() },
+    }, label)))
+    asWhy.textContent = !can ? `conch on ${m?.label || "this machine"} has no Agent Chat${kind === "task" && m?.chat ? " for tasks" : ""} yet: ${m?.id === "local" ? "conch server reload" : `conch machine upgrade ${m?.ref || m?.id}`} on your computer.`
+      : on ? "Its conversation here and in Conch.app, approvals as buttons; ⌨ still opens its terminal." : ""
+    const n = kind === "task" ? tries : 1
+    go.textContent = kind === "terminal" ? "Open terminal" : kind === "agent" ? (on ? "Start chat" : "Start agent")
+      : on ? (n > 1 ? `Start ${n} chats` : "Start chat") : (n > 1 ? `Start ${n} tries` : "Start task")
+    return on
+  }
+  machine.addEventListener("change", drawAs)
+  drawAs()
   // A project belongs to a machine, so changing the machine loads its own.
   const loadProjects = () => {
     project.replaceChildren(h("option", { value: "" }, "Loading…"))
@@ -1898,10 +1961,19 @@ function openNew(kind = "task") {
       if (started) { sheet.close(); navigate("/watch"); return }
       go.disabled = true
       err.textContent = ""
+      const asChat = kind !== "terminal" && drawAs()
+      const where = machine.value && machine.value !== "local" ? { machine: machine.value } : {}
       try {
         let res
+        let text = prompt.value
+        // Files go first where it will run, named at the end of its first
+        // message — except a new chat's, which go with that message.
+        if (att.files.length && !(kind === "agent" && asChat)) {
+          const paths = await upload(att.files, project.value ? { ...where, project: project.value } : where)
+          text = `${text.trim()}\n\nAttached: ${paths.join(", ")}`.trim()
+        }
         if (kind === "task") {
-          const body = { project: project.value, prompt: prompt.value }
+          const body = { project: project.value, prompt: text, chat: asChat || undefined }
           if (machine.value && machine.value !== "local") body.machine = machine.value
           if (agent.value) body.agent = agent.value
           if (name.value.trim()) body.name = name.value.trim()
@@ -1924,9 +1996,16 @@ function openNew(kind = "task") {
           if (name.value.trim()) body.name = name.value.trim()
           if (kind === "agent") {
             body.agent = agent.value || AGENTS[0]
-            if (prompt.value.trim()) body.prompt = prompt.value
+            if (asChat) body.chat = true
+            else if (text.trim()) body.prompt = text
           }
           res = await api("POST", "/api/panes", body)
+          // A new chat's first message, with its files in its own folder;
+          // held by the chat until its agent is up.
+          if (asChat && (text.trim() || att.files.length)) {
+            const files = att.files.length ? await upload(att.files, { pane: res.pane }) : undefined
+            await api("POST", "/api/chat/send", { pane: res.pane, text: text.trim() || "See the attached files.", files, dispatch: "queue" })
+          }
         }
         sheet.close()
         navigate(`/agent/${res.pane}`)
@@ -1939,7 +2018,9 @@ function openNew(kind = "task") {
   reachable.length > 1 ? h("label", {}, "Machine", machine) : null,
   h("label", {}, "Project", project),
   kind !== "terminal" ? h("div", { class: "label" }, "Agent", picker) : null,
+  kind !== "terminal" ? h("div", { class: "label" }, "Open as", asRow, asWhy) : null,
   kind !== "terminal" ? h("label", {}, kind === "task" ? "Task" : "First message", prompt) : null,
+  kind !== "terminal" ? h("div", { class: "att-row" }, att.button, att.list, att.input) : null,
   h("label", {}, "Name", name),
   kind === "task" ? h("div", { class: "label" }, "Tries", triesRow) : null,
   kind === "task" ? h("p", { class: "hint" }, "conch makes a branch and a worktree for each, and starts the agent there. Two or three try the same task, to compare.") : null,

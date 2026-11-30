@@ -40,6 +40,9 @@ type ChatSendRequest struct {
 	Pane     string `json:"pane"`
 	Text     string `json:"text"`
 	Dispatch string `json:"dispatch,omitempty"`
+	// Files are on the pane's machine already (POST /api/attach's paths),
+	// sent with the message as attachments.
+	Files []string `json:"files,omitempty"`
 }
 
 // ChatSendResult says what was done: "sent", "queued" or "steered".
@@ -135,7 +138,7 @@ func (g *Gateway) chatSend(rq *request) (any, *APIError) {
 	}
 	var res proto.ChatSendResult
 	if aerr := g.callOn(rq, cl, callTimeout, proto.MethodChatSend,
-		proto.ChatSendParams{ID: pane, Text: req.Text, Dispatch: req.Dispatch, By: "phone"}, &res); aerr != nil {
+		proto.ChatSendParams{ID: pane, Text: req.Text, Files: req.Files, Dispatch: req.Dispatch, By: "phone"}, &res); aerr != nil {
 		return nil, aerr
 	}
 	return ChatSendResult{Pane: id, Done: res.Done, Why: res.Why}, nil

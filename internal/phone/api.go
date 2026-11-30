@@ -99,6 +99,10 @@ type Machine struct {
 	// device was not given included (remote.RefName); its ID otherwise.
 	// Empty for this computer, whose panes need no machine.
 	Ref string `json:"ref,omitempty"`
+	// Chat says an agent can be started there as a Chat session, and
+	// ChatTasks that a task can (its conch has chat.v1, chat.task.v1).
+	Chat      bool `json:"chat,omitempty"`
+	ChatTasks bool `json:"chat_tasks,omitempty"`
 }
 
 // MachineList is GET /api/machines and the socket's "machines".
@@ -302,6 +306,8 @@ type NewPaneRequest struct {
 	Agent   string `json:"agent,omitempty"`
 	Name    string `json:"name,omitempty"`
 	Prompt  string `json:"prompt,omitempty"`
+	// Chat starts the agent as a Chat session (Machine.Chat says where).
+	Chat bool `json:"chat,omitempty"`
 }
 
 // NewPaneResponse is the pane started.
@@ -720,6 +726,8 @@ type TaskRequest struct {
 	// Tries starts the same task more than once, each on a branch of its
 	// own, to keep the best: what `conch task -n` does. 0 and 1 are one.
 	Tries int `json:"tries,omitempty"`
+	// Chat starts each as a Chat session (Machine.ChatTasks says where).
+	Chat bool `json:"chat,omitempty"`
 }
 
 // MaxTries is the most tries a task may be started with from a phone.

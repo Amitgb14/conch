@@ -1,8 +1,10 @@
 package phone
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -289,5 +291,112 @@ func TestChatQuestion(t *testing.T) {
 		{ID: "b", Approval: &proto.ChatApprovalAsk{Title: "x"}, EndedAs: proto.ChatEndedTurn}, {ID: "c", Question: two.Question}}
 	if w := chatWaiting(items); w == nil || w.ID != "c" {
 		t.Errorf("waiting: %+v", w)
+	}
+}
+
+// A new chat from the phone (board 16): an agent started as a chat, a
+// picture attached to it and sent with its first message; a task started
+// as a chat; a file attached before anything starts, into the project's
+// folder or home; and the machine list saying which machines can.
+func TestNewChatFromThePhone(t *testing.T) {
+	fake := filepath.Join(t.TempDir(), "acpfake")
+	if out, err := exec.Command("go", "build", "-o", fake, "../tools/acpfake").CombinedOutput(); err != nil {
+		t.Fatalf("building acpfake: %v\n%s", err, out)
+	}
+	f := newFixtureAgents(t, map[string]string{
+		"fake": fmt.Sprintf("agent = \"fake\"\nlabel = \"Fake ACP\"\n[acp]\ncommand = %q\nenv = [\"ACPFAKE_DIR=%s\"]\n", fake, t.TempDir()),
+	})
+	p := f.pair(PermFull)
+	var ms MachineList
+	p.get("/api/machines", &ms)
+	if len(ms.Machines) == 0 || !ms.Machines[0].Chat || !ms.Machines[0].ChatTasks {
+		t.Fatalf("this computer can start chats: %+v", ms.Machines)
+	}
+
+	// An agent as a chat, no first message yet; a picture attached to it;
+	// then the message with the picture.
+	var np NewPaneResponse
+	if status, aerr := p.post("/api/panes", NewPaneRequest{Kind: KindAgent, Agent: "fake", Chat: true}, &np); status != 200 {
+		t.Fatalf("new chat: %d %v", status, aerr)
+	}
+	var list PaneList
+	p.get("/api/panes", &list)
+	if i := slices.IndexFunc(list.Panes, func(x Pane) bool { return x.Pane == np.Pane }); i < 0 || !list.Panes[i].Chat {
+		t.Fatalf("not a chat: %+v", list.Panes)
+	}
+	var at AttachResponse
+	if status, aerr := p.attachFile(np.Pane, "shot.png", []byte("png"), &at); status != 200 || at.Path == "" {
+		t.Fatalf("attach: %d %v", status, aerr)
+	}
+	var sent ChatSendResult
+	if status, aerr := p.post("/api/chat/send", ChatSendRequest{Pane: np.Pane, Text: "hello", Files: []string{at.Path}, Dispatch: proto.ChatDispatchQueue}, &sent); status != 200 {
+		t.Fatalf("first message: %d %v", status, aerr)
+	}
+	defer func() {
+		if t.Failed() {
+			var v ChatView
+			p.get("/api/chat?pane="+np.Pane, &v)
+			b, _ := json.Marshal(v)
+			t.Logf("chat: %s", b)
+		}
+	}()
+	waitFor(t, "the message with its picture", func() bool {
+		var v ChatView
+		p.get("/api/chat?pane="+np.Pane, &v)
+		for _, it := range v.Items {
+			if it.Kind == proto.ChatKindUser && slices.Contains(it.Files, at.Path) {
+				return true
+			}
+		}
+		return false
+	})
+
+	// A file before anything starts: into the project's folder, or home.
+	repo := filepath.Join(f.dir, "repo")
+	os.MkdirAll(repo, 0o700)
+	git := exec.Command("sh", "-c", "git init -q -b main && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m init")
+	git.Dir = repo
+	if out, err := git.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	var proj proto.ProjectInfo
+	f.call(proto.MethodProjectAdd, proto.ProjectAddParams{Path: repo}, &proj)
+	var before AttachResponse
+	if status, aerr := p.attachTo(url.Values{"project": {proj.ID}, "name": {"spec.txt"}}, []byte("spec"), &before); status != 200 ||
+		before.Path != filepath.Join(repo, ".conch/attachments/spec.txt") || before.Pane != "" {
+		t.Fatalf("attach into the project: %d %v %+v", status, aerr, before)
+	}
+	var home AttachResponse
+	if status, aerr := p.attachTo(url.Values{"name": {"note.txt"}}, []byte("n"), &home); status != 200 || !strings.HasSuffix(home.Path, "/.conch/attachments/note.txt") {
+		t.Fatalf("attach into home: %d %v %+v", status, aerr, home)
+	}
+	// The web app sends a file as base64, the one way that crosses the
+	// relay too (its frames carry text).
+	var enc AttachResponse
+	if status, aerr := p.attachTo(url.Values{"project": {proj.ID}, "name": {"bin.png"}, "enc": {"base64"}},
+		[]byte(base64.StdEncoding.EncodeToString([]byte{0x89, 'P', 0xff, 0x00})), &enc); status != 200 {
+		t.Fatalf("base64: %d %v", status, aerr)
+	}
+	if b, _ := os.ReadFile(enc.Path); string(b) != "\x89P\xff\x00" || enc.Size != 4 {
+		t.Fatalf("decoded: %q size %d", b, enc.Size)
+	}
+	if status, _ := p.attachTo(url.Values{"name": {"x"}, "enc": {"base64"}}, []byte("not base64!"), nil); status != 400 {
+		t.Fatalf("bad base64: %d", status)
+	}
+	if status, _ := p.attachTo(url.Values{"name": {"x"}, "enc": {"hex"}}, []byte("00"), nil); status != 400 {
+		t.Fatalf("an encoding that is none: %d", status)
+	}
+	if status, _ := p.attachTo(url.Values{"project": {"nope"}, "name": {"x"}}, []byte("x"), nil); status != 404 {
+		t.Fatalf("an unknown project: %d", status)
+	}
+
+	// A task as a chat.
+	var task TaskResponse
+	if status, aerr := p.post("/api/task", TaskRequest{Project: proj.ID, Prompt: "hello from a task", Agent: "fake", Chat: true}, &task); status != 200 {
+		t.Fatalf("task as a chat: %d %v", status, aerr)
+	}
+	p.get("/api/panes", &list)
+	if i := slices.IndexFunc(list.Panes, func(x Pane) bool { return x.Pane == task.Pane }); i < 0 || !list.Panes[i].Chat {
+		t.Fatalf("the task is not a chat: %+v", list.Panes)
 	}
 }

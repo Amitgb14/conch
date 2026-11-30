@@ -461,3 +461,10 @@ h2 .watch-link { margin-left: auto; text-transform: none; letter-spacing: 0; fon
 .cs-zoom.big .cs-zoom-area { display: block; }
 .cs-zoom.big img { max-width: none; max-height: none; width: 250%; }
 .cs-zoom-close { position: absolute; z-index: 1; top: max(12px, env(safe-area-inset-top)); right: 12px; width: 40px; height: 40px; min-height: 40px; padding: 0; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.15); color: #fff; font-size: 1.1rem; }
+.att-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.att-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.composer > .att-list { max-width: 42rem; margin: 0 auto 6px; }
+.att-list:empty { display: none; }
+.att { display: inline-flex; align-items: center; gap: 4px; max-width: 14rem; padding: 3px 4px 3px 10px; border-radius: 999px; background: var(--raised); font-size: 0.78rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.att button { border: 0; background: transparent; color: var(--quiet); min-height: 24px; width: 24px; padding: 0; }
+.field .att-add { flex: none; }

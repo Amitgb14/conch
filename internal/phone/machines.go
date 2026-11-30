@@ -202,6 +202,8 @@ func machineList(snaps []machineState, counts map[string]int) []Machine {
 		if c := mc.Client(); c != nil {
 			m.Missing = c.MissingCapabilities(phoneNeeds)
 			m.Behind = behindWords(m.Missing)
+			m.Chat = len(c.MissingCapabilities([]string{proto.CapChat})) == 0
+			m.ChatTasks = m.Chat && len(c.MissingCapabilities([]string{proto.CapChatTask})) == 0
 		}
 		out = append(out, m)
 	}

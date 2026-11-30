@@ -544,10 +544,7 @@ func (g *Gateway) serveRoute(w http.ResponseWriter, r *http.Request, rts []route
 			g.fail(w, r, apiErr(CodeForbidden, "the "+CSRFHeader+" header is missing or wrong; take it from /api/hello"))
 			return
 		}
-		limit := int64(maxBody)
-		if l, ok := bodyLimits[rt.path]; ok {
-			limit = l
-		}
+		limit := bodyLimit(rt.path, r)
 		// Said before any of it is read when the request says its size.
 		tooLarge := apiErr(CodeBadRequest, "the request is larger than "+byteSize(limit)+", the most "+rt.path+" takes")
 		if r.ContentLength > limit {
@@ -916,6 +913,12 @@ func (g *Gateway) task(rq *request) (any, *APIError) {
 	if aerr != nil {
 		return nil, aerr
 	}
+	// An older server would start a terminal and say nothing.
+	if req.Chat {
+		if aerr := g.lacks(machine, c, proto.CapChat, proto.CapChatTask); aerr != nil {
+			return nil, aerr
+		}
+	}
 	// One try is the server's to name. Several are named here, as `conch
 	// task -n` names them — the task's branch, then the agent and a count
 	// — since the same prompt would otherwise give each the same branch.
@@ -959,7 +962,7 @@ func (g *Gateway) task(rq *request) (any, *APIError) {
 		}
 		var info proto.PaneInfo
 		aerr = g.callOn(rq, c, taskTimeout, proto.MethodTaskCreate, proto.TaskCreateParams{
-			ProjectID: req.Project, Prompt: req.Prompt, Agent: req.Agent, Name: name, Branch: branch, Cols: 120, Rows: 40}, &info)
+			ProjectID: req.Project, Prompt: req.Prompt, Agent: req.Agent, Name: name, Branch: branch, Cols: 120, Rows: 40, Chat: req.Chat}, &info)
 		if aerr != nil {
 			if n > 0 {
 				// The ones already started run on: hand them back, and
@@ -1080,7 +1083,12 @@ func (g *Gateway) newPane(rq *request) (any, *APIError) {
 		if req.Agent == "" {
 			return nil, apiErr(CodeBadRequest, "an agent pane needs agent")
 		}
-		params.Agent, params.Prompt = req.Agent, req.Prompt
+		params.Agent, params.Prompt, params.Chat = req.Agent, req.Prompt, req.Chat
+		if req.Chat {
+			if aerr := g.lacks(machine, c, proto.CapChat); aerr != nil {
+				return nil, aerr
+			}
+		}
 	default:
 		return nil, apiErr(CodeBadRequest, "kind is terminal or agent")
 	}
