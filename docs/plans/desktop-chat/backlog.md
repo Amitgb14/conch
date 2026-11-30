@@ -188,3 +188,17 @@ does.
       haiku), which is what posts the notification and badges the Dock.
       The notification itself goes to the desktop and is not seen from
       the agent session.*
+
+## Round four
+
+- [x] **Media in chats on other machines**: files a remote chat names
+      fetched through that machine's conch and shown as a local file is.
+      *Done 2026-11-29: a picture fetched by itself, anything bigger behind
+      Show Here with the machine named (`chatRemoteFetch`), through
+      fs.download into the app's cache once an app run, one fetch for a
+      file named twice; a remote chat's attached pictures the same way.
+      Live against a second conch reached through a stand-in ssh: the
+      picture under the message and the reply "from fakebox", the CSV's
+      table on Show Here. Found on the way: a picture waiting to fetch drew
+      nothing, so its fetch never began; and the same file fetched twice
+      at once removed itself.*

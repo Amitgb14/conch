@@ -990,7 +990,8 @@ struct AgentChatView: View {
     func row(_ r: ChatRow) -> some View {
         switch r {
         case .user(let it):
-            UserBubble(item: it, squared: squared, local: unkey(model.key).machine == "local", clock: clock(_:), copy: copy(_:),
+            UserBubble(item: it, squared: squared, local: unkey(model.key).machine == "local",
+                       machine: unkey(model.key).machine, fetch: store.chatMediaFetcher(unkey(model.key).machine), clock: clock(_:), copy: copy(_:),
                        edit: model.terminal || it.turn < 1 ? nil : { editFromHere(it) },
                        asks: model.terminal || it.turn < 1 || it.meta?["steer"] == "true" || !store.canAskAnother(model.key) ? []
                            : store.askTargets(model.key, current: model.state.agent),
@@ -1009,7 +1010,8 @@ struct AgentChatView: View {
                       forkWhy: chatForkWhy(turn: it.turn, latest: model.state.turn ?? 0, busy: model.state.busy, caps: model.state.caps))
             // What it made — a chart, a screenshot, a recording — shown
             // here rather than only named.
-            ChatReplyMedia(item: it, cwd: store.pane(model.key)?.cwd, local: unkey(model.key).machine == "local")
+            ChatReplyMedia(item: it, cwd: store.pane(model.key)?.cwd, local: unkey(model.key).machine == "local",
+                           machine: unkey(model.key).machine, fetch: store.chatMediaFetcher(unkey(model.key).machine))
         case .work(let w):
             work(w)
         case .diff(let it):
@@ -1850,8 +1852,10 @@ struct UserBubble: View {
     let item: ChatItem
     let squared: Bool
     /// The pane is on this Mac, so its files can be read here and a
-    /// picture shown; on another machine they keep their names.
+    /// picture shown; on another machine they are fetched through its conch.
     var local = true
+    var machine = "local"
+    var fetch: ((String, @escaping (Int64, Int64) -> Void) async throws -> URL)?
     let clock: (Date) -> String
     let copy: (String) -> Void
     /// Edit from here; nil where the session cannot (a Terminal session).
@@ -1883,7 +1887,14 @@ struct UserBubble: View {
                         chatMedia(in: f, cwd: nil, home: NSHomeDirectory()).first { ($0.kind == .video || $0.kind == .audio) && $0.path == f }
                     } : []
                     ForEach(played, id: \.path) { m in ChatMediaPlayer(media: m) }
-                    let named = files.filter { f in !pictures.contains(f) && !played.contains { $0.path == f } }
+                    // On another machine: its pictures fetched from there.
+                    let remote = !local && fetch != nil ? files.filter(chatIsImage) : []
+                    if let fetch, !remote.isEmpty {
+                        HStack(spacing: 6) {
+                            ForEach(remote, id: \.self) { f in RemoteChatMedia(machine: machine, media: ChatMedia(path: f, kind: .image), fetch: fetch) }
+                        }
+                    }
+                    let named = files.filter { f in !pictures.contains(f) && !remote.contains(f) && !played.contains { $0.path == f } }
                     if !named.isEmpty {
                         HStack(spacing: 4) {
                             ForEach(named, id: \.self) { f in
@@ -1895,7 +1906,7 @@ struct UserBubble: View {
                 }
                 // What the message itself links to or names.
                 if !(item.text ?? "").isEmpty {
-                    ChatReplyMedia(item: item, cwd: nil, local: local)
+                    ChatReplyMedia(item: item, cwd: nil, local: local, machine: machine, fetch: fetch)
                         .frame(maxWidth: 480, alignment: .trailing)
                 }
                 HStack(spacing: 8) {

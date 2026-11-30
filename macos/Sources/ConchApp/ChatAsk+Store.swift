@@ -6,6 +6,31 @@ import SwiftUI
 // too, on a branch of its own, the two chats side by side, one kept.
 
 extension Store {
+    /// Fetches a file a chat on machine names into this Mac's cache, once
+    /// an app run (an agent that redraws a chart has it fetched anew the
+    /// next), through fs.download; nil where that conch cannot.
+    func chatMediaFetcher(_ machine: String) -> ((String, @escaping (Int64, Int64) -> Void) async throws -> URL)? {
+        guard machine != "local", let c = conns[machine], c.hello?.capabilities?.contains("fs.transfer.v1") == true else { return nil }
+        return { path, progress in
+            let dest = mediaCache(machine: machine, path: path)
+            let k = machine + "|" + path
+            if Store.fetchedMedia.contains(k), FileManager.default.fileExists(atPath: dest.path) { return dest }
+            // One fetch a file: the same file named twice (a message and the
+            // answer quoting it) would otherwise be fetched twice into one
+            // place, the second removing what the first had put there.
+            if let running = Store.fetchingMedia[k] { return try await running.value }
+            let task = Task { @MainActor () throws -> URL in
+                defer { Store.fetchingMedia[k] = nil }
+                try await fetchFile(c, path, to: dest) { done, total in progress(done, total); return true }
+                Store.fetchedMedia.insert(k)
+                ChatPicture.forget(dest.path) // a picture fetched again is read again
+                return dest
+            }
+            Store.fetchingMedia[k] = task
+            return try await task.value
+        }
+    }
+
     /// Pane k's chat as Markdown (chatMarkdown).
     func chatMarkdownOf(_ k: String) -> String {
         let chat = agentChat(for: k)
@@ -174,4 +199,11 @@ struct RaceStrip: View {
 extension Notification.Name {
     /// Opens a racing chat's comparison: the test drive's way to the button.
     static let conchCompareRace = Notification.Name("conch.compareRace")
+}
+
+extension Store {
+    /// Remote chat media fetched this app run (chatMediaFetcher).
+    @MainActor static var fetchedMedia: Set<String> = []
+    /// Fetches under way, so a file named twice is fetched once.
+    @MainActor static var fetchingMedia: [String: Task<URL, Error>] = [:]
 }

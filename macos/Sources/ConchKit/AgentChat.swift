@@ -1928,3 +1928,14 @@ public func chatAddFiles(_ existing: [String], _ new: [String]) -> [String] {
     for p in new where !p.hasSuffix("/") && !out.contains(p) { out.append(p) }
     return out
 }
+
+/// How a file named in a chat on another machine reaches this Mac: fetched
+/// through that machine's conch (fs.download) by itself (a picture), when
+/// asked for (anything bigger), or not at all (a link, which is no file
+/// there).
+public enum ChatRemoteFetch: Equatable, Sendable { case auto, asked, never }
+
+public func chatRemoteFetch(_ m: ChatMedia) -> ChatRemoteFetch {
+    if m.online { return .never }
+    return m.kind == .image ? .auto : .asked
+}

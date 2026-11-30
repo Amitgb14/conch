@@ -982,3 +982,14 @@ private func step(_ id: String, _ parent: String, _ title: String, _ status: Str
     // A folder dropped is not a file to attach.
     #expect(chatAddFiles([], ["/w/dir/"]) == [])
 }
+
+@Test func chatRemoteMediaFetchRule() {
+    // Pictures come by themselves; the rest, bigger and costlier over a
+    // link, wait to be asked for; links are not files on any machine.
+    #expect(chatRemoteFetch(ChatMedia(path: "/srv/w/chart.png", kind: .image)) == .auto)
+    for k: ChatMedia.Kind in [.video, .audio, .document, .table, .office, .json, .database, .page] {
+        #expect(chatRemoteFetch(ChatMedia(path: "/srv/w/x", kind: k)) == .asked)
+    }
+    #expect(chatRemoteFetch(ChatMedia(path: "https://e.com/a.png", kind: .image, online: true)) == .never)
+    #expect(chatRemoteFetch(ChatMedia(path: "https://i.imgur.com/x", kind: .unknown, online: true)) == .never)
+}

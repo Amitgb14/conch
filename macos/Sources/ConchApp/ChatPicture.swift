@@ -11,6 +11,12 @@ enum ChatPicture {
     private static var cache: [String: NSImage] = [:]
     private static var missing: Set<String> = []
 
+    /// Forgets what was read of path, for a file written again.
+    static func forget(_ path: String) {
+        cache.removeValue(forKey: path)
+        missing.remove(path)
+    }
+
     /// The picture at path, or nil when it is not one or is gone.
     static func image(_ path: String) -> NSImage? {
         if let i = cache[path] { return i }
@@ -30,11 +36,13 @@ extension ChatPicture {
 
     /// The media a reply names that are on this disk, worked out once for
     /// each version of the reply.
-    static func media(_ it: ChatItem, cwd: String?) -> [ChatMedia] {
-        let key = "\(it.id)#\(it.ver)#\(cwd ?? "")"
+    /// local false: the chat is on another machine, whose files cannot be
+    /// looked for here — each is asked of it when shown (RemoteChatMedia).
+    static func media(_ it: ChatItem, cwd: String?, local: Bool = true, home: String = NSHomeDirectory()) -> [ChatMedia] {
+        let key = "\(it.id)#\(it.ver)#\(cwd ?? "")#\(local)"
         if let m = named[key] { return m }
-        let found = chatMedia(in: it.text ?? "", cwd: cwd, home: NSHomeDirectory()).filter {
-            $0.online || ($0.kind == .image ? image($0.path) != nil : FileManager.default.fileExists(atPath: $0.path))
+        let found = chatMedia(in: it.text ?? "", cwd: cwd, home: home).filter {
+            $0.online || !local || ($0.kind == .image ? image($0.path) != nil : FileManager.default.fileExists(atPath: $0.path))
         }
         if named.count > 500 { named.removeAll() }
         named[key] = found
@@ -48,24 +56,124 @@ struct ChatReplyMedia: View {
     @Environment(\.conchTheme) private var look
     let item: ChatItem
     let cwd: String?
-    /// The chat's machine is this Mac: its files can be shown. Links can
-    /// whichever machine the chat is on.
+    /// The chat's machine is this Mac: its files are read here. On another
+    /// machine they are fetched through its conch (fetch), links as ever.
     var local = true
+    var machine = "local"
+    var fetch: ((String, @escaping (Int64, Int64) -> Void) async throws -> URL)?
 
     var body: some View {
         let _ = look
-        let media = ChatPicture.media(item, cwd: cwd).filter { local || $0.online }
+        let media = ChatPicture.media(item, cwd: cwd, local: local)
         if !media.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 let pictures = media.filter { $0.kind == .image }
                 if !pictures.isEmpty {
                     HStack(alignment: .top, spacing: 8) {
-                        ForEach(pictures.prefix(4), id: \.path) { m in ChatMediaView(media: m, gallery: pictures.map(\.path)) }
+                        ForEach(pictures.prefix(4), id: \.path) { m in one(m, gallery: pictures.map(\.path)) }
                     }
                 }
-                ForEach(media.filter { $0.kind != .image }.prefix(6), id: \.path) { m in ChatMediaView(media: m) }
+                ForEach(media.filter { $0.kind != .image }.prefix(6), id: \.path) { m in one(m, gallery: []) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+extension ChatReplyMedia {
+    @ViewBuilder
+    func one(_ m: ChatMedia, gallery: [String]) -> some View {
+        if !local, !m.online, let fetch {
+            RemoteChatMedia(machine: machine, media: m, fetch: fetch)
+        } else if local || m.online {
+            ChatMediaView(media: m, gallery: gallery)
+        }
+    }
+}
+
+/// A file a chat on another machine names: fetched through that machine's
+/// conch into this Mac's cache — a picture by itself, anything bigger when
+/// asked — then shown as a file here is. Not there: nothing for a picture,
+/// a line saying so for what was asked for.
+struct RemoteChatMedia: View {
+    @Environment(\.conchTheme) private var look
+    let machine: String
+    let media: ChatMedia
+    let fetch: (String, @escaping (Int64, Int64) -> Void) async throws -> URL
+
+    enum Stage: Equatable { case idle, fetching(Int64, Int64), here(String), missing(String) }
+    @State private var stage = Stage.idle
+
+    var name: String { (media.path as NSString).lastPathComponent }
+
+    var body: some View {
+        let _ = look
+        Group {
+            switch stage {
+            case .here(let path):
+                VStack(alignment: .leading, spacing: 3) {
+                    ChatMediaView(media: ChatMedia(path: path, kind: media.kind), gallery: [path])
+                    Text("from \(machine)").font(.ui(size: 11)).foregroundStyle(Theme.muted)
+                        .help(media.path + " on " + machine + ", copied to this Mac to be shown")
+                }
+            case .fetching(let done, let total):
+                fetchingRow(done, total)
+            case .missing(let why):
+                if chatRemoteFetch(media) == .asked {
+                    Text("\(name): \(why)").font(.ui(size: 12)).foregroundStyle(Theme.muted)
+                }
+            case .idle where chatRemoteFetch(media) == .auto:
+                // Drawn while it starts: a view that draws nothing runs no
+                // task, and the fetch below would never begin.
+                fetchingRow(0, 0)
+            case .idle:
+                if chatRemoteFetch(media) == .asked {
+                    showHere
+                }
+            }
+        }
+        .task(id: media.path) {
+            if case .idle = stage, chatRemoteFetch(media) == .auto { load() }
+        }
+        .onAppear { if ChatMediaPlayer.drivePlay.remove(media.path) != nil { load() } }
+    }
+
+    func fetchingRow(_ done: Int64, _ total: Int64) -> some View {
+        HStack(spacing: 8) {
+            ProgressView(value: total > 0 ? Double(done) / Double(total) : nil).frame(width: 120)
+            Text("\(name) from \(machine)\(total > 0 ? " · " + ByteCountFormatter.string(fromByteCount: total, countStyle: .file) : "")")
+                .font(.ui(size: 12)).foregroundStyle(Theme.muted).lineLimit(1)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.raise))
+    }
+
+    var showHere: some View {
+        Button { load() } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.down.circle").foregroundStyle(Theme.accent)
+                Text("Show Here").font(.ui(size: 12)).foregroundStyle(Theme.accent)
+                Text("\(name) · on \(machine)").font(.ui(size: 12)).foregroundStyle(Theme.text2).lineLimit(1)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 5)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Theme.raise))
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line))
+        }
+        .buttonStyle(.plain)
+        .help("Copy \(media.path) from \(machine) to show it here")
+    }
+
+    func load() {
+        stage = .fetching(0, 0)
+        Task { @MainActor in
+            do {
+                let url = try await fetch(media.path) { done, total in
+                    Task { @MainActor in if case .fetching = stage { stage = .fetching(done, total) } }
+                }
+                stage = .here(url.path)
+            } catch {
+                stage = .missing("not there to fetch (\(error.localizedDescription))")
+            }
         }
     }
 }
