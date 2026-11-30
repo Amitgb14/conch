@@ -98,8 +98,10 @@ final class PaneTerminal: NSObject, ObservableObject, LocalProcessTerminalViewDe
     @Published private(set) var searchSelected: Int?
     /// The pane's size, as the server last said it.
     var paneSize: CellSize?
-    /// The room this window has for the pane, last told to attach.
-    private var room: CellSize?
+    /// The room this window has for the pane, last told to attach, and
+    /// the space it was worked out from (RoomWatch).
+    private var watch = RoomWatch()
+    private var room: CellSize? { watch.said }
     /// Says the room again while the pane is another size: the first
     /// telling can come before attach is reading (it is said as soon as
     /// the view has a size), and attach ignores a room it already has.
@@ -256,12 +258,9 @@ final class PaneTerminal: NSObject, ObservableObject, LocalProcessTerminalViewDe
     /// pane's attach as it changes, which asks the server for it.
     func place(in fill: NSRect) -> NSRect {
         #if GHOSTTY
-        guard raw, let g = view as? GhosttyPaneView, let m = g.metrics(),
-              let room = m.room(width: fill.width, height: fill.height) else { return fill }
-        if room != self.room {
-            self.room = room
-            control(.room(room))
-        }
+        guard raw, let g = view as? GhosttyPaneView, let m = g.metrics() else { return fill }
+        if let r = watch.laidOut(width: fill.width, height: fill.height, metrics: m) { control(.room(r)) }
+        guard let room else { return fill }
         guard letterboxed(pane: paneSize, room: room), let p = paneSize else {
             if letterbox != nil { DispatchQueue.main.async { self.letterbox = nil } }
             return fill
@@ -275,6 +274,14 @@ final class PaneTerminal: NSObject, ObservableObject, LocalProcessTerminalViewDe
     }
 
     private func sayRoomAgain() {
+        #if GHOSTTY
+        // The cells changed under the same space (a font size): lay it
+        // out again, which works the room out anew and says it.
+        if let g = view as? GhosttyPaneView, watch.stale(g.metrics()) {
+            g.superview?.needsLayout = true
+            return
+        }
+        #endif
         guard let r = room, ended == nil, paneSize != r else { return }
         control(.room(r))
     }
