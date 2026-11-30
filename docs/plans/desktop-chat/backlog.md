@@ -211,3 +211,12 @@ does.
       drive's summary; the popover itself is not opened from the agent
       session).*
 - [x] **Agent Chat on the phone** (board 15, approved 2026-11-29). Built: `/api/chat` and its send, answer, stop and queue routes; the conversation, work lines, what it runs, approvals and questions as buttons, Queue/Steer, the queue. Seen live in headless Chrome at a phone's size with Claude Code on haiku: read, sent, an approval allowed from the phone. Pictures from a reply since (`/api/chat/picture`: only files the chat's item names, PNG/JPEG/GIF/WebP up to 5 MB, read on the pane's machine), seen live. Not yet: on a real phone and through the relay.
+- [x] **A new chat from the phone, with attachments** (board 16, approved
+      2026-11-30 with attachments added). *Done: New's Open as Chat |
+      Terminal (agent and task, remembered, greyed with why), 📎 under the
+      first message and in a chat's box; the server's task.create takes
+      chat (chat.task.v1), and a new chat's first queued message is no
+      longer held as a restart. Live: a Claude chat from New with a picture,
+      described; 📎 in a chat's box, answered. Found on the way: a data race
+      in the worktree watcher (fixed). Not yet: a task as a chat live, a
+      real phone, the relay.*
