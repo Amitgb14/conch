@@ -2,4 +2,4 @@
 
 package gitx
 
-func osCloneFile(src, dst string) error { return errNoClone }
+func osCloneFile(src, dst string) error { return ErrNoClone }

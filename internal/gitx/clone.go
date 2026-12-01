@@ -9,9 +9,9 @@ import (
 	"strings"
 )
 
-// errNoClone is what cloneFile says on a system or filesystem that cannot
+// ErrNoClone is what a clone says on a system or filesystem that cannot
 // share a file's blocks with another.
-var errNoClone = errors.New("gitx: copy-on-write clones are not supported here")
+var ErrNoClone = errors.New("gitx: copy-on-write clones are not supported here")
 
 // cloneFile makes dst a copy-on-write clone of src: a new file that shares
 // src's blocks on disk until either is written. It is a variable so tests
@@ -137,7 +137,7 @@ func cloneCheckout(ctx context.Context, root, path string, plan []string) error 
 		if st, err := os.Lstat(src); err != nil || !st.Mode().IsRegular() {
 			continue
 		}
-		if err := cloneInto(src, filepath.Join(path, filepath.FromSlash(rel))); errors.Is(err, errNoClone) {
+		if err := cloneInto(src, filepath.Join(path, filepath.FromSlash(rel))); errors.Is(err, ErrNoClone) {
 			break // git writes the rest
 		}
 		// Any other failure leaves the file to git as well.

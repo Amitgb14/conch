@@ -11,7 +11,7 @@ import (
 func osCloneFile(src, dst string) error {
 	err := unix.Clonefile(src, dst, unix.CLONE_NOFOLLOW)
 	if errors.Is(err, unix.ENOTSUP) || errors.Is(err, unix.EXDEV) {
-		return errNoClone
+		return ErrNoClone
 	}
 	return err
 }

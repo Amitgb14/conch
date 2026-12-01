@@ -32,7 +32,7 @@ func osCloneFile(src, dst string) error {
 	if err != nil {
 		os.Remove(dst)
 		if errors.Is(err, unix.EOPNOTSUPP) || errors.Is(err, unix.EINVAL) || errors.Is(err, unix.EXDEV) || errors.Is(err, unix.ENOTTY) {
-			return errNoClone
+			return ErrNoClone
 		}
 		return err
 	}

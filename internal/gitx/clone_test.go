@@ -197,7 +197,7 @@ func TestAddWorktreeRewritesAStaleClone(t *testing.T) {
 
 func TestAddWorktreeWithoutClones(t *testing.T) {
 	root := cloneRepo(t)
-	clones := watchClones(t, func(string, string) error { return errNoClone })
+	clones := watchClones(t, func(string, string) error { return ErrNoClone })
 	wt := filepath.Join(filepath.Dir(root), "wt")
 	if err := AddWorktree(ctx, root, wt, "feat", "main"); err != nil {
 		t.Fatal(err)
@@ -284,7 +284,7 @@ func TestOSCloneFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	err := osCloneFile(src, dst)
-	if errors.Is(err, errNoClone) {
+	if errors.Is(err, ErrNoClone) {
 		if _, serr := os.Lstat(dst); serr == nil {
 			t.Error("a failed clone left a file behind")
 		}

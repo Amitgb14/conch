@@ -165,7 +165,9 @@ func InitRepo(ctx context.Context, dir string) error {
 func UntrackedFiles(ctx context.Context, dir string, patterns []string, ignored bool) ([]string, error) {
 	var specs []string
 	for _, p := range patterns {
-		if p = strings.TrimSpace(p); p != "" {
+		// A folder is IgnoredFolders' to list, whole; as a pathspec it
+		// would list every file under it.
+		if p = strings.TrimSpace(p); p != "" && !strings.HasSuffix(p, "/") {
 			specs = append(specs, ":(glob)"+p)
 		}
 	}
