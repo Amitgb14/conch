@@ -473,6 +473,7 @@ func newLocalFilesDialog(m Model, mid string, proj proto.ProjectInfo) *dialog {
 	text := []string{
 		"Local files: files git ignores, copied from the main checkout into each new",
 		"worktree, as git globs separated by spaces (e.g. .env config/*.local.json).",
+		"A pattern ending in / is a folder, cloned whole where the disk can clone.",
 		"\"default\" restores the built-in list; empty copies nothing.",
 	}
 	labels, values := []string{"Local files"}, []string{value}

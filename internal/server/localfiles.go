@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -19,10 +20,16 @@ import (
 // ignores are copied — tracked ones are already there, and an untracked file
 // git doesn't ignore could end up committed on the task's branch (and would
 // stop the worktree from being removed).
+//
+// A pattern ending in "/" is a folder (gitx.IgnoredFolders), brought along
+// whole and only as a copy-on-write clone: installed packages and vendored
+// builds, which cost a worktree hundreds of megabytes to make again, and
+// nothing at all to clone.
 var DefaultLocalFiles = []string{
 	".env", ".env.*", ".envrc",
 	".claude/settings.local.json", "CLAUDE.local.md", ".mcp.json",
 	"AGENTS.override.md", ".gemini/.env",
+	"node_modules/", "macos/vendor/",
 }
 
 // maxLocalFile keeps a stray pattern from copying something huge where the
@@ -63,14 +70,23 @@ func (pm *projectManager) setLocalFiles(fp proto.ProjectFilesParams) (proto.Proj
 }
 
 // localFiles lists the ignored files of the main checkout that the
-// project's patterns match; with ignored false, the untracked files git
-// doesn't ignore, which are never copied.
+// project's patterns match, then the ignored folders its folder patterns
+// match (each with its trailing slash); with ignored false, the untracked
+// files git doesn't ignore, which are never copied.
 func (p *project) localFiles(ctx context.Context, ignored bool) ([]string, error) {
 	info := p.snapshot()
 	if !info.Git {
 		return nil, nil
 	}
-	return gitx.UntrackedFiles(ctx, p.root, info.LocalFiles, ignored)
+	files, err := gitx.UntrackedFiles(ctx, p.root, info.LocalFiles, ignored)
+	if err != nil || !ignored {
+		return files, err
+	}
+	folders, err := gitx.IgnoredFolders(ctx, p.root, info.LocalFiles)
+	if err != nil {
+		return nil, err
+	}
+	return append(files, folders...), nil
 }
 
 // linkedWorktree checks that path is one of p's worktrees other than the
@@ -116,7 +132,11 @@ func (pm *projectManager) copyLocalFiles(p *project, dst string, overwrite bool)
 		return res, err
 	}
 	for _, rel := range files {
-		switch why := copyFile(filepath.Join(p.root, rel), filepath.Join(dst, rel), overwrite); why {
+		cp := copyFile
+		if strings.HasSuffix(rel, "/") {
+			cp = cloneFolder
+		}
+		switch why := cp(filepath.Join(p.root, rel), filepath.Join(dst, rel), overwrite); why {
 		case "":
 			res.Copied = append(res.Copied, rel)
 		default:
@@ -124,6 +144,22 @@ func (pm *projectManager) copyLocalFiles(p *project, dst string, overwrite bool)
 		}
 	}
 	return res, nil
+}
+
+// cloneFolder clones the folder src to dst. It never overwrites — a
+// worktree's own node_modules is its business once it has one — and never
+// copies bytes: without clones a folder stays behind.
+func cloneFolder(src, dst string, _ bool) string {
+	if _, err := os.Lstat(dst); err == nil {
+		return "exists"
+	}
+	switch err := gitx.CloneTree(src, dst); {
+	case errors.Is(err, gitx.ErrNoClone):
+		return "a folder is only cloned, and this filesystem has no copy-on-write clones"
+	case err != nil:
+		return err.Error()
+	}
+	return ""
 }
 
 // copyFile copies src to dst, keeping its mode (symlinks stay symlinks). It
@@ -202,7 +238,15 @@ func (p *project) localFileStates(ctx context.Context, dst string) []proto.Local
 	}
 	out := make([]proto.LocalFile, 0, len(files))
 	for _, rel := range files {
-		out = append(out, proto.LocalFile{Path: rel, State: fileState(filepath.Join(p.root, rel), filepath.Join(dst, rel))})
+		state := fileState(filepath.Join(p.root, rel), filepath.Join(dst, rel))
+		if strings.HasSuffix(rel, "/") {
+			// A folder is the worktree's own once it is there.
+			state = proto.FileSame
+			if _, err := os.Stat(filepath.Join(dst, rel)); err != nil {
+				state = proto.FileMissing
+			}
+		}
+		out = append(out, proto.LocalFile{Path: rel, State: state})
 	}
 	unignored, _ := p.localFiles(ctx, false)
 	for _, rel := range unignored {
