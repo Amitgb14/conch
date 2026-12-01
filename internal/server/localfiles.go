@@ -25,7 +25,8 @@ var DefaultLocalFiles = []string{
 	"AGENTS.override.md", ".gemini/.env",
 }
 
-// maxLocalFile keeps a stray pattern from copying something huge.
+// maxLocalFile keeps a stray pattern from copying something huge where the
+// file cannot be cloned.
 const maxLocalFile = 10 << 20
 
 func (p *project) setLocalFiles(patterns []string, reset bool) {
@@ -152,6 +153,18 @@ func copyFile(src, dst string, overwrite bool) string {
 	if !st.Mode().IsRegular() {
 		return "not a regular file"
 	}
+	tmp := dst + ".conch-tmp"
+	_ = os.Remove(tmp)
+	// A copy-on-write clone shares the main checkout's blocks, so it costs
+	// no space whatever the size: a pattern can bring a whole ignored
+	// folder (node_modules, a vendored build) into every worktree.
+	if gitx.CloneFile(src, tmp) == nil {
+		if err := os.Rename(tmp, dst); err != nil {
+			os.Remove(tmp)
+			return err.Error()
+		}
+		return ""
+	}
 	if st.Size() > maxLocalFile {
 		return "larger than 10 MB"
 	}
@@ -160,7 +173,6 @@ func copyFile(src, dst string, overwrite bool) string {
 		return err.Error()
 	}
 	defer in.Close()
-	tmp := dst + ".conch-tmp"
 	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, st.Mode().Perm())
 	if err != nil {
 		return err.Error()
