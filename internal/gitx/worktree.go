@@ -62,17 +62,18 @@ func AddWorktree(ctx context.Context, root, path, branch, base string) error {
 	if err := seedUnborn(ctx, root, base); err != nil {
 		return err
 	}
-	var err error
 	if localBranchExists(ctx, root, branch) {
-		_, err = run(ctx, root, "worktree", "add", path, branch)
-	} else {
-		args := []string{"worktree", "add", "-b", branch, path}
-		if base != "" {
-			args = append(args, base)
-		}
-		_, err = run(ctx, root, args...)
+		return addCloned(ctx, root, path, branch, nil, branch)
 	}
-	return err
+	target := base
+	if target == "" {
+		target = "HEAD"
+	}
+	var ref []string
+	if base != "" {
+		ref = []string{base}
+	}
+	return addCloned(ctx, root, path, target, []string{"-b", branch}, ref...)
 }
 
 // seedUnborn gives base an empty first commit when the repository has no
@@ -207,6 +208,5 @@ func CheckoutDetached(ctx context.Context, root, path, ref string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return fmt.Errorf("gitx: create worktree parent: %w", err)
 	}
-	_, err := run(ctx, root, "worktree", "add", "--detach", "--force", path, ref)
-	return err
+	return addCloned(ctx, root, path, ref, []string{"--detach", "--force"}, ref)
 }
