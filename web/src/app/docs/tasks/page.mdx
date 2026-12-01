@@ -10,7 +10,7 @@ Each agent on its own branch and worktree: starting, finishing and setting them 
 
 A task is an agent on its own branch and worktree, so parallel agents never collide.
 
-A worktree is a whole checkout, but it costs almost no disk where the filesystem can clone files — APFS on macOS, Btrfs or XFS on Linux: each file the main checkout has unchanged is a copy-on-write clone of it, sharing its blocks until one side is edited. Elsewhere git writes the checkout as usual.
+Worktrees are copy-on-write clones on APFS, Btrfs, XFS.
 
 **How:** `t` on a project, or:
 
@@ -25,7 +25,7 @@ More options in the [CLI](/docs/cli#task).
 
 ## Finishing a task
 
-Finish a branch from its changes view (select it, `tab`) or its menu (`m`). The header always names the next key.
+Finish a branch from its changes view (select it, `tab`) or its menu (`m`).
 
 <TuiShot id="diff" title="Changes view" caption="A branch's changes, with the next step in the header." />
 
@@ -121,8 +121,6 @@ r1a2b3c = "new"
 ## Local files in worktrees
 
 A new worktree gets copies of the main checkout's gitignored local files — `.env`, `.env.*`, `.envrc`, `.claude/settings.local.json`, `CLAUDE.local.md`, `.mcp.json`, `AGENTS.override.md`, `.gemini/.env` — so the agent has your settings.
-
-Where files clone (see above), the copies are clones too, so a pattern can bring a large ignored folder along at no cost in space — `web/node_modules/**`, say, or a vendored build. Elsewhere a file over 10 MB is skipped.
 
 **How:** `F` on a project changes the patterns, or:
 
