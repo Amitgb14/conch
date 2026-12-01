@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -157,6 +158,9 @@ func (pm *projectManager) stopping() bool {
 type project struct {
 	id   string
 	root string
+	// pm is the manager that made it, to ask whether it is still one of
+	// its projects (registered); nil in tests that make one bare.
+	pm *projectManager
 
 	mu         sync.Mutex
 	common     string // git common dir; "" for plain folders (see adoptGit)
@@ -309,7 +313,7 @@ func (pm *projectManager) add(path string, persist bool) (*project, error) {
 		pm.mu.Unlock()
 		return p, nil
 	}
-	p := &project{id: id, root: root, common: common}
+	p := &project{id: id, root: root, common: common, pm: pm}
 	p.info = proto.ProjectInfo{ID: id, Name: filepath.Base(root), Path: root, Git: common != "",
 		LocalFiles: DefaultLocalFiles, LocalFilesDefault: true}
 	pm.projects[id] = p
@@ -323,6 +327,16 @@ func (pm *projectManager) add(path string, persist bool) (*project, error) {
 	pm.s.broadcast(proto.EventProjectUpdated, p.snapshot())
 	pm.request(p)
 	return p, nil
+}
+
+// registered says the project is still one of its manager's — by id, so
+// one removed and added again counts, though the server made it anew.
+func (p *project) registered() bool {
+	if p.pm == nil {
+		return true
+	}
+	_, perr := p.pm.get(p.id)
+	return perr == nil
 }
 
 // ensure adds the git repository containing dir, if any, and returns its
@@ -1171,9 +1185,22 @@ func (s *Server) removeProject(p proto.ProjectRemoveParams) (proto.ProjectRemove
 		}
 		log.Printf("project %s: closed %d pane(s) with it", p.ID, len(res.Closed))
 	}
+	var left []string
+	for _, info := range s.list() {
+		if info.ProjectID == p.ID && !slices.Contains(res.Closed, info.ID) {
+			left = append(left, info.ID)
+		}
+	}
 	if perr := s.projects.remove(p.ID); perr != nil {
 		return res, perr
 	}
 	s.reviewDropped(p.ID, "")
+	// The panes left running are in no project now: said, so every
+	// client moves them out of the project at once.
+	for _, id := range left {
+		if e, perr := s.get(id); perr == nil {
+			s.broadcast(proto.EventPaneUpdated, e.info())
+		}
+	}
 	return res, nil
 }

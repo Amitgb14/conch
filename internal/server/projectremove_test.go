@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -74,6 +75,7 @@ func TestRemoveProjectClosesItsPanes(t *testing.T) {
 // Without close, as an older client asks, the panes keep running.
 func TestRemoveProjectLeavesPanesUnasked(t *testing.T) {
 	c, proj, in, out := removeRig(t)
+	events := a5Collect(c)
 	var res proto.ProjectRemoveResult
 	if err := c.Call(a5Ctx(t), proto.MethodProjectRemove, proto.ProjectRef{ID: proj.ID}, &res); err != nil {
 		t.Fatal(err)
@@ -83,9 +85,16 @@ func TestRemoveProjectLeavesPanesUnasked(t *testing.T) {
 	}
 	now := panesNow(t, c)
 	for _, id := range append(in, out) {
-		if now[id].ID != id {
-			t.Fatalf("%s went: %+v", id, now)
+		if now[id].ID != id || now[id].ProjectID != "" {
+			t.Fatalf("%s went, or is still in the project: %+v", id, now)
 		}
+	}
+	// And every client is told, so the panes leave the project at once.
+	for _, id := range in {
+		events.wait(t, id+" in no project", func(m proto.Message) bool {
+			var p proto.PaneInfo
+			return m.Event == proto.EventPaneUpdated && json.Unmarshal(m.Data, &p) == nil && p.ID == id && p.ProjectID == ""
+		})
 	}
 	// An unknown project closes nothing.
 	err := c.Call(a5Ctx(t), proto.MethodProjectRemove, proto.ProjectRemoveParams{ID: "nope", Close: true}, nil)

@@ -157,8 +157,10 @@ func (s *Server) reload(bin string) {
 			return
 		}
 		rp := reloadPane{Snapshot: snap, FD: int(ptmx.Fd()), Dir: e.dir}
+		// A pane in a project since removed goes as in none, or the new
+		// server would add the project back from its folder.
+		rp.Loose = s.paneProject(e) == nil
 		e.mu.Lock()
-		rp.Loose = e.project == nil
 		rp.Tracker = e.tracker.Export()
 		rp.Monitor, rp.Alert = e.monitor.info()
 		rp.MonitorArmed = e.monitor.armed

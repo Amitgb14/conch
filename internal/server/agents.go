@@ -161,6 +161,9 @@ func (e *entry) info() proto.PaneInfo {
 		}
 	}
 	e.mu.Unlock()
+	if proj != nil && !proj.registered() {
+		proj = nil // removed while the pane worked in it
+	}
 	if proj != nil {
 		info.ProjectID = proj.id
 		if wt, ok := proj.worktreeFor(e.dir); ok {
@@ -722,6 +725,20 @@ func (s *Server) defaultAgent() string {
 		}
 		s.findAgents()
 	}
+}
+
+// paneProject is the project a pane works in, nil for none: also nil
+// once that project has been removed, though the pane still runs there.
+// A reload carries such a pane as in no project, so the new server does
+// not add the project back from the pane's folder.
+func (s *Server) paneProject(e *entry) *project {
+	e.mu.Lock()
+	p := e.project
+	e.mu.Unlock()
+	if p == nil || !p.registered() {
+		return nil
+	}
+	return p
 }
 
 func (s *Server) projectRegistered(p *project) bool {
