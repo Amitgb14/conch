@@ -340,7 +340,7 @@ func TestInstallSkillLeftoverCopy(t *testing.T) {
 // that is its folder's, a description under the cut, and conch's mark —
 // without which conch could never update or remove it.
 func TestBundledSkills(t *testing.T) {
-	want := []string{"conch", "conch-autopilot", "conch-cicd", "conch-factory", "conch-qa", "conch-review", "conch-setup", "conch-ship", "conch-status", "conch-team"}
+	want := []string{"conch", "conch-autopilot", "conch-cicd", "conch-factory", "conch-manage", "conch-qa", "conch-review", "conch-setup", "conch-ship", "conch-status", "conch-team"}
 	var names []string
 	for _, sk := range Skills {
 		names = append(names, sk.Name)
@@ -432,6 +432,12 @@ func TestRoleSkills(t *testing.T) {
 			"Propose; the person runs", "This computer", "A machine already connected", "conch machine ls", "A new sandbox",
 			"conch sandbox providers", "conch sandbox provider install NAME", "never\n  ask for it yourself", "said yes to its cost",
 			"conch task -sandbox"},
+		// Running conch for the person: look first, panes side by side
+		// with show (there is no split command), machines and sandboxes
+		// only after a yes, and never the server stopped or reloaded.
+		"conch-manage": {"conch status", "conch view", "There is no split command", "conch show -name review p12 p14 p15",
+			"conch machine add", "conch sandbox providers", "conch sandbox -provider daytona create", "wait\nfor a yes",
+			"Never stop or reload the server", "Never ask for an API key", "flags before the pane"},
 		"conch-status": {"conch status -json", "conch agent question", "conch schedule ls", "conch worktree ls", "conch review -branch BRANCH",
 			"Needs you", "Never answer a waiting agent's question", "conch worktree clean -y", "conch branch prune -merged",
 			"only what they say yes to", "Never add\n`-force`"},

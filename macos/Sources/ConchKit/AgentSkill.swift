@@ -1,7 +1,7 @@
 import Foundation
 
 // conch's skills — conch (start, prompt and read another agent),
-// conch-team, conch-review, conch-ship, conch-factory, conch-autopilot, conch-qa, conch-cicd, conch-setup and conch-status — per machine, as
+// conch-team, conch-review, conch-ship, conch-factory, conch-autopilot, conch-qa, conch-cicd, conch-setup, conch-status and conch-manage — per machine, as
 // the TUI's Settings → Agents → conch's skills shows them: agent.skill
 // asked without apply is the plan, and nothing is written until it is
 // asked again with apply. A server from before there was more than one
@@ -202,6 +202,7 @@ public let conchSkillBlurbs: [String: String] = [
     "conch-cicd": "red CI runs, pipelines, deploys and previews",
     "conch-setup": "a project ready for agents, and where they run",
     "conch-status": "what every agent is doing, then tidy up",
+    "conch-manage": "run conch itself: panes side by side, machines, sandboxes",
 ]
 
 /// items as lines for a question, at most max of them and then "…and N
