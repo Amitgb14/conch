@@ -20,6 +20,8 @@ public enum LucideIcons {
         "git-merge": [svgCircle(18, 18, 3), svgCircle(6, 6, 3), "M6 21V9a9 9 0 0 0 9 9"],
         "terminal": ["M4 17 10 11 4 5", svgLine(12, 19, 20, 19)],
         "square-terminal": ["m7 11 2-2-2-2", "M11 13h4", svgRect(3, 3, 18, 18, 2)],
+        // Mail between agents (the Mail tab, an agent's held count).
+        "mail": ["m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7", svgRect(2, 4, 20, 16, 2)],
         "history": ["M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8", "M3 3v5h5", "M12 7v5l4 2"],
         "laptop": ["M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16"],
         // Integrations: blocks, one set apart — what plugs into conch.

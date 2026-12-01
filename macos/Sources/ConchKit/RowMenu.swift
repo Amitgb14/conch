@@ -127,6 +127,8 @@ public enum RowAction: Equatable, Sendable {
     case openURL(String)
     /// An agent's Artifacts tab, beside it.
     case artifacts(pane: String)
+    /// The Mail tab of an agent's project (mail.v1).
+    case mail(pane: String)
     /// One of an agent's artifacts, in its Artifacts tab.
     case openArtifact(pane: String, url: String)
     /// A branch's linked worktree removed (it must be clean); the branch
