@@ -55,7 +55,7 @@ type Mail struct {
 	// for a reader: "api (codex · task api, p7)".
 	From        string    `json:"from,omitempty"`
 	FromLabel   string    `json:"from_label"`
-	FromCreated time.Time `json:"from_created,omitempty"`
+	FromCreated time.Time `json:"from_created,omitzero"`
 	// To is the address as the sender wrote it.
 	To string `json:"to"`
 	// Pane is the recipient, once known, and PaneCreated when it started:
@@ -63,7 +63,7 @@ type Mail struct {
 	// somebody else by the time the message goes. Empty for the person,
 	// and for a task with no worker yet.
 	Pane        string    `json:"pane,omitempty"`
-	PaneCreated time.Time `json:"pane_created,omitempty"`
+	PaneCreated time.Time `json:"pane_created,omitzero"`
 	// Run and Task are set for a message to a run's task (@task): its
 	// worker is looked up again until it is delivered.
 	Run  string    `json:"run,omitempty"`
@@ -72,10 +72,10 @@ type Mail struct {
 	Sent time.Time `json:"sent"`
 	// WaitUntil is when the sender stops waiting for a reply; zero when it
 	// does not wait.
-	WaitUntil time.Time `json:"wait_until,omitempty"`
+	WaitUntil time.Time `json:"wait_until,omitzero"`
 	State     string    `json:"state"`
 	Why       string    `json:"why,omitempty"`
-	Delivered time.Time `json:"delivered,omitempty"`
+	Delivered time.Time `json:"delivered,omitzero"`
 	// Unconfirmed: the server stopped between typing it and recording
 	// that it had, so it may not have arrived. It is not typed again.
 	Unconfirmed bool        `json:"unconfirmed,omitempty"`
