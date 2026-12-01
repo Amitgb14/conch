@@ -91,6 +91,7 @@ type Server struct {
 	intake    *intakeBook
 	triage    *triageBook
 	graph     *graphBook // runs of tasks that depend on one another (graph.go)
+	mail      *mailBook  // messages held for agents until they are free (mail.go)
 
 	rulesMu  sync.Mutex // whether permission rules are in use, read now and then
 	rulesAt  time.Time
@@ -195,6 +196,7 @@ func New(sockPath, configDir string) *Server {
 	s.intake = loadIntake(configDir)
 	s.triage = loadTriage(configDir)
 	s.graph = loadGraph(configDir)
+	s.mail = loadMail(configDir)
 	s.reviews = loadReviews(configDir)
 	s.autopilot = loadAutopilot(configDir)
 	s.hooks = loadHooks(configDir, sockPath)
@@ -280,6 +282,7 @@ func (s *Server) Run() error {
 	s.keep("autopilot", func() { s.runAutopilot(s.quit) })
 	s.keep("intake", func() { s.runIntake(s.quit) })
 	s.keep("runs", func() { s.runGraph(s.quit) })
+	s.keep("mail", func() { s.runMail(s.quit) })
 	s.keep("listening ports", func() { s.runListening(s.quit) })
 	s.keep("shell theme", func() { s.runShellTheme(s.quit) })
 	s.keep("account moves", s.watchMoves)
@@ -513,7 +516,8 @@ var slowMethods = map[string]bool{
 	proto.MethodServerHeap:  true, // a garbage collection and two files
 	proto.MethodFSSearch:    true, proto.MethodFSReplace: true, proto.MethodFSRename: true, proto.MethodFSCopy: true,
 	proto.MethodFSDelete: true, proto.MethodFSLines: true, proto.MethodFSWriteRange: true,
-	proto.MethodRunStart: true, // starts agents on worktrees of their own
+	proto.MethodRunStart:    true, // starts agents on worktrees of their own
+	proto.MethodMailDeliver: true, // types into an agent, with its pause before Enter
 }
 
 // repanic makes a recovered panic panic again in a test, so a test meets
@@ -763,6 +767,7 @@ func (s *Server) dispatch(c *client, msg proto.Message) (any, *proto.Error) {
 		}
 		s.typedBy(c, e)
 		s.userInput(e)
+		s.personTyped(e)
 		return nil, nil
 
 	case proto.MethodPaneSendKeys:
@@ -775,6 +780,7 @@ func (s *Server) dispatch(c *client, msg proto.Message) (any, *proto.Error) {
 		}
 		s.typedBy(c, e)
 		s.userInput(e)
+		s.personTyped(e)
 		return nil, nil
 
 	case proto.MethodPaneRead:
@@ -1697,6 +1703,42 @@ func (s *Server) dispatch(c *client, msg proto.Message) (any, *proto.Error) {
 			return nil, perr
 		}
 		return s.runStart(c, sp)
+	case proto.MethodMailSend:
+		mp, perr := decode[proto.MailSendParams](msg)
+		if perr != nil {
+			return nil, perr
+		}
+		return s.mailSend(c, mp)
+	case proto.MethodMailReply:
+		rp, perr := decode[proto.MailReplyParams](msg)
+		if perr != nil {
+			return nil, perr
+		}
+		return s.mailReply(c, rp)
+	case proto.MethodMailList:
+		lp, perr := decode[proto.MailListParams](msg)
+		if perr != nil {
+			return nil, perr
+		}
+		return s.mailList(c, lp), nil
+	case proto.MethodMailGet:
+		ref, perr := decode[proto.MailRef](msg)
+		if perr != nil {
+			return nil, perr
+		}
+		return s.mailGet(c, ref)
+	case proto.MethodMailCancel:
+		ref, perr := decode[proto.MailRef](msg)
+		if perr != nil {
+			return nil, perr
+		}
+		return s.mailCancel(c, ref)
+	case proto.MethodMailDeliver:
+		ref, perr := decode[proto.MailRef](msg)
+		if perr != nil {
+			return nil, perr
+		}
+		return s.mailDeliverNow(c, ref)
 	case proto.MethodRunReport:
 		rp, perr := decode[proto.RunReportParams](msg)
 		if perr != nil {
