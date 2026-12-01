@@ -1,8 +1,10 @@
 # Plan: an agent mailbox (mail.v1)
 
-Status: designed and mocked (2026-11-30), not built. Mock:
+Status: server, CLI, MCP tools and the conch skill built (2026-11-30);
+Conch.app's Mail panel, the TUI's view and the phone not yet. Mock:
 https://claude.ai/artifact/N3e1aqNvJVPrEYMdrfHbqj. Files and lines below
-were read on that date; check them again before relying on one.
+were read on that date; check them again before relying on one. Where the
+build differs from the design, "As built" says so.
 
 ## Goal
 
@@ -179,6 +181,31 @@ by hand) unless it says otherwise.
 | A server without `mail.v1` | The client says so and names `conch machine upgrade` for a remote | fake server without the capability |
 | An older client | Sees mail only as prompts typed into the agent | — |
 | Wall clock changes | Deadlines use the monotonic clock while running; stored as absolute times | — |
+
+## As built
+
+`internal/server/mail.go`, `cmd/conch/mail.go`, `cmd/conch/mcpmail.go`.
+Differs from the design:
+
+- Kept in `mail.json`, rewritten whole and renamed into place as
+  `schedule.json` is, not an append-only log; an unreadable file is moved
+  to `mail.json.bad`. Finished messages go after 7 days, the oldest
+  finished first past 2000.
+- No confirmation from the transcript yet. A message is marked before it
+  is typed and, if the server stops before it says it was typed, counted
+  as delivered "may not have arrived" rather than typed again. Reading
+  `agent.chat` for the id is the next step.
+- No `team:NAME`: teams from `config.toml` rules are applied by clients,
+  so the server cannot say who is in one.
+- No `-replace`, no folding of identical messages, no ping-pong cap, no
+  `[mail] mid_turn` in manifests: Deliver now is the person's alone and
+  never types over a question.
+- The person's half-typed line is detected only by when they last typed
+  (10 s), not by reading the prompt off the screen.
+- An agent without bracketed paste gets a multi-line message as several
+  submits, as `agent.prompt` does today.
+- The wait is the client's: `mail.get` once a second, which survives a
+  server reload; an MCP tool waits at most four minutes.
 
 ## Open decisions
 

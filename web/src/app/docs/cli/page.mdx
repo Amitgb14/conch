@@ -279,6 +279,28 @@ conch run add -id ship -after api -gate "release the checkout API?" checkout "wr
 conch run wait checkout
 ```
 
+### mail
+
+A message for an agent, kept by the server in `mail.json` and typed in only when that agent has finished its turn: never while it works, never over a question it is asking you, never while you are typing in its pane, never while it is being switched or moved. Everything waiting for one agent goes in as one prompt, starting `✉ m4 from api (codex · task api, p7):` and saying how to reply. It is how one agent asks another something without interrupting it — a worker asking a teammate rather than guessing — and how you say something to an agent that is busy.
+
+| Command | Description |
+| --- | --- |
+| `conch mail send [-wait D] TO TEXT...` | send it. TO is a pane (`p8`), its name, `@TASK` or `coordinator` within the sender's [run](#run), or `you`; TEXT `-` reads stdin. With `-wait` the command waits for the reply and prints it (exit `4` if none came in time — the message stays open, and a later reply is typed into the sender as mail at the end of its turn) |
+| `conch mail reply ID TEXT...` | answer a message you were sent; ends the sender's wait |
+| `conch mail ls [-json] [-all] [-pane P]` | messages and what each waits for: held, delivered, replied, cancelled, undeliverable. From an agent's pane, its own |
+| `conch mail show [-json] ID` / `conch mail wait [-timeout D] ID` | one message with its replies; wait again for a reply |
+| `conch mail cancel ID` | call off a message still held (its sender or you) |
+| `conch mail deliver ID` | type a held message in now, while the agent works, as you would. Never over a question, and yours alone |
+
+An agent may mail what it could [prompt](#agent) — the panes it started and its project's — and the other agents of its own run. Refused, with exit `3`: a message to a pane that is not running an agent, a name two panes share, one over 16 KB (send a file's path), a 21st waiting for one agent, a 61st from one agent in an hour, and a `-wait` on an agent that is itself waiting on you, directly or along a chain — two agents waiting on each other would wait for ever. A message whose agent's pane ends is undeliverable; one to `@TASK` waits for the task's worker, and gives up if the task ends without one.
+
+```sh
+conch mail send -wait 10m @ui "Does the cart read order.total or order.amount?"
+conch mail reply m4 "total"
+conch mail send p12 "When you're done, also update the changelog"   # you, to a busy agent
+conch mail ls
+```
+
 ### ticket
 
 Tickets in Linear and Jira, through the server on the project's machine and the key in [`[trackers]`](/docs/configuration#trackers). Each command takes `-cwd DIR`; outside a project, name the tracker (`linear:ENG-123`). conch changes a ticket only when one of these is run.
@@ -477,6 +499,7 @@ An agent that would rather call a tool than a command talks to conch through `co
 | `run_create`, `run_add` | a [run of tasks](#run) that depend on one another, as `conch run new` and `add` |
 | `run_status`, `run_start`, `run_wait`, `run_answer` | where a run stands, start its ready tasks, wait until it needs you, answer a worker |
 | `run_report`, `run_ask` | for a worker: report done or failed once, or ask the coordinator and wait for the answer |
+| `mail_send`, `mail_reply`, `mail_inbox`, `mail_wait` | [mail](#mail): a message held until its agent is free, its reply, your mail, and waiting again. A tool waits at most four minutes for a reply, since a client cuts off a longer call; the reply then comes as a message |
 
 `view` and `show` are the two that reach past the server to the screen. The server owns panes and the terminal owns the arrangement of them, so conch carries both ways: a TUI publishes what it is showing, and a `show` is passed back to it as a request. A request, not an order — the panes asked for are **gathered side by side in one tab** and nothing else is touched. They move rather than being copied, since a pane is shown in exactly one place, which is the same rule that governs `ctrl+b !` and dragging a pane between tabs. An agent may only show panes it could already type into, by the same scope that governs `prompt`.
 
