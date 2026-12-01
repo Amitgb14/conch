@@ -201,6 +201,9 @@ final class SettingsModel: ObservableObject {
                     if savedThemeChanged(f.payload.config, saved.config) { store.chooseTheme("") }
                     // The autopilot reads [verify]; the servers are told now.
                     if f.payload.config["verify"] != saved.config["verify"] { store.pushAutopilotAll() }
+                    // New sessions and tasks open as the agent's Opens as,
+                    // read from the server's agent list: asked again.
+                    if savedOpensAsChanged(f.payload.config, saved.config) { store.checkAgents(on: "local") }
                     form?.reset(saved)
                     saves += 1
                     status = themeSaveNote(f.payload.config, saved.config, dark: store.systemDark)

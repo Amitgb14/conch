@@ -28,6 +28,7 @@ import ConchKit
 //	switch AGENT        the agent pill: carry the conversation to AGENT
 //	git …               the git panel: open|close|changes|pr|turn N|branch|rebase|merge|continue|abort|resolve|conflict FILE|take N ours|theirs|both
 //	size W H            the window's size
+//	task AGENT PROMPT    a task on the first project, as the task sheet starts it
 @MainActor
 enum ChatDrive {
     static func start(_ store: Store) {
@@ -59,6 +60,15 @@ enum ChatDrive {
         case "open":
             store.open(arg)
             return "opened \(arg)"
+        case "task":
+            // task AGENT PROMPT: this computer's first project's task,
+            // started as the task sheet's Start does.
+            let w = arg.split(separator: " ", maxSplits: 1).map(String.init)
+            guard w.count == 2, let pr = store.snapshots["local"]?.projects.first else { return "task: AGENT PROMPT, and a project" }
+            var d = TaskDraft(project: key("local", pr.id), agent: w[0])
+            d.prompt = w[1]
+            store.startTask(d)
+            return "task started on \(pr.name)"
         case "flip":
             store.flipChatTerminal()
             return "flipped"

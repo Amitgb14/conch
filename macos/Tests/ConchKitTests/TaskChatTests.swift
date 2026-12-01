@@ -39,3 +39,15 @@ struct TaskChatTests {
         #expect(!taskArgs(dir: "/c", prompt: "x", agent: "claude", branch: "", issue: nil, when: "").contains("-chat"))
     }
 }
+
+// A save in Settings that changes an agent's Opens as asks the server for
+// its agents again: what a new session and a new task follow is read from
+// there, and was kept from when the app connected.
+@Test func opensAsChangedBySettings() {
+    let before: [String: JSONValue] = ["agents": .object(["opens_as": .object(["opencode": .string("chat")])]), "ui": .object(["theme": .string("conch")])]
+    #expect(savedOpensAsChanged(before, ["agents": .object(["opens_as": .object(["opencode": .string("terminal")])])]))
+    #expect(savedOpensAsChanged(before, [:]))
+    #expect(savedOpensAsChanged([:], ["agents": .object(["opens_as": .object(["claude": .string("chat")])])]))
+    #expect(!savedOpensAsChanged(before, ["agents": .object(["opens_as": .object(["opencode": .string("chat")])]), "ui": .object(["theme": .string("meadow")])]))
+    #expect(!savedOpensAsChanged([:], [:]))
+}
