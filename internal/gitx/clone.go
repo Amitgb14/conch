@@ -68,7 +68,13 @@ func addCloned(ctx context.Context, root, path, target string, opts []string, re
 // as they are in target: the same blob and mode in its index, and not
 // changed since (as far as the index's stat data says). Regular files
 // only: a symlink or a submodule is git's to write.
+//
+// A sparse main checkout gets no plan: git's own add gives the new
+// worktree its sparse patterns, which a checkout of every file would not.
 func clonePlan(ctx context.Context, root, target string) []string {
+	if out, _ := run(ctx, root, "config", "--bool", "core.sparseCheckout"); strings.TrimSpace(string(out)) == "true" {
+		return nil
+	}
 	tree, err := run(ctx, root, "ls-tree", "-r", "-z", "--full-tree", target)
 	if err != nil {
 		return nil

@@ -307,3 +307,21 @@ func TestOSCloneFile(t *testing.T) {
 		t.Error("cloned over an existing file")
 	}
 }
+
+// A sparse main checkout hands its patterns to a new worktree in git's own
+// add, which a checkout of every file would ignore: that is left to git.
+func TestAddWorktreeSparseLeftToGit(t *testing.T) {
+	root := cloneRepo(t)
+	git(t, root, "sparse-checkout", "set", "--no-cone", "/README.md")
+	clones := watchClones(t, copyBytes)
+	wt := filepath.Join(filepath.Dir(root), "wt")
+	if err := AddWorktree(ctx, root, wt, "feat", "main"); err != nil {
+		t.Fatal(err)
+	}
+	if c := clones(); len(c) != 0 {
+		t.Errorf("cloned %v into a sparse checkout", c)
+	}
+	if _, err := os.Stat(filepath.Join(wt, "src")); err == nil {
+		t.Error("the sparse patterns were not followed")
+	}
+}
