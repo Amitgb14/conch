@@ -61,6 +61,20 @@ func copyBytes(src, dst string) error {
 	return os.Chmod(dst, st.Mode().Perm())
 }
 
+// assertClean checks the worktree is clean as git status says and also as
+// its index's stat data says, which is all some commands look at:
+// `git apply --index` read a file checked out with stale stat data as
+// "does not match index".
+func assertClean(t *testing.T, wt string) {
+	t.Helper()
+	if s := git(t, wt, "diff-files", "--name-only"); s != "" {
+		t.Errorf("index stat data out of date for:\n%s", s)
+	}
+	if s := git(t, wt, "status", "--porcelain"); s != "" {
+		t.Errorf("worktree not clean:\n%s", s)
+	}
+}
+
 func read(t *testing.T, p string) string {
 	t.Helper()
 	b, err := os.ReadFile(p)
@@ -125,9 +139,7 @@ func TestAddWorktreeClonesMainCheckout(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(wt, "secret")); err == nil {
 		t.Error("an ignored file of the main checkout came along")
 	}
-	if s := git(t, wt, "status", "--porcelain"); s != "" {
-		t.Errorf("new worktree is not clean:\n%s", s)
-	}
+	assertClean(t, wt)
 	if b := git(t, wt, "branch", "--show-current"); b != "feat" {
 		t.Errorf("branch = %q", b)
 	}
@@ -157,9 +169,7 @@ func TestAddWorktreeClonesOnlyWhatTheBaseShares(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(wt, "src")); err == nil {
 		t.Error("old has no src, but the worktree does")
 	}
-	if s := git(t, wt, "status", "--porcelain"); s != "" {
-		t.Errorf("worktree not clean:\n%s", s)
-	}
+	assertClean(t, wt)
 }
 
 // A clone that turns out to differ — the main checkout written to between
@@ -182,9 +192,7 @@ func TestAddWorktreeRewritesAStaleClone(t *testing.T) {
 	if s := read(t, filepath.Join(wt, "src/a.go")); s != "package a\n" {
 		t.Errorf("src/a.go = %q, want the committed text", s)
 	}
-	if s := git(t, wt, "status", "--porcelain"); s != "" {
-		t.Errorf("worktree not clean:\n%s", s)
-	}
+	assertClean(t, wt)
 }
 
 func TestAddWorktreeWithoutClones(t *testing.T) {
@@ -197,9 +205,7 @@ func TestAddWorktreeWithoutClones(t *testing.T) {
 	if c := clones(); len(c) != 0 {
 		t.Errorf("cloned %v on a filesystem without clones", c)
 	}
-	if s := git(t, wt, "status", "--porcelain"); s != "" {
-		t.Errorf("worktree not clean:\n%s", s)
-	}
+	assertClean(t, wt)
 	if s := read(t, filepath.Join(wt, "src/deep/b.go")); s != "package b\n" {
 		t.Errorf("b.go = %q", s)
 	}
@@ -232,9 +238,7 @@ func TestAddWorktreeOneCloneFails(t *testing.T) {
 	if s := read(t, filepath.Join(wt, "src/deep/b.go")); s != "package b\n" {
 		t.Errorf("b.go = %q", s)
 	}
-	if s := git(t, wt, "status", "--porcelain"); s != "" {
-		t.Errorf("worktree not clean:\n%s", s)
-	}
+	assertClean(t, wt)
 }
 
 // git runs post-checkout after making a worktree; a checkout of conch's
@@ -265,9 +269,7 @@ func TestCheckoutDetachedClones(t *testing.T) {
 	if len(clones()) == 0 {
 		t.Error("nothing cloned")
 	}
-	if s := git(t, wt, "status", "--porcelain"); s != "" {
-		t.Errorf("worktree not clean:\n%s", s)
-	}
+	assertClean(t, wt)
 	if s := git(t, wt, "rev-parse", "--abbrev-ref", "HEAD"); s != "HEAD" {
 		t.Errorf("not detached: %s", s)
 	}

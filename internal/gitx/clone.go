@@ -151,8 +151,10 @@ func cloneCheckout(ctx context.Context, root, path string, plan []string) error 
 		return err
 	}
 	// -f writes over what is there but not up to date; a file that is,
-	// which every clone that matched now is, git leaves alone.
-	if _, err := run(ctx, path, "checkout-index", "-a", "-f"); err != nil {
+	// which every clone that matched now is, git leaves alone. -u records
+	// the stat data of what it writes: without it those entries look
+	// changed to anything that does not refresh first (`git apply --index`).
+	if _, err := run(ctx, path, "checkout-index", "-a", "-f", "-u"); err != nil {
 		return err
 	}
 	head, err := run(ctx, path, "rev-parse", "HEAD")
