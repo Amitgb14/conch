@@ -1,8 +1,10 @@
 package main
 
 import (
+	"encoding/json"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/Amitgb14/conch/internal/client"
 	"github.com/Amitgb14/conch/internal/config"
+	"github.com/Amitgb14/conch/internal/latency"
 	"github.com/Amitgb14/conch/internal/proto"
 	"github.com/Amitgb14/conch/internal/server"
 )
@@ -688,5 +691,88 @@ func TestAttachRawViewNeverResyncs(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	if n := h.resyncs(); n != 0 {
 		t.Fatalf("a preview asked for %d replays", n)
+	}
+}
+
+// The app's typing measurement: with the trace variable given to attach
+// and to the pane, a key's whole way is written down in one file — into
+// attach, to the server, through the pty and back out to this terminal —
+// and in that order.
+func TestAttachRawTracesAKeysWay(t *testing.T) {
+	dir := a4Env(t)
+	trace := filepath.Join(t.TempDir(), "run"+latency.Suffix)
+	srv := server.New(config.SocketPath(), dir)
+	go srv.Run()
+	t.Cleanup(func() {
+		srv.StopAndWait()
+		for i := 0; i < 100; i++ {
+			if _, err := os.Stat(config.SocketPath()); err != nil {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	})
+	var c *client.Client
+	for i := 0; ; i++ {
+		var err error
+		if c, err = client.Dial(config.SocketPath(), "test"); err == nil {
+			break
+		}
+		if i == 200 {
+			t.Fatal("server did not start")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	defer c.Close()
+	var info proto.PaneInfo
+	if err := call(c, proto.MethodPaneCreate, proto.PaneCreateParams{
+		Cwd:     dir,
+		Command: []string{"/bin/sh", "-c", "stty raw echo; echo ready-$((6*7)); exec cat >/dev/null"},
+		Env:     []string{latency.Env + "=" + trace},
+		Cols:    60, Rows: 10,
+	}, &info); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(latency.Env, trace)
+	inR, inW := io.Pipe()
+	defer inW.Close()
+	screen := &syncBuffer{}
+	go attachRawLoop(c, info.ID, inR, screen, func() (int, int, bool) { return 60, 10, true }, nil, nil, false) //nolint:errcheck
+	attachWait(t, "the pane's output", func() bool { return strings.Contains(screen.String(), "ready-42") })
+	io.WriteString(inW, "Z") //nolint:errcheck
+	attachWait(t, "the echo", func() bool { return strings.Contains(screen.String(), "Z") })
+
+	type step struct {
+		T  int64  `json:"t"`
+		At string `json:"at"`
+		B  string `json:"b"`
+	}
+	chain := []string{"attach.in", "pane.typed", "pane.write", "pane.read", "pane.raw", "attach.out", "attach.wrote"}
+	at := map[string]int64{}
+	attachWait(t, "every step written down", func() bool {
+		b, _ := os.ReadFile(trace)
+		for _, l := range strings.Split(string(b), "\n") {
+			var s step
+			if json.Unmarshal([]byte(l), &s) != nil || !strings.Contains(s.B, "Z") {
+				continue
+			}
+			if _, ok := at[s.At]; !ok {
+				at[s.At] = s.T
+			}
+		}
+		for _, s := range append(chain, "attach.sent") {
+			if _, ok := at[s]; !ok {
+				return false
+			}
+		}
+		return true
+	})
+	for i := 1; i < len(chain); i++ {
+		if at[chain[i]] < at[chain[i-1]] {
+			t.Errorf("%s (%d) before %s (%d)", chain[i], at[chain[i]], chain[i-1], at[chain[i-1]])
+		}
+	}
+	if at["attach.sent"] < at["attach.in"] {
+		t.Errorf("sent before it came in")
 	}
 }

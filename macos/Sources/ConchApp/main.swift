@@ -111,6 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settingsWindow = settings
         let system = SystemMonitorWindow(store: store)
         systemWindow = system
+        typingWindow = TypingLatencyWindow(store: store)
         ticketsWindow = TicketsWindow(store: store)
         integrationsWindow = IntegrationsWindow(store: store)
         projectIntegrations = ProjectIntegrationsWindow { [weak self] in self?.integrationsWindow }
@@ -126,6 +127,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // -settings git: Settings opened at that page, as -open opens a
         // pane — for a scripted look at one, which no key can reach in an
         // app run with -background.
+        // -typingLatency FILE: the typing measurement run at launch and its
+        // report written to FILE, for a scripted run that no menu can reach
+        // in an app run with -background.
+        if let out = UserDefaults.standard.string(forKey: "typingLatency"), !out.isEmpty {
+            typingWindow?.show()
+            typingWindow?.measure(reportTo: out)
+        }
         if let page = UserDefaults.standard.string(forKey: "settings") {
             settings.show(section: page)
             if UserDefaults.standard.bool(forKey: "background") { settings.window?.orderBack(nil) }
@@ -164,6 +172,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         s.onThemeList = { [weak self] in self?.fillThemeMenu() }
         s.onOpenSettings = { [weak self] in self?.settingsWindow?.show(section: $0) }
         s.onOpenSystemMonitor = { [weak self] in self?.systemWindow?.show() }
+        s.onOpenTypingLatency = { [weak self] in self?.typingWindow?.show() }
         s.onOpenTickets = { [weak self] in self?.ticketsWindow?.show() }
         s.onOpenIntegrations = { [weak self] kind in
             if let kind { self?.integrationsWindow?.show(kind: kind) } else { self?.integrationsWindow?.show() }
@@ -506,6 +515,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         windowMenu.addItem(NSMenuItem(title: "Bring All to Front", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: ""))
         windowMenu.addItem(.separator())
         windowMenu.addItem(item("System Monitor", "m", [.command, .option], "systemMonitor"))
+        windowMenu.addItem(item("Typing Latency", "", [], "typingLatency"))
         windowMenu.addItem(item("Tickets", "i", [.command, .shift], "tickets"))
         windowMenu.addItem(item("Integrations", "", [], "integrations"))
         let wtop = NSMenuItem(title: "Window", action: nil, keyEquivalent: "")
@@ -551,6 +561,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     var settingsWindow: SettingsWindow?
     var systemWindow: SystemMonitorWindow?
+    var typingWindow: TypingLatencyWindow?
     var ticketsWindow: TicketsWindow?
     var integrationsWindow: IntegrationsWindow?
     var projectIntegrations: ProjectIntegrationsWindow?

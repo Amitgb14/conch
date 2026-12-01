@@ -23,6 +23,7 @@ import (
 
 	"github.com/Amitgb14/conch/internal/config"
 	"github.com/Amitgb14/conch/internal/detect"
+	"github.com/Amitgb14/conch/internal/latency"
 	"github.com/Amitgb14/conch/internal/proto"
 )
 
@@ -49,6 +50,12 @@ type Pane struct {
 	cmd  *exec.Cmd   // nil for a pane adopted after a reload
 	proc *os.Process // the program; a child of this process either way
 	ptmx *os.File
+	// trace writes down when typing and output pass through this pane,
+	// for Conch.app's typing measurement; nil (nothing written) unless the
+	// pane was created with latency.Env in its Env. Set before the pane's
+	// goroutines start and never changed, so read without a lock. Not
+	// carried through a reload: a measurement is over in seconds.
+	trace *latency.Tracer
 	// handedOver says Detach gave the terminal to someone else, who owns
 	// it from then on — the pane that adopts it. This pane must not close
 	// it when its program ends, or it closes a descriptor another pane is
@@ -158,6 +165,7 @@ func Start(opts Options) (*Pane, error) {
 	}
 	ptmx = LowFD(ptmx)
 	p.cmd, p.proc, p.ptmx = cmd, cmd.Process, ptmx
+	p.trace = latency.FromList(opts.Env, opts.ID)
 	p.startIO()
 	go p.wait()
 	return p, nil
@@ -213,6 +221,7 @@ func (p *Pane) startIO() {
 				}
 				return
 			}
+			p.trace.Mark("pane.write", b)
 		}
 	}()
 }
@@ -296,6 +305,7 @@ func (p *Pane) readLoop(stop <-chan struct{}, done chan<- struct{}) {
 		}
 		n, err := p.ptmx.Read(buf)
 		if n > 0 {
+			p.trace.Mark("pane.read", buf[:n])
 			p.took(buf[:n], &osc, &strs)
 		}
 		if err != nil {
@@ -320,6 +330,7 @@ func (p *Pane) intoEmulator(b []byte, strs *stringFilter) {
 	p.writeToEmulator(strs.filter(b))
 	if len(p.raws) > 0 {
 		p.sendRaw(p.rawq.filter(b))
+		p.trace.Mark("pane.raw", b)
 	}
 }
 
@@ -377,6 +388,7 @@ func (p *Pane) wait() {
 		_ = pw.Close()
 	}
 	p.notify()
+	p.trace.Close()
 	close(p.done)
 }
 
@@ -604,6 +616,7 @@ func (p *Pane) SendText(text string, paste bool) error {
 	if !p.running() {
 		return errExited
 	}
+	p.trace.Mark("pane.typed", []byte(text))
 	p.typing.Lock()
 	defer p.typing.Unlock()
 	p.emuMu.Lock()
