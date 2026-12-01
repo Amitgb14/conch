@@ -104,3 +104,26 @@ test("the pictures a reply names: files of the kinds a phone shows, as written, 
   // An attachment's path is named whole.
   assert.deepEqual(chatPictures("", ["/Users/me/Desktop/shot 1.png", "/a/b.txt"]), ["/Users/me/Desktop/shot 1.png"])
 })
+
+test("a model as a person reads it", async () => {
+  const { modelName } = await import("../ui/lib.mjs")
+  assert.equal(modelName("claude-haiku-5-5"), "Haiku 5.5")
+  assert.equal(modelName("claude-opus-5-5-20261101"), "Opus 5.5")
+  assert.equal(modelName("sonnet"), "Sonnet")
+  assert.equal(modelName("gpt-5.1-codex"), "gpt-5.1-codex")
+  assert.equal(modelName("claude-sonnet-5"), "Sonnet 5")
+  assert.equal(modelName("claude-haiku-4-5-20251001"), "Haiku 4.5")
+  assert.equal(modelName("default"), "Default")
+  assert.equal(modelName(""), "Default")
+  assert.equal(modelName(undefined), "Default")
+})
+
+test("which of the agent's models a chat is on: the id, else the alias it is", async () => {
+  const { modelInUse } = await import("../ui/lib.mjs")
+  const list = ["default", "opus", "sonnet", "haiku", "claude-haiku-4-5-20251001", "claude-sonnet-5"]
+  assert.equal(modelInUse(list, "claude-haiku-5-5"), "haiku")
+  assert.equal(modelInUse(list, "claude-sonnet-5"), "claude-sonnet-5")
+  assert.equal(modelInUse(list, "opus"), "opus")
+  assert.equal(modelInUse(list, ""), "")
+  assert.equal(modelInUse(["gpt-5"], "o3"), "")
+})

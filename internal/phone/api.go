@@ -42,7 +42,7 @@ var featureRoutes = map[string][]string{
 	FeatureGitReview: {"GET /api/changes", "GET /api/diff", "POST /api/stage", "POST /api/review/note",
 		"POST /api/commit", "POST /api/push", "POST /api/pr"},
 	FeatureAsk:         {"GET /api/ask"},
-	FeatureChat:        {"GET /api/chat", "POST /api/chat/send", "POST /api/chat/answer", "POST /api/chat/stop", "POST /api/chat/queue"},
+	FeatureChat:        {"GET /api/chat", "POST /api/chat/send", "POST /api/chat/answer", "POST /api/chat/stop", "POST /api/chat/queue", "POST /api/chat/set"},
 	FeatureChatPicture: {"GET /api/chat/picture"},
 	FeatureLimits:      {"GET /api/limits"},
 	FeatureProject:     {"GET /api/project"},
@@ -306,8 +306,10 @@ type NewPaneRequest struct {
 	Agent   string `json:"agent,omitempty"`
 	Name    string `json:"name,omitempty"`
 	Prompt  string `json:"prompt,omitempty"`
-	// Chat starts the agent as a Chat session (Machine.Chat says where).
-	Chat bool `json:"chat,omitempty"`
+	// Chat starts the agent as a Chat session (Machine.Chat says where),
+	// on ChatModel ("" is the agent's own).
+	Chat      bool   `json:"chat,omitempty"`
+	ChatModel string `json:"chat_model,omitempty"`
 }
 
 // NewPaneResponse is the pane started.
@@ -726,8 +728,10 @@ type TaskRequest struct {
 	// Tries starts the same task more than once, each on a branch of its
 	// own, to keep the best: what `conch task -n` does. 0 and 1 are one.
 	Tries int `json:"tries,omitempty"`
-	// Chat starts each as a Chat session (Machine.ChatTasks says where).
-	Chat bool `json:"chat,omitempty"`
+	// Chat starts each as a Chat session (Machine.ChatTasks says where),
+	// on ChatModel.
+	Chat      bool   `json:"chat,omitempty"`
+	ChatModel string `json:"chat_model,omitempty"`
 }
 
 // MaxTries is the most tries a task may be started with from a phone.

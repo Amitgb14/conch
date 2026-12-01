@@ -400,3 +400,63 @@ func TestNewChatFromThePhone(t *testing.T) {
 		t.Fatalf("the task is not a chat: %+v", list.Panes)
 	}
 }
+
+// A chat's model, effort, permission and plan mode from the phone
+// (board 17), and the model a new chat starts on. Who may: a device that
+// may reply changes the model and plan mode; only one with full control
+// changes the permission, since Full Access is the agent asking nobody.
+func TestChatSettingsFromThePhone(t *testing.T) {
+	fake := filepath.Join(t.TempDir(), "claudefake")
+	if out, err := exec.Command("go", "build", "-o", fake, "../tools/claudefake").CombinedOutput(); err != nil {
+		t.Fatalf("building claudefake: %v\n%s", err, out)
+	}
+	f := newFixture(t)
+	bin := filepath.Join(os.Getenv("HOME"), ".local", "bin")
+	os.MkdirAll(bin, 0o700)
+	b, _ := os.ReadFile(fake)
+	os.WriteFile(filepath.Join(bin, "claude"), b, 0o700)
+	full, reply, view := f.pair(PermFull), f.pair(PermReply), f.pair(PermView)
+
+	var np NewPaneResponse
+	if status, aerr := full.post("/api/panes", NewPaneRequest{Kind: KindAgent, Agent: "claude", Chat: true, ChatModel: "sonnet"}, &np); status != 200 {
+		t.Fatalf("new chat: %d %v", status, aerr)
+	}
+	state := func() *proto.ChatState {
+		var v ChatView
+		full.get("/api/chat?pane="+np.Pane, &v)
+		return v.State
+	}
+	waitFor(t, "the chat up", func() bool { s := state(); return s != nil && s.Attached && s.State == proto.ChatIdle })
+	var info proto.PaneList
+	f.call(proto.MethodPaneList, nil, &info)
+	if i := slices.IndexFunc(info.Panes, func(p proto.PaneInfo) bool { return "local:"+p.ID == np.Pane }); i < 0 ||
+		!strings.Contains(strings.Join(info.Panes[i].Command, " "), "-model sonnet") {
+		t.Fatalf("not started on its model: %+v", info.Panes)
+	}
+
+	if status, aerr := reply.post("/api/chat/set", ChatSetRequest{Pane: np.Pane, Model: "opus"}, nil); status != 204 && status != 200 {
+		t.Fatalf("model: %d %v", status, aerr)
+	}
+	waitFor(t, "the model changed", func() bool { return state().Model == "opus" })
+	plan := true
+	if status, aerr := reply.post("/api/chat/set", ChatSetRequest{Pane: np.Pane, Plan: &plan}, nil); status != 204 && status != 200 {
+		t.Fatalf("plan: %d %v", status, aerr)
+	}
+	waitFor(t, "plan mode", func() bool { return state().Plan })
+	if status, _ := reply.post("/api/chat/set", ChatSetRequest{Pane: np.Pane, Permission: proto.ChatPermFull}, nil); status != 403 {
+		t.Fatalf("a device that may only reply gave Full Access: %d", status)
+	}
+	if status, _ := view.post("/api/chat/set", ChatSetRequest{Pane: np.Pane, Model: "sonnet"}, nil); status != 403 {
+		t.Fatalf("a viewer changed the model: %d", status)
+	}
+	if status, aerr := full.post("/api/chat/set", ChatSetRequest{Pane: np.Pane, Permission: proto.ChatPermAcceptEdits}, nil); status != 204 && status != 200 {
+		t.Fatalf("permission: %d %v", status, aerr)
+	}
+	waitFor(t, "the permission changed", func() bool { return state().Permission == proto.ChatPermAcceptEdits })
+	if status, _ := full.post("/api/chat/set", ChatSetRequest{Pane: np.Pane, Permission: "root"}, nil); status != 400 {
+		t.Fatalf("a permission that is none: %d", status)
+	}
+	if status, _ := full.post("/api/chat/set", ChatSetRequest{Pane: np.Pane}, nil); status != 400 {
+		t.Fatalf("nothing to change: %d", status)
+	}
+}

@@ -960,11 +960,15 @@ func TestTaskAsChat(t *testing.T) {
 		t.Fatal("chat.task.v1 not announced")
 	}
 	var info proto.PaneInfo
-	if err := chatCall(t, c, proto.MethodTaskCreate, proto.TaskCreateParams{ProjectID: proj.ID, Prompt: "hello", Agent: "fake", Chat: true, Branch: "chat-task", Cols: 80, Rows: 20}, &info); err != nil {
+	if err := chatCall(t, c, proto.MethodTaskCreate, proto.TaskCreateParams{ProjectID: proj.ID, Prompt: "hello", Agent: "fake", Chat: true, ChatModel: "fake-small", Branch: "chat-task", Cols: 80, Rows: 20}, &info); err != nil {
 		t.Fatal(err)
 	}
 	if !info.Chat || info.Branch != "chat-task" {
 		t.Fatalf("the task's pane: chat=%v branch=%q", info.Chat, info.Branch)
+	}
+	// Its model is the one asked for: on the host's command line.
+	if !strings.Contains(strings.Join(info.Command, " "), "-model fake-small") {
+		t.Errorf("the chat's command %q has not its model", info.Command)
 	}
 	v := subscribeChat(t, c, info.ID)
 	waitChat(t, "the task answered in the chat", func() bool {

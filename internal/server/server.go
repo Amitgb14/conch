@@ -2345,13 +2345,14 @@ func (s *Server) startTaskOnce(tp proto.TaskCreateParams) (proto.PaneInfo, strin
 	}
 	s.startSetup(p, path, tp.Branch)
 	info, perr := s.create(proto.PaneCreateParams{
-		Agent:   tp.Agent,
-		Account: tp.Account,
-		Prompt:  tp.Prompt + s.shipNote(p.id),
-		Chat:    tp.Chat,
-		Cwd:     path,
-		Cols:    tp.Cols,
-		Rows:    tp.Rows,
+		Agent:     tp.Agent,
+		Account:   tp.Account,
+		Prompt:    tp.Prompt + s.shipNote(p.id),
+		Chat:      tp.Chat,
+		ChatModel: tp.ChatModel,
+		Cwd:       path,
+		Cols:      tp.Cols,
+		Rows:      tp.Rows,
 	})
 	if perr != nil || tp.Name == "" {
 		return info, tp.Branch, perr

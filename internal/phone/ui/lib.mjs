@@ -888,3 +888,28 @@ export function chatPictures(text, files = []) {
   for (const f of files || []) if (PICTURE.test(f)) add(f)
   return out
 }
+
+// modelName is a model as a person reads it: Claude's ids as "Haiku 5.5",
+// a one-word alias capitalized, anything else as the agent names it.
+export function modelName(m) {
+  if (!m) return "Default"
+  const c = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(m)
+  if (c) return `${c[1][0].toUpperCase()}${c[1].slice(1)} ${c[2]}${c[3] ? "." + c[3] : ""}`
+  return /^[a-z]+$/.test(m) ? m[0].toUpperCase() + m.slice(1) : m
+}
+
+// modelInUse is which of an agent's models a chat is on: its own id, else
+// the alias it answers to (claude-haiku-5-5 is haiku); "" for none.
+export function modelInUse(models, current) {
+  if (!current) return ""
+  if (models.includes(current)) return current
+  return models.find((m) => /^[a-z]+$/.test(m) && current.includes(`-${m}-`)) || ""
+}
+
+// PERMISSIONS says what each permission lets a chat's agent do.
+export const PERMISSIONS = {
+  ask: ["Ask", "Every command and edit waits for you"],
+  accept_edits: ["Accept Edits", "Edits go ahead; commands still ask"],
+  auto: ["Auto", "The agent decides what is safe to run"],
+  full: ["Full Access", "Nothing asks first"],
+}

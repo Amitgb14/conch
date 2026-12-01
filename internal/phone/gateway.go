@@ -362,6 +362,7 @@ var routes = []route{
 	{"POST", "/api/chat/answer", PermReply, (*Gateway).chatAnswer},
 	{"POST", "/api/chat/stop", PermReply, (*Gateway).chatStop},
 	{"POST", "/api/chat/queue", PermReply, (*Gateway).chatQueue},
+	{"POST", "/api/chat/set", PermReply, (*Gateway).chatSet},
 	{"GET", "/api/chat/picture", PermView, (*Gateway).chatPicture},
 }
 
@@ -962,7 +963,7 @@ func (g *Gateway) task(rq *request) (any, *APIError) {
 		}
 		var info proto.PaneInfo
 		aerr = g.callOn(rq, c, taskTimeout, proto.MethodTaskCreate, proto.TaskCreateParams{
-			ProjectID: req.Project, Prompt: req.Prompt, Agent: req.Agent, Name: name, Branch: branch, Cols: 120, Rows: 40, Chat: req.Chat}, &info)
+			ProjectID: req.Project, Prompt: req.Prompt, Agent: req.Agent, Name: name, Branch: branch, Cols: 120, Rows: 40, Chat: req.Chat, ChatModel: req.ChatModel}, &info)
 		if aerr != nil {
 			if n > 0 {
 				// The ones already started run on: hand them back, and
@@ -1084,6 +1085,9 @@ func (g *Gateway) newPane(rq *request) (any, *APIError) {
 			return nil, apiErr(CodeBadRequest, "an agent pane needs agent")
 		}
 		params.Agent, params.Prompt, params.Chat = req.Agent, req.Prompt, req.Chat
+		if req.Chat {
+			params.ChatModel = req.ChatModel
+		}
 		if req.Chat {
 			if aerr := g.lacks(machine, c, proto.CapChat); aerr != nil {
 				return nil, aerr

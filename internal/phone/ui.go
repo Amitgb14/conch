@@ -75,15 +75,7 @@ var appPage = regexp.MustCompile(`^/(agent/([a-z0-9-]+:)?p[0-9]+(/terminal)?/?|n
 // list of types.
 var uiDeflated = sync.OnceValue(func() map[string][]byte {
 	out := map[string][]byte{}
-	entries, err := uiFiles.ReadDir("ui")
-	if err != nil {
-		return out
-	}
-	for _, e := range entries {
-		b, err := uiFiles.ReadFile("ui/" + e.Name())
-		if err != nil {
-			continue
-		}
+	for name, b := range uiServed() {
 		var buf bytes.Buffer
 		zw, err := gzip.NewWriterLevel(&buf, gzip.BestCompression)
 		if err != nil {
@@ -95,11 +87,53 @@ var uiDeflated = sync.OnceValue(func() map[string][]byte {
 		// Only when it is actually smaller: a file that grew would cost
 		// the phone the deflating as well as the bytes.
 		if buf.Len() < len(b) {
-			out[e.Name()] = buf.Bytes()
+			out[name] = buf.Bytes()
 		}
 	}
 	return out
 })
+
+// uiServed is each file as a phone is sent it: scripts without their
+// whole-line comments and styles without theirs, which are for whoever
+// reads the source and were a fifth of what a phone downloaded (69 KB
+// became 54). Only a whole line goes, so code is never cut mid-line; the node
+// tests run against these copies too (TestUILogic), so a script that
+// stripping would break fails there.
+var uiServed = sync.OnceValue(func() map[string][]byte {
+	out := map[string][]byte{}
+	entries, err := uiFiles.ReadDir("ui")
+	if err != nil {
+		return out
+	}
+	for _, e := range entries {
+		b, err := uiFiles.ReadFile("ui/" + e.Name())
+		if err != nil {
+			continue
+		}
+		out[e.Name()] = uncomment(e.Name(), b)
+	}
+	return out
+})
+
+var cssComment = regexp.MustCompile(`(?s)/\*.*?\*/\n?`)
+
+// uncomment is uiServed's rule for one file.
+func uncomment(name string, b []byte) []byte {
+	switch path.Ext(name) {
+	case ".mjs", ".js":
+		lines := strings.Split(string(b), "\n")
+		kept := lines[:0]
+		for _, l := range lines {
+			if !strings.HasPrefix(strings.TrimSpace(l), "//") {
+				kept = append(kept, l)
+			}
+		}
+		return []byte(strings.Join(kept, "\n"))
+	case ".css":
+		return cssComment.ReplaceAll(b, nil)
+	}
+	return b
+}
 
 // takesGzip reports whether the client asked for gzip. A q of 0 is a
 // refusal — "gzip;q=0" means anything but gzip — and identity is not
@@ -140,8 +174,8 @@ func uiHandler() http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		b, err := uiFiles.ReadFile("ui/" + name)
-		if err != nil {
+		b, ok := uiServed()[name]
+		if !ok {
 			http.NotFound(w, r)
 			return
 		}

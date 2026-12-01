@@ -48,6 +48,7 @@ func TestRoutesAreTheContract(t *testing.T) {
 		"POST /api/chat/answer reply",
 		"POST /api/chat/queue reply",
 		"POST /api/chat/send reply",
+		"POST /api/chat/set reply",
 		"POST /api/chat/stop reply",
 		"POST /api/close full",
 		"POST /api/commit full",

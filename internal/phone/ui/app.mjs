@@ -11,7 +11,7 @@ import {
   keyFromEvent, withMods, tapModifier, usedModifier, TERMINAL_KEYS, kids, scrollback, olderOffset, wheelSteps, ttyInput,
   markOf, counts, filterPanes, inProject, lastLine, neighbours, swipeTo, projectsOn, replyTargets, FILTERS, QUICK_REPLIES, BROADCASTS, relayWhy, paneRef,
   onVisibility,
-  chatApply, chatList, chatRows, chatNow, chatWaiting, chatMarkdown, chatPictures,
+  chatApply, chatList, chatRows, chatNow, chatWaiting, chatMarkdown, chatPictures, modelName, modelInUse, PERMISSIONS,
 } from "/lib.mjs"
 import { Tunnel, relayLink, cookieFrom, fingerprint, fromB64url, NO_GATEWAY } from "/tunnel.mjs"
 import { LOGOS } from "/logos.mjs"
@@ -1338,6 +1338,31 @@ function chatSessionView(pane) {
     }
     return card
   }
+  let statusShown = ""
+  // set is chat.set from the sheets: closed when it is taken.
+  const set = async (what) => { if (await post("/api/chat/set", { pane, ...what })) sheet.close() }
+  const row = (label, sub, on, onclick, disabled = false) => h("button", { type: "button", class: `cs-row${on ? " on" : ""}`, disabled, onclick },
+    h("span", {}, label, sub ? h("small", {}, sub) : null), on ? h("b", {}, "✓") : null)
+  const modelSheet = (s) => {
+    const c = s.caps || {}
+    const why = c.set_model ? "" : c.why?.set_model || "This agent can't change its model mid-chat."
+    const using = modelInUse(c.models || [], s.model)
+    sheet.open("Model", h("div", { class: "cs-sheet" },
+      // A full id is said under its name; an alias is its name.
+      (c.models || []).map((m) => row(modelName(m), /[-.\d]/.test(m) ? m : "", m === using, () => set({ model: m }), !!why)),
+      c.efforts?.length ? h("div", { class: "segmented" }, c.efforts.map((e) => h("button", { type: "button", class: e === s.effort ? "on" : "",
+        disabled: !!why, onclick: () => set({ effort: e }) }, e))) : null,
+      h("p", { class: "hint" }, why || (c.models?.length ? "From the next turn." : "This agent says no models it can change to."))))
+  }
+  const permSheet = (s) => {
+    const c = s.caps || {}
+    // Full Access is the agent asking nobody: a device that may only
+    // reply sees the permission, not the way to change it.
+    sheet.open("Permission", h("div", { class: "cs-sheet" },
+      (c.permissions || []).map((p) => row(PERMISSIONS[p]?.[0] || p, PERMISSIONS[p]?.[1], p === s.permission, () => set({ permission: p }), !mayType())),
+      c.plan ? row("Plan first", "A plan to approve before it changes anything", !!s.plan, () => set({ plan: !s.plan })) : null,
+      mayType() ? null : h("p", { class: "hint" }, "Changing what it may do without asking needs a device with full control.")))
+  }
   let asksShown = ""
   let nowShown = ""
   let queueShown = ""
@@ -1355,9 +1380,19 @@ function chatSessionView(pane) {
     }
     const items = chatList(chat)
     const s = chat?.state
-    put(status, s ? pill(s.state === "blocked" ? "waiting" : s.state === "working" ? "working" : "idle") : h("span", { class: "quiet" }, "Loading…"),
-      s?.label || s?.agent ? h("span", { class: "quiet" }, ` ${s.label || s.agent}${s.model ? " · " + s.model : ""}`) : null,
-      s && !s.attached ? h("span", { class: "error" }, " · not connected to its agent") : null)
+    // Its model and permission, each a tap away (board 17).
+    const sk = JSON.stringify([s?.state, s?.label, s?.model, s?.effort, s?.permission, s?.plan, s?.attached, s?.caps?.models])
+    if (sk !== statusShown) {
+      statusShown = sk
+      put(status, s ? pill(s.state === "blocked" ? "waiting" : s.state === "working" ? "working" : "idle") : h("span", { class: "quiet" }, "Loading…"),
+        s?.label || s?.agent ? h("span", { class: "quiet" }, ` ${s.label || s.agent}`) : null,
+        s && mayReply() ? h("button", { type: "button", class: "cs-pk", onclick: () => modelSheet(s) }, `${modelName(s.model)} ▾`) : null,
+        s?.permission && mayReply() ? h("button", { type: "button", class: "cs-pk", onclick: () => permSheet(s) },
+          `${PERMISSIONS[s.permission]?.[0] || s.permission}${s.plan ? " · Plan" : ""} ▾`) : null,
+        s && !s.attached ? h("span", { class: "error" }, " · not connected to its agent") : null)
+    }
+    // What this agent offers, for New's Model row on this phone.
+    if (s?.agent && s.caps?.models?.length) try { localStorage.setItem(`conch.models.${s.agent}`, JSON.stringify(s.caps.models)) } catch { /* private mode */ }
 
     // The conversation, kept to the bottom while the reader is there.
     const atEnd = window.innerHeight + window.scrollY >= document.body.scrollHeight - 80
@@ -1905,7 +1940,7 @@ function openNew(kind = "task") {
   const picker = h("div", { class: "picker", role: "radiogroup", "aria-label": "Agent" })
   const drawPicker = () => put(picker, AGENTS.map((a) => h("button", {
     type: "button", role: "radio", "aria-checked": String(agent.value === a), class: agent.value === a ? "on" : "",
-    onclick: () => { agent.value = agent.value === a ? "" : a; drawPicker() },
+    onclick: () => { agent.value = agent.value === a ? "" : a; drawPicker(); if (typeof drawModels === "function") drawModels() },
   }, logo(a), a)))
   drawPicker()
   // Tries: the same task more than once, each on a branch of its own.
@@ -1922,12 +1957,28 @@ function openNew(kind = "task") {
   let chat = false
   try { chat = localStorage.getItem(OPEN_AS) === "chat" } catch { /* private mode */ }
   const asRow = h("div", { class: "segmented" })
+  // The model a chat starts on: Default, then what this phone last saw
+  // the agent offer, remembered per agent.
+  const modelRow = h("div", { class: "label" })
+  const store = (k, v) => { try { localStorage.setItem(k, v) } catch { /* private mode */ } }
+  const read = (k) => { try { return localStorage.getItem(k) } catch { return null } }
+  const drawModels = () => {
+    const a = agent.value || AGENTS[0]
+    let models = []
+    try { models = JSON.parse(read(`conch.models.${a}`) || "[]") } catch { /* none kept */ }
+    const pick = read(`conch.model.${a}`) || ""
+    put(modelRow, "Model", h("div", { class: "chips-row" }, ["", ...models.filter((m) => m !== "default")].map((m) => h("button", {
+      type: "button", class: `chip${m === pick ? " on" : ""}`, onclick: () => { store(`conch.model.${a}`, m); drawModels() },
+    }, modelName(m)))), models.length ? null : h("p", { class: "hint" }, "Its models show here once it has run as a chat on this phone."))
+    modelRow.hidden = kind === "terminal" || !drawAs.on
+  }
   const asWhy = h("p", { class: "hint" })
   const att = attacher()
   const drawAs = () => {
     const m = state.machines.find((x) => x.id === (machine.value || "local")) || state.machines[0]
     const can = kind === "task" ? m?.chat_tasks : m?.chat
     const on = chat && can
+    drawAs.on = on
     put(asRow, [["chat", "💬 Chat"], ["terminal", "⌨ Terminal"]].map(([k, label]) => h("button", {
       type: "button", class: (k === "chat") === !!on ? "on" : "", disabled: k === "chat" && !can,
       onclick: () => { chat = k === "chat"; try { localStorage.setItem(OPEN_AS, k) } catch { /* private mode */ } drawAs() },
@@ -1937,6 +1988,7 @@ function openNew(kind = "task") {
     const n = kind === "task" ? tries : 1
     go.textContent = kind === "terminal" ? "Open terminal" : kind === "agent" ? (on ? "Start chat" : "Start agent")
       : on ? (n > 1 ? `Start ${n} chats` : "Start chat") : (n > 1 ? `Start ${n} tries` : "Start task")
+    if (typeof drawModels === "function") drawModels()
     return on
   }
   machine.addEventListener("change", drawAs)
@@ -1972,8 +2024,9 @@ function openNew(kind = "task") {
           const paths = await upload(att.files, project.value ? { ...where, project: project.value } : where)
           text = `${text.trim()}\n\nAttached: ${paths.join(", ")}`.trim()
         }
+        const chatModel = asChat ? read(`conch.model.${agent.value || AGENTS[0]}`) || undefined : undefined
         if (kind === "task") {
-          const body = { project: project.value, prompt: text, chat: asChat || undefined }
+          const body = { project: project.value, prompt: text, chat: asChat || undefined, chat_model: chatModel }
           if (machine.value && machine.value !== "local") body.machine = machine.value
           if (agent.value) body.agent = agent.value
           if (name.value.trim()) body.name = name.value.trim()
@@ -1996,7 +2049,7 @@ function openNew(kind = "task") {
           if (name.value.trim()) body.name = name.value.trim()
           if (kind === "agent") {
             body.agent = agent.value || AGENTS[0]
-            if (asChat) body.chat = true
+            if (asChat) { body.chat = true; body.chat_model = chatModel }
             else if (text.trim()) body.prompt = text
           }
           res = await api("POST", "/api/panes", body)
@@ -2019,6 +2072,7 @@ function openNew(kind = "task") {
   h("label", {}, "Project", project),
   kind !== "terminal" ? h("div", { class: "label" }, "Agent", picker) : null,
   kind !== "terminal" ? h("div", { class: "label" }, "Open as", asRow, asWhy) : null,
+  kind !== "terminal" ? modelRow : null,
   kind !== "terminal" ? h("label", {}, kind === "task" ? "Task" : "First message", prompt) : null,
   kind !== "terminal" ? h("div", { class: "att-row" }, att.button, att.list, att.input) : null,
   h("label", {}, "Name", name),

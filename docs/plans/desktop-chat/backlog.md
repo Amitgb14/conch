@@ -220,3 +220,10 @@ does.
       described; 📎 in a chat's box, answered. Found on the way: a data race
       in the worktree watcher (fixed). Not yet: a task as a chat live, a
       real phone, the relay.*
+- [x] **A chat's model and permission on the phone** (board 17, approved
+      2026-11-30). *Done: the pills and their sheets (chat.set through
+      /api/chat/set; the permission only from a device with full control),
+      New's Model row (chat_model, a task's too). The phone is sent the app
+      without its comments: 72 KB became 57, the download cap back to 60
+      KiB. Live: the model changed and back on a Claude chat, both sheets,
+      New's row.*

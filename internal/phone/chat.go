@@ -391,3 +391,45 @@ func (g *Gateway) chatAnswerChoice(rq *request, c caller, info proto.PaneInfo, i
 	}
 	return AnswerResponse{Pane: id, Sent: true}, nil
 }
+
+// ChatSetRequest is POST /api/chat/set: a chat's model, effort,
+// permission or plan mode, as Conch.app's pills change them. Plan is a
+// pointer so that leaving it out is not turning it off.
+type ChatSetRequest struct {
+	Pane       string `json:"pane"`
+	Model      string `json:"model,omitempty"`
+	Effort     string `json:"effort,omitempty"`
+	Permission string `json:"permission,omitempty"`
+	Plan       *bool  `json:"plan,omitempty"`
+}
+
+// chatSet is chat.set. The model, effort and plan mode are what a device
+// that may reply changes; the permission only one with full control,
+// since Full Access is the agent no longer asking anybody.
+func (g *Gateway) chatSet(rq *request) (any, *APIError) {
+	var req ChatSetRequest
+	if aerr := rq.decode(&req); aerr != nil {
+		return nil, aerr
+	}
+	if req.Model == "" && req.Effort == "" && req.Permission == "" && req.Plan == nil {
+		return nil, apiErr(CodeBadRequest, "nothing to change: model, effort, permission or plan")
+	}
+	if req.Permission != "" && !allows(rq.dev.Permission, PermFull) {
+		return nil, apiErr(CodeForbidden, "changing what the agent may do without asking needs a device with full control")
+	}
+	cl, pane, id, aerr := g.paneOn(rq.dev, req.Pane)
+	if aerr != nil {
+		return nil, aerr
+	}
+	if aerr := g.lacks(fleet.MachineOf(id), cl, proto.CapChat); aerr != nil {
+		return nil, aerr
+	}
+	p := proto.ChatSetParams{ID: pane, Model: req.Model, Effort: req.Effort, Permission: req.Permission}
+	if req.Plan != nil {
+		p.Plan, p.PlanSet = *req.Plan, true
+	}
+	if aerr := g.callOn(rq, cl, callTimeout, proto.MethodChatSet, p, nil); aerr != nil {
+		return nil, aerr
+	}
+	return nil, nil
+}

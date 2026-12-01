@@ -2715,8 +2715,9 @@ type TaskCreateParams struct {
 	// the branch's name.
 	Ticket string `json:"ticket,omitempty"`
 	// Chat starts it as a Chat session (CapChatTask), its prompt the
-	// chat's first message.
-	Chat bool `json:"chat,omitempty"`
+	// chat's first message, on ChatModel ("" is the agent's own).
+	Chat      bool   `json:"chat,omitempty"`
+	ChatModel string `json:"chat_model,omitempty"`
 }
 
 // PermissionAsk is an agent asking to use a tool, as its hook saw it:

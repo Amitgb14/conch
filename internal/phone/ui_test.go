@@ -7,9 +7,11 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -165,9 +167,13 @@ func TestUIFiles(t *testing.T) {
 	// conversation — messages, runs of work, edits, approvals and questions
 	// as buttons, the queue and Steer — 26 KB of screen and its logic;
 	// 208 until a reply's pictures, their viewer and finding them, 5 KB;
-	// 212 until attachments (📎, sent as base64) and New's Open as Chat.
-	if total > 216<<10 {
-		t.Errorf("the app is %d bytes; keep it under 216 KiB", total)
+	// 212 until attachments (📎, sent as base64) and New's Open as Chat;
+	// 216 until a chat's model and permission (board 17) — by when a
+	// phone was sent the source without its comments (uiServed), so this
+	// counts what people read and change, and the cap below what crosses
+	// the wire, which that took from 72 KB back to 57.
+	if total > 224<<10 {
+		t.Errorf("the app is %d bytes; keep it under 224 KiB", total)
 	}
 	if images > 64<<10 {
 		t.Errorf("the icons are %d bytes; keep them under 64 KiB", images)
@@ -291,6 +297,32 @@ func TestUILogic(t *testing.T) {
 			t.Fatalf("node %v: %v\n%s", args, err, out)
 		}
 	}
+	// And against the app as a phone is sent it, without its comments: a
+	// script that stripping broke fails here rather than on a phone.
+	dir := t.TempDir()
+	os.MkdirAll(filepath.Join(dir, "ui"), 0o700)
+	for name, b := range uiServed() {
+		os.WriteFile(filepath.Join(dir, "ui", name), b, 0o600)
+	}
+	tests, _ := filepath.Glob("uitest/*.test.mjs")
+	os.MkdirAll(filepath.Join(dir, "uitest"), 0o700)
+	for _, f := range tests {
+		b, _ := os.ReadFile(f)
+		os.WriteFile(filepath.Join(dir, "uitest", filepath.Base(f)), b, 0o600)
+	}
+	for _, args := range [][]string{
+		{"--test", "uitest/lib.test.mjs", "uitest/sw.test.mjs", "uitest/chat.test.mjs"},
+		{"--check", "ui/app.mjs"},
+		{"--check", "ui/tunnel.mjs"},
+		{"--check", "ui/sw.js"},
+	} {
+		cmd := exec.Command(node, args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "NODE_OPTIONS=", "NO_COLOR=1")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("node %v on the served app: %v\n%s", args, err, out)
+		}
+	}
 }
 
 // Every key on the terminal view's bar is a key the server knows by that
@@ -341,9 +373,10 @@ func fetchWith(t *testing.T, method, url string, header http.Header) (*http.Resp
 // what is in ui/ cannot change while conch runs.
 func TestUIIsServedDeflated(t *testing.T) {
 	f := newFixture(t)
-	want, err := uiFiles.ReadFile("ui/app.mjs")
-	if err != nil {
-		t.Fatal(err)
+	// What is served is the app without its comments (uiServed).
+	want := uiServed()["app.mjs"]
+	if len(want) == 0 {
+		t.Fatal("no app.mjs served")
 	}
 
 	res, body := fetchWith(t, "GET", f.web.URL+"/app.mjs", http.Header{"Accept-Encoding": {"gzip, deflate, br"}})
@@ -370,7 +403,7 @@ func TestUIIsServedDeflated(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(got, want) {
-		t.Fatal("the deflated file is not the file")
+		t.Fatal("the deflated file is not the served file")
 	}
 	if len(body) >= len(want)/2 {
 		t.Errorf("deflating %d bytes gave %d; it is meant to be worth doing", len(want), len(body))
@@ -386,7 +419,7 @@ func TestUIIsServedDeflated(t *testing.T) {
 		t.Errorf("Vary %q on a plain answer", res.Header.Get("Vary"))
 	}
 	if !bytes.Equal(plain, want) {
-		t.Error("the plain answer is not the file")
+		t.Error("the plain answer is not the served file")
 	}
 
 	// A q of nought is a refusal, not an acceptance with a number on it.
@@ -466,9 +499,10 @@ func TestUIIsServedDeflated(t *testing.T) {
 	// 48 KiB until the relay and the views for many agents took it to 50;
 	// 52 until the agents' logos (logos.mjs), whose paths barely deflate;
 	// 56 until four more agents' logos; 60 until Chat sessions (#428),
-	// 9 KB served; 68 until attachments and New's Open as Chat.
-	if deflated > 70<<10 {
-		t.Errorf("a phone downloads %d bytes to start the app; keep it under 70 KiB", deflated)
+	// 9 KB served; 68 until attachments and New's Open as Chat, and 70
+	// until the comments stopped being sent (uiServed): back to 60.
+	if deflated > 60<<10 {
+		t.Errorf("a phone downloads %d bytes to start the app; keep it under 60 KiB", deflated)
 	}
 }
 
@@ -493,5 +527,48 @@ func TestUIServesAPageForAnAgentAnywhere(t *testing.T) {
 		if res, _ := fetch(t, "GET", f.web.URL+p); res.StatusCode != 404 {
 			t.Errorf("%s was served %d", p, res.StatusCode)
 		}
+	}
+}
+
+// A phone is sent the app without its whole-line comments — a fifth of
+// what it downloaded — which are for people reading the source; the code
+// is what it was.
+func TestUIServedWithoutComments(t *testing.T) {
+	for _, name := range []string{"app.mjs", "lib.mjs", "tunnel.mjs", "sw.js"} {
+		src, _ := uiFiles.ReadFile("ui/" + name)
+		got := string(uiServed()[name])
+		if got == "" || len(got) >= len(src) {
+			t.Fatalf("%s: served %d bytes of %d", name, len(got), len(src))
+		}
+		for i, l := range strings.Split(got, "\n") {
+			if strings.HasPrefix(strings.TrimSpace(l), "//") {
+				t.Errorf("%s:%d still a comment: %q", name, i+1, l)
+				break
+			}
+		}
+		// Every line that is not a comment is there, in order.
+		var code []string
+		for _, l := range strings.Split(string(src), "\n") {
+			if !strings.HasPrefix(strings.TrimSpace(l), "//") {
+				code = append(code, l)
+			}
+		}
+		if got != strings.Join(code, "\n") {
+			t.Errorf("%s: what is served is not the source's code", name)
+		}
+	}
+	css := string(uiServed()["app.css"])
+	if strings.Contains(css, "/*") || !strings.Contains(css, ".cs-list") {
+		t.Errorf("css: comments left, or rules lost")
+	}
+	// What is not script or styles is sent as it is.
+	if html, _ := uiFiles.ReadFile("ui/index.html"); string(uiServed()["index.html"]) != string(html) {
+		t.Error("index.html changed")
+	}
+	// And the plain answer, for a client that takes no gzip, is the same.
+	res := httptest.NewRecorder()
+	uiHandler().ServeHTTP(res, httptest.NewRequest("GET", "/lib.mjs", nil))
+	if res.Body.String() != string(uiServed()["lib.mjs"]) {
+		t.Error("the plain lib.mjs is not the served one")
 	}
 }
