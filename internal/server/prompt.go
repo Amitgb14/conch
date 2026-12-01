@@ -4,6 +4,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/Amitgb14/conch/internal/detect"
 	"github.com/Amitgb14/conch/internal/proto"
 )
@@ -19,7 +21,7 @@ import (
 // even becomes idle once it is typed into — so a client waits for the turn,
 // not the state.
 func (s *Server) promptAgent(p proto.AgentPromptParams) (proto.AgentPromptResult, *proto.Error) {
-	text := strings.TrimSpace(p.Text)
+	text := strings.TrimSpace(promptText(p.Text))
 	if text == "" {
 		return proto.AgentPromptResult{}, proto.Errorf(proto.ErrBadRequest, "agent.prompt needs a message")
 	}
@@ -58,6 +60,28 @@ func (s *Server) promptAgent(p proto.AgentPromptParams) (proto.AgentPromptResult
 	}
 	s.userInput(e)
 	return res, nil
+}
+
+// promptText is a message as text alone. It is pasted, and a paste is
+// still keys: an escape sequence in it could end the paste early
+// (ESC [201~) and turn the rest into typing — a carriage return
+// submitting half the message, ^C stopping the agent, ESC dismissing
+// what it shows. So escape sequences go, every line break becomes a
+// newline, and the other control characters (C0 but tab and newline,
+// DEL, C1) are dropped: only the Enter sent after the paste submits it.
+func promptText(s string) string {
+	s = ansi.Strip(s)
+	s = strings.ReplaceAll(s, "\r\n", "\n")
+	s = strings.ReplaceAll(s, "\r", "\n")
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r == '\n' || r == '\t':
+			return r
+		case r < 0x20, r == 0x7f, r >= 0x80 && r <= 0x9f:
+			return -1
+		}
+		return r
+	}, s)
 }
 
 // promptable checks that the pane runs an agent free to take a message,

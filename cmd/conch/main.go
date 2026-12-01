@@ -152,7 +152,8 @@ Usage:
                                 is offered; [agents] switch_at_limit = "codex" switches unasked
   conch agent prompt [-wait] [-until done,idle,waiting] [-timeout 30m] [-at TIME] ID TEXT
                                 send an agent its next message, refused (exit 3) while it
-                                waits on a question; -wait blocks until that work ends;
+                                waits on a question; control characters in TEXT are dropped;
+                                -wait blocks until that work ends;
                                 -at sends it later (14:05, +30m), once the agent is free
   conch view                    what the terminal is showing: its tabs, and which pane has the keyboard
   conch show [-name N] ID...    ask the terminal to put those panes in front of the person
