@@ -227,7 +227,7 @@ Usage:
                 | merge [-order P,P] [-remove] [-stop] NAME BRANCH
                                 projects kept together because they change together (an API, its
                                 web app, their specs), each still a project of its own
-  conch task [-cwd DIR] [-branch B] [-base B] [-agent A,B] [-n N] [-name N] [-at TIME] [-every SPAN] [-queue [-wip N]] [-after REF] [-issue N | -ticket KEY] [-account NAME] [-team NAME] [-sandbox PROVIDER] PROMPT
+  conch task [-cwd DIR] [-branch B] [-base B] [-agent A,B] [-n N] [-name N] [-at TIME] [-every SPAN] [-queue [-wip N]] [-after REF] [-issue N | -ticket KEY] [-account NAME] [-team NAME] [-chat] [-sandbox PROVIDER] PROMPT
                                 new branch + worktree + Claude with PROMPT; in a folder that isn't a
                                 git repository the agent works there instead (with -m and no -cwd:
                                 that machine's home);
@@ -243,6 +243,7 @@ Usage:
                                 or its address), set up in [trackers] in config.toml, or a tickets
                                 integration's (shortcut:123);
                                 -account NAME starts the agents on that account of theirs;
+                                -chat starts it as a Chat session, its conversation drawn by Conch.app;
                                 -sandbox P runs it in a new sandbox, the project cloned from origin
   conch schedule [ls | rm ID]   what the server will do later (prompt -at, task -at/-every)
   conch run ls | new [-cwd DIR] [-manual] NAME | add [-id ID] [-after A,B] [-agent A] [-gate TEXT] RUN SPEC

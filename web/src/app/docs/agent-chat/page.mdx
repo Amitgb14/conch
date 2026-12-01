@@ -2,17 +2,17 @@ export const metadata = { title: "Agent Chat", description: "Claude Code, Codex 
 
 # Agent Chat
 
-In Conch.app an agent opens as a **Terminal**, its own interface, or a **Chat**: conch speaks its protocol and draws the conversation. Same agent, hooks and accounts; closing it stops nothing.
+In Conch.app an agent opens as a **Terminal**, its own interface, or a **Chat**: conch speaks its protocol and draws the conversation. Closing it stops nothing.
 
-<Callout type="note">Chat needs Claude Code 2.1.332 or newer, Codex 0.171.0 or newer, or an agent with an ACP mode of its own (Gemini CLI, Copilot CLI, Goose, OpenCode, Cursor and more). Other agents run in their terminal, their Chat option greyed out with the reason.</Callout>
+<Callout type="note">Chat needs Claude Code 2.1.332 or newer, Codex 0.171.0 or newer, or an agent with an ACP mode of its own (Gemini CLI, Copilot CLI, Goose, OpenCode, Cursor and more). Other agents' Chat is greyed out, with the reason.</Callout>
 
 ## Start one
 
 **How:** hold ⌥ on the agent menu → **New Chat Session**, or `conch new -agent claude -chat`. The tree marks a Chat session with 💬.
 
-**Always:** **Settings → Agents → Opens as**, or `[agents.opens_as]` in [config.toml](/docs/configuration#agent-chat).
+**Always:** **Settings → Agents → Opens as**, or `[agents.opens_as]` in [config.toml](/docs/configuration#agent-chat). A new task follows it too; `conch task -chat` asks for one.
 
-**Switch:** ⌘⇧J flips between a session's chat and its terminal. A Terminal session's chat is read from what the agent saved; **Continue as Chat** carries it on as a chat.
+**Switch:** ⌘⇧J flips between a session's chat and its terminal; **Continue as Chat** carries a Terminal session on as a chat.
 
 ## A turn
 

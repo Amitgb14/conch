@@ -243,7 +243,7 @@ Projects kept together because they change together — an API, its web app, the
 
 ### task
 
-`conch task [-cwd DIR] [-branch B] [-base B] [-agent NAME] [-account NAME] [-n N] [-name N] [-at TIME] [-every SPAN] [-queue [-wip N]] [-after REF] [-issue N | -ticket KEY] [-team NAME] PROMPT` creates a branch and worktree and starts an agent with the prompt (`-account` on that [account](/docs/agents#several-accounts) of the agent's; `-at` later, `-every` again and again, `-queue` when the project has room, `-after` once other work has finished, on top of it: see [Later, and on a schedule](/docs/tasks#later-and-on-a-schedule); `conch schedule` lists and removes what is scheduled); in a folder that isn't a git repository — or, with `-m` and no `-cwd`, the machine's home — the agent works there with no branch. See [Tasks](/docs/tasks).
+`conch task [-cwd DIR] [-branch B] [-base B] [-agent NAME] [-account NAME] [-n N] [-name N] [-at TIME] [-every SPAN] [-queue [-wip N]] [-after REF] [-issue N | -ticket KEY] [-team NAME] [-chat] PROMPT` creates a branch and worktree and starts an agent with the prompt (`-chat` as a [Chat session](/docs/agent-chat); `-account` on that [account](/docs/agents#several-accounts) of the agent's; `-at` later, `-every` again and again, `-queue` when the project has room, `-after` once other work has finished, on top of it: see [Later, and on a schedule](/docs/tasks#later-and-on-a-schedule); `conch schedule` lists and removes what is scheduled); in a folder that isn't a git repository — or, with `-m` and no `-cwd`, the machine's home — the agent works there with no branch. See [Tasks](/docs/tasks).
 
 | Flag | Default |
 | --- | --- |

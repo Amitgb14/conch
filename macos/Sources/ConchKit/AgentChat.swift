@@ -9,6 +9,8 @@ import Foundation
 
 /// The capability a server needs for Chat sessions.
 public let chatCapability = "chat.v1"
+/// task.create's chat: a task started as a Chat session.
+public let chatTaskCapability = "chat.task.v1"
 
 /// Decodes the chat.* payloads, whose keys are snake_case.
 public func chatDecoder() -> JSONDecoder {
@@ -1983,4 +1985,29 @@ public func chatSummary(_ items: [ChatItem]) -> ChatSummary {
         }
     }
     return s
+}
+
+/// How a task from the app opens: a chat or a terminal, and why not a
+/// chat when one was wanted.
+public struct TaskChat: Equatable, Sendable {
+    public var chat: Bool
+    public var why: String?
+    public init(chat: Bool, why: String?) { self.chat = chat; self.why = why }
+}
+
+/// taskChat follows the agent's own choice for its new sessions (Settings
+/// → Agents, Opens as): a chat only where the agent has a chat mode and
+/// the machine's conch starts a task as one (chat.task.v1) — an older one
+/// would start a terminal and say nothing, so it is said here.
+public func taskChat(_ agent: AgentAvailability?, capabilities: [String]?, machineName: String) -> TaskChat {
+    guard let agent, agent.opensAs == "chat" else { return TaskChat(chat: false, why: nil) }
+    let title = agent.label ?? agent.name
+    if let why = chatUnsupported(title: title, chat: agent.chat, noChat: agent.noChat) {
+        return TaskChat(chat: false, why: why + ". The task starts in a terminal")
+    }
+    let caps = capabilities ?? []
+    guard caps.contains(chatCapability), caps.contains(chatTaskCapability) else {
+        return TaskChat(chat: false, why: "conch on \(machineName) can't start a task as a chat; upgrade it (conch machine upgrade). The task starts in a terminal")
+    }
+    return TaskChat(chat: true, why: nil)
 }

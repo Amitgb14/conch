@@ -272,3 +272,30 @@ func TestNewChatOnAnOlderServer(t *testing.T) {
 		t.Error("pane.create sent to a server without Chat sessions")
 	}
 }
+
+// conch task -chat starts the task as a Chat session, now or later; it
+// is refused with -sandbox, and by a server that would start a terminal.
+func TestTaskChat(t *testing.T) {
+	srv, seen := accountServer(t)
+	if _, _, err := a4Out(t, func() error { return runTask([]string{"-cwd", t.TempDir(), "-chat", "fix it"}) }); err != nil {
+		t.Fatal(err)
+	}
+	if p := sent[proto.TaskCreateParams](t, seen, proto.MethodTaskCreate); !p.Chat || p.Prompt != "fix it" {
+		t.Errorf("task sent %+v", p)
+	}
+	if _, _, err := a4Out(t, func() error { return runTask([]string{"-cwd", t.TempDir(), "-chat", "-sandbox", "daytona", "x"}) }); err == nil || !strings.Contains(err.Error(), "-chat") {
+		t.Errorf("-chat in a sandbox: %v", err)
+	}
+	srv.setHello(func(n int) proto.HelloResult {
+		h := currentHello(n)
+		h.Capabilities = slices.DeleteFunc(slices.Clone(h.Capabilities), func(c string) bool { return c == proto.CapChatTask })
+		return h
+	})
+	seen.Set(map[string]json.RawMessage{})
+	if _, _, err := a4Out(t, func() error { return runTask([]string{"-cwd", t.TempDir(), "-chat", "fix"}) }); err == nil || !strings.Contains(err.Error(), "chat") {
+		t.Errorf("-chat on an older server: %v", err)
+	}
+	if _, ok := seen.Get()[proto.MethodTaskCreate]; ok {
+		t.Error("task.create sent to a server without chat.task.v1")
+	}
+}

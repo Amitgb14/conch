@@ -3886,12 +3886,17 @@ final class Store: ObservableObject {
             whenBranchable(machine: m, projects: [pr], inFolder: { self.startTaskInFolder(d) }) { self.startTask(d, checked: true) }
             return
         }
+        // A chat when the agent's new sessions are (Settings → Agents),
+        // where its machine can start a task as one; said when it can't.
+        let asChat = taskChat((agentStatus[m] ?? agents[m] ?? []).first { $0.name == d.agent },
+                              capabilities: c.hello?.capabilities, machineName: label(m))
+        if let why = asChat.why { say(why, .err) }
         // An issue, a ticket or a time other than now: `conch task`, which
         // reads the issue and the time's words the way the TUI does.
         if (d.issue ?? 0) > 0 || !d.ticket.isEmpty || !taskWhenArgs(d.when).isEmpty {
             guard let b = binary, let dir = snapshots[m]?.project(pr)?.path else { return }
             taskDraft = nil
-            let args = onMachine(m, taskArgs(dir: dir, prompt: d.prompt, agent: d.agent, branch: d.branch, issue: d.issue, ticket: d.ticket, when: d.when, team: d.team))
+            let args = onMachine(m, taskArgs(dir: dir, prompt: d.prompt, agent: d.agent, branch: d.branch, issue: d.issue, ticket: d.ticket, when: d.when, team: d.team, chat: asChat.chat))
             job(d.when.isEmpty ? "Starting the task" : "Scheduling the task") {
                 let out = String(decoding: try await runConch(b, args), as: UTF8.self)
                 let said = out.split(separator: "\n").last.map(String.init) ?? ""
@@ -3905,6 +3910,7 @@ final class Store: ObservableObject {
             var agent: String?
             var branch: String?
             var base: String?
+            var chat: Bool?
         }
         let branch = d.branch.trimmingCharacters(in: .whitespaces)
         taskDraft = nil
@@ -3913,7 +3919,8 @@ final class Store: ObservableObject {
             do {
                 let p = try await c.call("task.create", Params(project_id: pr, prompt: d.prompt, agent: d.agent,
                                                                branch: branch.isEmpty ? nil : branch,
-                                                               base: d.base.isEmpty ? nil : d.base), as: PaneInfo.self)
+                                                               base: d.base.isEmpty ? nil : d.base,
+                                                               chat: asChat.chat ? true : nil), as: PaneInfo.self)
                 snapshots[m, default: Snapshot()].upsert(p)
                 joinWorkspace(machine: m, pane: p)
                 layout.open(key(m, p.id))
