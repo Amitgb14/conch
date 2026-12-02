@@ -170,13 +170,17 @@ public struct PaneInfo: Decodable, Identifiable, Equatable, Sendable {
     /// draws it as a chat, its terminal a key away.
     public var chat: Bool?
 
+    /// Set while its agent is parked (agent.park.v1): its program ended to
+    /// save memory, resumed in this pane when it is opened or sent anything.
+    public var parked: ParkedAgent?
+
     /// An agent's pane: one detected, or a Chat session, which is an
     /// agent's from its start — before its agent is seen, as when a new
     /// one starts or a switch puts another in.
     public var isAgentPane: Bool { agent != nil || chat == true }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, cwd, cols, rows, state, agent, title, branch, alert, pid, command, created, monitor, listening, team, account, replaces, chat
+        case id, name, cwd, cols, rows, state, agent, title, branch, alert, pid, command, created, monitor, listening, team, account, replaces, chat, parked
         case movedFrom = "moved_from"
         case switchedFrom = "switched_from"
         case chatRace = "chat_race"
@@ -206,6 +210,19 @@ public struct PaneInfo: Decodable, Identifiable, Equatable, Sendable {
     }
 
     public var running: Bool { state == "running" }
+}
+
+/// The agent a parked pane will resume (PaneInfo.parked).
+public struct ParkedAgent: Decodable, Equatable, Sendable {
+    public var agent: String
+    public var session: String?
+    public var since: Date?
+
+    public init(agent: String, session: String? = nil, since: Date? = nil) {
+        self.agent = agent
+        self.session = session
+        self.since = since
+    }
 }
 
 public struct GitStatus: Decodable, Equatable, Sendable {
