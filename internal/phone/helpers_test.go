@@ -258,6 +258,20 @@ func (f *fixture) screen(id string) string {
 	return strings.Join(res.Lines, "\n")
 }
 
+// waitChat is waitFor for a Chat session, as the server's tests give one:
+// starting one is a login shell, conch chat (this test binary, built with
+// the race detector) and its agent, which under a loaded machine — the
+// whole suite at once — takes longer than ten seconds.
+func waitChat(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
+		if ok() {
+			return
+		}
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
 func waitFor(t *testing.T, what string, ok func() bool) {
 	t.Helper()
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {

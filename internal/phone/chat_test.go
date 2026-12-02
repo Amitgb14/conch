@@ -44,7 +44,7 @@ func TestChatThroughTheGateway(t *testing.T) {
 	}
 	until := func(what string, ok func(ChatView) bool) ChatView {
 		t.Helper()
-		deadline := time.Now().Add(20 * time.Second)
+		deadline := time.Now().Add(30 * time.Second)
 		for time.Now().Before(deadline) {
 			if v := view(); ok(v) {
 				return v
@@ -220,7 +220,7 @@ func TestChatPicture(t *testing.T) {
 	f.call(proto.MethodPaneCreate, proto.PaneCreateParams{Agent: "fake", Chat: true, Cwd: f.dir, Cols: 80, Rows: 24}, &info)
 	ref := "local:" + info.ID
 	var item string
-	deadline := time.Now().Add(20 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	sent := false
 	for item == "" && time.Now().Before(deadline) {
 		var v ChatView
@@ -340,7 +340,7 @@ func TestNewChatFromThePhone(t *testing.T) {
 			t.Logf("chat: %s", b)
 		}
 	}()
-	waitFor(t, "the message with its picture", func() bool {
+	waitChat(t, "the message with its picture", func() bool {
 		var v ChatView
 		p.get("/api/chat?pane="+np.Pane, &v)
 		for _, it := range v.Items {
@@ -426,7 +426,7 @@ func TestChatSettingsFromThePhone(t *testing.T) {
 		full.get("/api/chat?pane="+np.Pane, &v)
 		return v.State
 	}
-	waitFor(t, "the chat up", func() bool { s := state(); return s != nil && s.Attached && s.State == proto.ChatIdle })
+	waitChat(t, "the chat up", func() bool { s := state(); return s != nil && s.Attached && s.State == proto.ChatIdle })
 	var info proto.PaneList
 	f.call(proto.MethodPaneList, nil, &info)
 	if i := slices.IndexFunc(info.Panes, func(p proto.PaneInfo) bool { return "local:"+p.ID == np.Pane }); i < 0 ||
@@ -437,12 +437,12 @@ func TestChatSettingsFromThePhone(t *testing.T) {
 	if status, aerr := reply.post("/api/chat/set", ChatSetRequest{Pane: np.Pane, Model: "opus"}, nil); status != 204 && status != 200 {
 		t.Fatalf("model: %d %v", status, aerr)
 	}
-	waitFor(t, "the model changed", func() bool { return state().Model == "opus" })
+	waitChat(t, "the model changed", func() bool { return state().Model == "opus" })
 	plan := true
 	if status, aerr := reply.post("/api/chat/set", ChatSetRequest{Pane: np.Pane, Plan: &plan}, nil); status != 204 && status != 200 {
 		t.Fatalf("plan: %d %v", status, aerr)
 	}
-	waitFor(t, "plan mode", func() bool { return state().Plan })
+	waitChat(t, "plan mode", func() bool { return state().Plan })
 	if status, _ := reply.post("/api/chat/set", ChatSetRequest{Pane: np.Pane, Permission: proto.ChatPermFull}, nil); status != 403 {
 		t.Fatalf("a device that may only reply gave Full Access: %d", status)
 	}
@@ -452,7 +452,7 @@ func TestChatSettingsFromThePhone(t *testing.T) {
 	if status, aerr := full.post("/api/chat/set", ChatSetRequest{Pane: np.Pane, Permission: proto.ChatPermAcceptEdits}, nil); status != 204 && status != 200 {
 		t.Fatalf("permission: %d %v", status, aerr)
 	}
-	waitFor(t, "the permission changed", func() bool { return state().Permission == proto.ChatPermAcceptEdits })
+	waitChat(t, "the permission changed", func() bool { return state().Permission == proto.ChatPermAcceptEdits })
 	if status, _ := full.post("/api/chat/set", ChatSetRequest{Pane: np.Pane, Permission: "root"}, nil); status != 400 {
 		t.Fatalf("a permission that is none: %d", status)
 	}
