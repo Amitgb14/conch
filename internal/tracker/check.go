@@ -2,6 +2,8 @@ package tracker
 
 import (
 	"context"
+	"errors"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -62,7 +64,21 @@ func (j *jira) Check(ctx context.Context) (Account, error) {
 		EmailAddress string `json:"emailAddress"`
 	}
 	if err := j.call(ctx, http.MethodGet, "/rest/api/3/myself", nil, &me); err != nil {
-		return Account{}, err
+		// A refused key is the key's fault; anything else from the very
+		// first call — not found, a method not allowed, a web page where
+		// JSON belongs — is an address that is not a Jira Cloud site.
+		var refused refusedError
+		if errors.As(err, &refused) || ctx.Err() != nil {
+			return Account{}, err
+		}
+		var ne net.Error
+		if errors.As(err, &ne) {
+			return Account{}, err
+		}
+		return Account{}, j.notJira(err)
+	}
+	if me.DisplayName == "" && me.EmailAddress == "" {
+		return Account{}, j.notJira(errors.New("Jira: its reply named nobody"))
 	}
 	a := Account{Who: me.DisplayName, Email: me.EmailAddress, Workspace: j.site}
 	if u, err := url.Parse(j.site); err == nil && u.Host != "" {

@@ -162,5 +162,5 @@ private func section(_ key: String, _ fields: [SettingsField], title: String = "
     #expect(c[1].have == 0 && c[1].of == 1) // the person's own is not counted
     #expect(skillCoverage(AgentSkillResult(changes: [])).isEmpty)
     #expect(SkillCoverage(name: "x", have: 0, of: 0).everywhere == false)
-    #expect(conchSkillBlurbs.count == 10 && conchSkillBlurbs["conch-qa"] != nil && conchSkillBlurbs["conch-autopilot"] != nil)
+    #expect(conchSkillBlurbs.count == 11 && conchSkillBlurbs["conch-manage"] != nil && conchSkillBlurbs["conch-qa"] != nil && conchSkillBlurbs["conch-autopilot"] != nil)
 }
