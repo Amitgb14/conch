@@ -561,7 +561,7 @@ struct Counts: View {
     /// environment: given the theme here, for the views it holds.
     var body: some View { content.environment(\.conchTheme, store.themeLook).noFocusRings() }
 
-    /// Waiting, done and to review, always there — quieter at nothing, so the
+    /// Waiting, done, parked and to review, always there — quieter at nothing, so the
     /// corner says "nothing needs you" rather than looking unfinished. Each
     /// is filled and none is disabled: AppKit dims a disabled toolbar
     /// control a second time, and text bare on the toolbar takes its glass's
@@ -572,6 +572,7 @@ struct Counts: View {
     @ViewBuilder var content: some View {
         let (w, d) = store.inbox
         let r = store.reviewItems.count
+        let p = store.parkedCount
         HStack(spacing: 8) {
             // Its width is fixed: the toolbar sizes its item once, so a
             // chip that grew with a longer name would be cut off.
@@ -596,6 +597,17 @@ struct Counts: View {
             }
             .buttonStyle(.plain)
             .help(d > 0 ? "Go to the next agent that finished — each click the next" : "No agent has finished")
+            // Asleep, not waiting on anybody: nothing to click through,
+            // since opening one wakes it.
+            HStack(spacing: 3) {
+                Image(systemName: "moon.zzz.fill").font(.system(size: 10, weight: .semibold))
+                Text("\(p) parked").font(.ui(size: 11, weight: .semibold))
+            }
+            .foregroundStyle(p > 0 ? Theme.text : Theme.text2)
+            .padding(.horizontal, 7).padding(.vertical, 2)
+            .background(RoundedRectangle(cornerRadius: Theme.corner(20, meadow: 20, cel: 7)).fill(Theme.raise))
+            .help(p > 0 ? "Agents parked to save memory: each wakes when you open it or send it anything"
+                        : "No agent is parked (Settings → agents → Park idle agents)")
             Button { reviewing.toggle() } label: {
                 Text("\(r) to review").font(.ui(size: 11, weight: .semibold))
                     .foregroundStyle(r > 0 ? Theme.text : Theme.text2)

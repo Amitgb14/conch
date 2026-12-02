@@ -23,3 +23,19 @@ import Testing
     let old = try dec.decode(PaneInfo.self, from: Data(#"{"id":"p4","name":"claude","state":"running","agent":{"name":"claude","state":"idle"}}"#.utf8))
     #expect(old.parked == nil)
 }
+
+// The toolbar's sleep count: parked panes only, never an idle agent that
+// is still running, and nothing at all from an empty snapshot.
+@Test func parkedPanesAreCounted() throws {
+    let dec = JSONDecoder()
+    dec.dateDecodingStrategy = .iso8601
+    func pane(_ json: String) throws -> PaneInfo { try dec.decode(PaneInfo.self, from: Data(json.utf8)) }
+    var s = Snapshot()
+    #expect(s.parkedCount() == 0)
+    s.panes = [
+        try pane(#"{"id":"p1","name":"a","state":"running","agent":{"name":"claude","state":"idle"},"parked":{"agent":"claude"}}"#),
+        try pane(#"{"id":"p2","name":"b","state":"running","agent":{"name":"claude","state":"idle"}}"#),
+        try pane(#"{"id":"p3","name":"c","state":"running","agent":{"name":"codex","state":"done"},"parked":{"agent":"codex"}}"#),
+    ]
+    #expect(s.parkedCount() == 2)
+}

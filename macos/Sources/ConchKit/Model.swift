@@ -109,6 +109,12 @@ public struct Snapshot: Equatable, Sendable {
         return (waiting, done)
     }
 
+    /// How many agents shown are parked (agent.park.v1): ended to save
+    /// memory, resumed when opened or sent anything.
+    public func parkedCount(in ws: Workspace? = nil, machine: String = "local") -> Int {
+        shown(in: ws, machine: machine).filter { $0.parked != nil }.count
+    }
+
     /// What a workspace holds that is running, for its tab: agents,
     /// terminals, and the agents waiting for you.
     public func summary(in ws: Workspace?, machine: String = "local") -> WorkspaceSummary {
