@@ -467,7 +467,7 @@ var verbs = map[string]string{
 	proto.MethodPaneSendMouse: "click in", proto.MethodPaneResize: "resize", proto.MethodPaneRename: "rename", proto.MethodPaneTeam: "put in a team",
 	proto.MethodPaneMarkSeen: "mark as seen", proto.MethodPaneMonitor: "set monitoring on",
 	proto.MethodAgentReport: "report the state of", proto.MethodAgentPrompt: "prompt", proto.MethodAgentMove: "move to another account", proto.MethodAgentMoveCancel: "call off the move of", proto.MethodAgentSwitch: "switch to another agent", proto.MethodAgentSwitchCancel: "call off the switch of", proto.MethodAgentSwitchUndo: "undo a switch", proto.MethodAgentBackgroundStop: "stop a background job of", proto.MethodAgentInterrupt: "stop", proto.MethodAgentAttach: "attach files to",
-	proto.MethodAgentBroadcast: "send a message to", proto.MethodViewShow: "put on screen", proto.MethodSessionShare: "hand a session to",
+	proto.MethodAgentBroadcast: "send a message to", proto.MethodMailSend: "send mail to", proto.MethodViewShow: "put on screen", proto.MethodSessionShare: "hand a session to",
 	proto.MethodAgentPermission:  "answer a permission request for",
 	proto.MethodPaneEndedDismiss: "dismiss an ended agent", proto.MethodPaneEndedResume: "resume an ended agent",
 	proto.MethodServerStop: "stop", proto.MethodServerReload: "reload",

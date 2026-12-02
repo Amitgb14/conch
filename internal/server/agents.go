@@ -73,6 +73,9 @@ type entry struct {
 	// turns counts the agent starting work, guarded by mu: what tells a
 	// prompt's end from a state left over from before it (see prompt.go).
 	turns int
+	// typed is when somebody last typed into the pane, guarded by mu:
+	// mail waits a moment after it (mail.go).
+	typed time.Time
 
 	// lineage is the pane that started this one, then its creator, and so
 	// on; guarded by mu. Empty for a pane started from outside the panes.
@@ -335,6 +338,7 @@ func (s *Server) evaluate(e *entry, fn func(*detect.Tracker)) {
 		}
 		s.notifyAgent(info, prevState)
 		s.hookAgent(info, prevState)
+		s.mail.wake() // a turn that ended may free an agent for its mail
 	}
 	s.broadcast(proto.EventPaneUpdated, info)
 }
@@ -409,6 +413,14 @@ func (s *Server) updateUsage(e *entry, path string) {
 		pt.ContextSize = e.tokens.ContextSize // from the status line
 	}
 	e.tokens = &pt
+	e.mu.Unlock()
+}
+
+// personTyped notes that somebody typed into the pane, which keeps mail
+// out of it for a while: it would land in the middle of their line.
+func (s *Server) personTyped(e *entry) {
+	e.mu.Lock()
+	e.typed = time.Now()
 	e.mu.Unlock()
 }
 

@@ -458,6 +458,7 @@ type tokenRef struct {
 // these lists needs a full token: a method added later is closed to the
 // lesser levels until somebody decides otherwise.
 var tokenReads = map[string]bool{
+	proto.MethodMailList: true, proto.MethodMailGet: true,
 	proto.MethodHello: true, proto.MethodPing: true, proto.MethodAuthToken: true,
 	proto.MethodPaneCaller: true, proto.MethodActFor: true,
 	proto.MethodPaneList: true, proto.MethodPaneRead: true, proto.MethodPaneSubscribe: true, proto.MethodPaneUnsubscribe: true,
@@ -478,6 +479,7 @@ var tokenReads = map[string]bool{
 
 // tokenPrompts send to an agent: what a person replying to it does.
 var tokenPrompts = map[string]bool{
+	proto.MethodMailSend: true, proto.MethodMailReply: true, proto.MethodMailCancel: true, proto.MethodMailDeliver: true,
 	proto.MethodAgentPrompt: true, proto.MethodAgentReply: true, proto.MethodAgentBroadcast: true,
 	proto.MethodPaneSendText: true, proto.MethodPaneSendKeys: true, proto.MethodAgentAttach: true,
 }

@@ -46,6 +46,7 @@ conch agent prompt p12 "Review the diff on conch/grok-bot"
 conch agent prompt -wait p12 "Run the tests and say what failed"
 conch agent prompt -at +30m p12 "Check CI"   # later, once it is free
 conch read p12                               # its answer
+conch mail send -wait 10m p12 "Which field does the cart read?"   # mail: held until its turn ends
 ```
 
 An agent reaches only the panes it started and its own project's.

@@ -541,7 +541,7 @@ final class Store: ObservableObject {
         if let c = parseChangesKey(k) {
             return [snapshots[c.machine]?.project(c.project)?.name ?? "", label(c.machine)].filter { !$0.isEmpty }.joined(separator: " · ")
         }
-        if let c = parseSessionsKey(k) ?? parseCommitsKey(k) ?? parseFilesKey(k) ?? parseSetupKey(k).map({ ($0.machine, $0.project) }) ?? parseMobileKey(k) {
+        if let c = parseSessionsKey(k) ?? parseCommitsKey(k) ?? parseFilesKey(k) ?? parseSetupKey(k).map({ ($0.machine, $0.project) }) ?? parseMobileKey(k) ?? parseMailKey(k) {
             return [snapshots[c.machine]?.project(c.project)?.name ?? "", label(c.machine)].filter { !$0.isEmpty }.joined(separator: " · ")
         }
         let (m, _) = unkey(k)
@@ -1560,6 +1560,7 @@ final class Store: ObservableObject {
                 agentStatus[machine] = a.agents ?? []
             }
             loadArtifacts(machine)
+            loadMail(machine)
             // The tabs the TUI is showing here, once a launch: the window
             // opens on the same work, with nothing given the keyboard.
             if primary, !viewAdopted.contains(machine), c.hello?.capabilities?.contains("view.v1") == true,
@@ -1584,7 +1585,7 @@ final class Store: ObservableObject {
             if primary, let o = UserDefaults.standard.string(forKey: "open") {
                 if let c = parseChangesKey(o) {
                     if c.machine == machine { layout.open(o) } // a branch's changes
-                } else if let c = parseCommitsKey(o) ?? parseSessionsKey(o) ?? parseFilesKey(o) ?? parseSetupKey(o).map({ ($0.machine, $0.project) }) ?? parseMobileKey(o) {
+                } else if let c = parseCommitsKey(o) ?? parseSessionsKey(o) ?? parseFilesKey(o) ?? parseSetupKey(o).map({ ($0.machine, $0.project) }) ?? parseMobileKey(o) ?? parseMailKey(o) {
                     if c.machine == machine { layout.open(o) } // a project's commits or sessions
                 } else if let t = parseTaskKey(o) {
                     if t.machine == machine { openTask(t.machine, t.group, t.branch) } // a task's page
@@ -2011,6 +2012,9 @@ final class Store: ObservableObject {
             autopilotTick[machine, default: 0] += 1
         case "artifact.published":
             artifactPublished(machine, data)
+            return
+        case "mail.changed":
+            mailChanged(machine, data)
             return
         case "project.updated":
             if let p = try? dec.decode(ProjectInfo.self, from: data) {
@@ -2558,6 +2562,8 @@ final class Store: ObservableObject {
     private(set) var browserViews: [String: BrowserModel] = [:]
     /// Every machine's claude.ai artifacts (Artifacts+Store.swift).
     @Published var artifactShelf = ArtifactShelf()
+    /// Every machine's mail between agents (Mail+Store.swift).
+    @Published var mailBook = MailBook()
     /// A publish said in the window's corner, with Open.
     @Published var artifactToast: ArtifactToast?
     /// Whether Conch's browser holds a claude.ai sign-in, as last looked;
@@ -3058,6 +3064,7 @@ final class Store: ObservableObject {
             }
         case "newBrowser": openBrowser(nil)
         case "artifacts": showArtifacts()
+        case "mail": showMail()
         case "artifactsAll": showArtifacts(scope: .machine)
         case "closeWorkspace":
             if workspace > 0 { closeWorkspace(workspace) } else { say("The first workspace stays: it holds what no other has", .info) }
@@ -3117,6 +3124,12 @@ final class Store: ObservableObject {
             let mine = artifactsShown(artifactShelf.list(m), scope: .agent, pane: unkey(k).id, project: nil)
             let at = items.firstIndex { $0.title == "Open Workbench" }.map { $0 + 1 } ?? min(2, items.count)
             items.insert(artifactsMenu(pane: k, artifacts: mine), at: min(at, items.count))
+        }
+        // An agent in a project: its project's Mail tab, with its held count.
+        if case .agent(let k) = node.kind, pane(k)?.projectID != nil, sendsMail(m) {
+            let n = mailBook.held(m, pane: unkey(k).id)
+            let at = (items.firstIndex { $0.title == "Artifacts" } ?? items.firstIndex { $0.title == "Open Workbench" }).map { $0 + 1 } ?? min(2, items.count)
+            items.insert(RowMenuItem(n > 0 ? "Mail (\(n) held)" : "Mail", .mail(pane: k)), at: min(at, items.count))
         }
         // The machines this workspace does not list, to bring one here.
         if case .machine = node.kind, workspaces.count > 1, !hiddenMachines.isEmpty,
@@ -3201,6 +3214,8 @@ final class Store: ObservableObject {
         switch a {
         case .open, .divider: activate(node)
         case .artifacts(let k): showArtifacts(pane: k)
+        case .mail(let k):
+            if let pid = pane(k)?.projectID { openMail(machine: unkey(k).machine, project: pid) }
         case .openArtifact(let k, let url): openArtifact(url, pane: k)
         case .rename(let k): renamePane(k)
         case .setTeam(let k, let t): setTeam(k, t)

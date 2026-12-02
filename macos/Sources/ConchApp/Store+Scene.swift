@@ -22,7 +22,7 @@ extension Store {
     func projectName(ofTab k: String) -> String? {
         if let a = parseChatKey(k) ?? parseBenchShellKey(k) { return projectName(ofTab: a) }
         if let c = parseChangesKey(k) { return snapshots[c.machine]?.project(c.project)?.name }
-        if let c = parseSessionsKey(k) ?? parseCommitsKey(k) ?? parseFilesKey(k) ?? parseSetupKey(k).map({ ($0.machine, $0.project) }) {
+        if let c = parseSessionsKey(k) ?? parseCommitsKey(k) ?? parseFilesKey(k) ?? parseSetupKey(k).map({ ($0.machine, $0.project) }) ?? parseMailKey(k) {
             return snapshots[c.machine]?.project(c.project)?.name
         }
         guard parseBrowserKey(k) == nil, parseTaskKey(k) == nil else { return nil }

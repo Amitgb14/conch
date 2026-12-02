@@ -152,7 +152,8 @@ Usage:
                                 is offered; [agents] switch_at_limit = "codex" switches unasked
   conch agent prompt [-wait] [-until done,idle,waiting] [-timeout 30m] [-at TIME] ID TEXT
                                 send an agent its next message, refused (exit 3) while it
-                                waits on a question; -wait blocks until that work ends;
+                                waits on a question; control characters in TEXT are dropped;
+                                -wait blocks until that work ends;
                                 -at sends it later (14:05, +30m), once the agent is free
   conch view                    what the terminal is showing: its tabs, and which pane has the keyboard
   conch show [-name N] ID...    ask the terminal to put those panes in front of the person
@@ -248,6 +249,11 @@ Usage:
                                 wait for the answer (-run, -task when not run from the worker's pane)
   conch run answer RUN QUESTION ANSWER | approve RUN TASK | deny RUN TASK
                                 answer a worker's question; approve a gate (the person's alone)
+  conch mail send [-wait D] TO TEXT | reply ID TEXT | ls | show ID | wait ID | cancel ID | deliver ID
+                                a message held by the server until the agent TO has finished its
+                                turn (and is asking nobody anything), then typed in; TO is a pane,
+                                its name, @TASK or coordinator in a run, or you; -wait prints the
+                                reply (exit 4 if none came, 3 if refused); deliver types it now
   conch ticket ls [-mine] | show TICKET | comment TICKET TEXT | status TICKET STATUS | link TICKET URL | check | all
                                 tickets in Linear or Jira ([trackers] in config.toml) or a tickets
                                 integration (Shortcut, GitLab issues: NAME:KEY): list the project's
@@ -620,6 +626,8 @@ func main() {
 		err = runScheduleCmd(args)
 	case "run", "runs":
 		err = runRun(args)
+	case "mail":
+		err = runMail(args)
 	case "token", "tokens":
 		err = runToken(args)
 	case "ticket", "tickets":
@@ -717,6 +725,16 @@ func main() {
 	var status exitStatus
 	if errors.As(err, &status) {
 		os.Exit(int(status)) // a command run elsewhere; it has said why
+	}
+	var refused mailRefused
+	if errors.As(err, &refused) {
+		fmt.Fprintln(os.Stderr, "conch:", err)
+		os.Exit(3) // the server would not take it; retrying won't change that
+	}
+	var over mailWaitOver
+	if errors.As(err, &over) {
+		fmt.Fprintln(os.Stderr, "conch:", err)
+		os.Exit(4) // no reply yet, which is not a failure of the message
 	}
 	var blocked agentBlocked
 	if errors.As(err, &blocked) {

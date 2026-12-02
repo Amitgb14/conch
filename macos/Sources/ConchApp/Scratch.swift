@@ -23,7 +23,7 @@ extension Store {
             return (m, c.project, snapshots[m]?.project(c.project)?.path)
         }
         let p = pane(k)
-        let project = p?.projectID ?? parseSessionsKey(k)?.project ?? parseCommitsKey(k)?.project ?? parseFilesKey(k)?.project
+        let project = p?.projectID ?? parseSessionsKey(k)?.project ?? parseCommitsKey(k)?.project ?? parseFilesKey(k)?.project ?? parseMailKey(k)?.project
         return (m, project, p?.cwd ?? project.flatMap { snapshots[m]?.project($0)?.path })
     }
 

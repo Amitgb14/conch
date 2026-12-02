@@ -1306,6 +1306,7 @@ struct NodeView: View {
                     }
                     if paneEndBadge(p) == nil { BackgroundPill(store: store, pane: id).layoutPriority(1) }
                     if p.agent != nil { ArtifactCount(store: store, pane: id, dim: dim).layoutPriority(1) }
+                    if p.agent != nil { MailCount(store: store, pane: id, dim: dim).layoutPriority(1) }
                 }
             }
         case .machine(let m):
@@ -1898,6 +1899,7 @@ struct TabButton: View {
         if let c = changes { return "\(c.branch) changes" }
         func project(_ m: String, _ id: String) -> String { store.snapshots[m]?.project(id)?.name ?? id }
         if let s = parseSessionsKey(tab.focused) { return "Sessions · " + project(s.machine, s.project) }
+        if let s = parseMailKey(tab.focused) { return "Mail · " + project(s.machine, s.project) }
         if let c = parseCommitsKey(tab.focused) { return "Commits · " + project(c.machine, c.project) }
         if let f = parseFilesKey(tab.focused) { return "Files · " + project(f.machine, f.project) }
         if let s = parseSetupKey(tab.focused) { return "Agent setup · " + project(s.machine, s.project) }
@@ -1938,6 +1940,8 @@ struct TabButton: View {
             } else {
                 if parseSessionsKey(tab.focused) != nil {
                     LucideIcon("history", color: Theme.accent, size: 12)
+                } else if parseMailKey(tab.focused) != nil {
+                    LucideIcon("mail", color: Theme.accent, size: 12)
                 } else if parseCommitsKey(tab.focused) != nil {
                     LucideIcon("git-commit-horizontal", color: Theme.accent, size: 12)
                 } else if parseSetupKey(tab.focused) != nil {
@@ -2097,6 +2101,8 @@ struct SplitArea: View {
                 ChangesView(store: store, model: store.changes(for: id)).id(id)
             } else if parseSessionsKey(id) != nil {
                 SessionsView(model: store.sessions(for: id), store: store).id(id)
+            } else if parseMailKey(id) != nil {
+                MailView(store: store, key: id).id(id)
             } else if parseCommitsKey(id) != nil {
                 CommitsView(model: store.commits(for: id), store: store).id(id)
             } else if parseSetupKey(id) != nil {
