@@ -1,6 +1,8 @@
 package server
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -64,6 +66,10 @@ type mailBook struct {
 	// sent is each sender's sends in the last hour, for mailHourMax. Not
 	// saved: a restart forgives.
 	sent map[string][]time.Time
+	// ended is when a recipient's answering turn ("pane@turn") was first
+	// seen over, so its saved conversation gets a moment to be written
+	// before the screen is read instead. Not saved.
+	ended map[string]time.Time
 }
 
 type mailFile struct {
@@ -72,7 +78,7 @@ type mailFile struct {
 }
 
 func loadMail(configDir string) *mailBook {
-	b := &mailBook{file: filepath.Join(configDir, "mail.json"), kick: make(chan struct{}, 1), next: 1, sent: map[string][]time.Time{}}
+	b := &mailBook{file: filepath.Join(configDir, "mail.json"), kick: make(chan struct{}, 1), next: 1, sent: map[string][]time.Time{}, ended: map[string]time.Time{}}
 	raw, err := os.ReadFile(b.file)
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
@@ -680,6 +686,7 @@ func (s *Server) deliverMail(now time.Time) {
 	b.deliverMu.Lock()
 	defer b.deliverMu.Unlock()
 	s.mailBindTasks(now)
+	s.mailCollectAnswers(now)
 	type rcpt struct {
 		pane    string
 		created time.Time
@@ -854,7 +861,9 @@ func (s *Server) mailDeliver(pane string, created time.Time, force bool, now tim
 	b.saveLocked()
 	b.mu.Unlock()
 
-	_, perr := s.promptAgent(proto.AgentPromptParams{ID: pane, Text: strings.Join(parts, "\n\n")})
+	// What it last said before this, so its answer to this is told from it.
+	before := s.mailAnswerHash(pane)
+	res, perr := s.promptAgent(proto.AgentPromptParams{ID: pane, Text: strings.Join(parts, "\n\n")})
 
 	b.mu.Lock()
 	var changed []proto.Mail
@@ -871,6 +880,8 @@ func (s *Server) mailDeliver(pane string, created time.Time, force bool, now tim
 			m.ReplyDelivered = true
 		case perr == nil:
 			m.State, m.Why, m.Delivered = proto.MailDelivered, "", now
+			// The turn that answers it: its answer comes back when it ends.
+			m.Turn, m.AnswerBefore = res.Turn, before
 		case perr.Code == proto.ErrAgentBlocked:
 			m.Why = "the agent asked a question as it was being typed in"
 		default:
@@ -938,8 +949,10 @@ func mailPrompt(m proto.Mail, now time.Time) string {
 	}
 	sb.WriteString(":\n")
 	sb.WriteString(m.Text)
-	if m.From != "" {
-		fmt.Fprintf(&sb, "\n(Reply with: conch mail reply %s \"…\", or the mail_reply tool. Then carry on with what you were doing.)", m.ID)
+	if m.From == "" {
+		sb.WriteString("\n(Your answer goes back to the person, in conch's Mail.)")
+	} else {
+		fmt.Fprintf(&sb, "\n(Your answer goes back to %s when this turn ends; to reply sooner: conch mail reply %s \"…\", or the mail_reply tool. Then carry on with what you were doing.)", mailShort(m.FromLabel), m.ID)
 	}
 	return sb.String()
 }
@@ -968,4 +981,152 @@ func mailReplyPrompt(m proto.Mail) string {
 		fmt.Fprintf(&sb, "\n(You asked: %s)", asked)
 	}
 	return sb.String()
+}
+
+// mailShort is "api" of "api (codex · task api, p7)".
+func mailShort(label string) string {
+	if i := strings.Index(label, " ("); i > 0 && strings.HasSuffix(label, ")") {
+		return label[:i]
+	}
+	return label
+}
+
+// mailAnswerWait is how long after a turn ends its saved conversation is
+// waited for before the screen is read for the answer instead.
+const mailAnswerWait = 6 * time.Second
+
+// mailScreenLines is how much of a screen stands in for an answer conch
+// cannot read from the agent's saved conversation.
+const mailScreenLines = 40
+
+// mailAnswerHash is a hash of the last answer a pane's agent saved, ""
+// when there is none to read.
+func (s *Server) mailAnswerHash(pane string) string {
+	rep, perr := s.agentReply(proto.PaneRef{ID: pane})
+	if perr != nil || rep.Text == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(rep.Text))
+	return hex.EncodeToString(sum[:8])
+}
+
+// mailCollectAnswers takes each delivered message's answer once the turn
+// it went in for has ended, unless its recipient replied already: what it
+// said that turn, from its saved conversation, else the end of its
+// screen. So a message always gets its answer back, without anybody
+// having to wait for it or the agent having to know about mail.
+func (s *Server) mailCollectAnswers(now time.Time) {
+	b := s.mail
+	type turn struct {
+		pane   string
+		n      int
+		before string
+	}
+	waiting := map[turn][]string{}
+	b.mu.Lock()
+	for _, m := range b.mail {
+		if m.State == proto.MailDelivered && m.Turn > 0 && m.Pane != "" && len(m.Replies) == 0 {
+			t := turn{m.Pane, m.Turn, m.AnswerBefore}
+			waiting[t] = append(waiting[t], m.ID)
+		}
+	}
+	b.mu.Unlock()
+	for t, ids := range waiting {
+		reply, why, done := s.mailAnswer(t.pane, t.n, t.before, now)
+		if !done {
+			continue
+		}
+		for _, id := range ids {
+			_, _ = s.mailChange(id, func(m *proto.Mail) *proto.Error {
+				if m.State != proto.MailDelivered || len(m.Replies) > 0 {
+					return proto.Errorf(proto.ErrBadRequest, "moved on")
+				}
+				m.Turn = 0
+				if reply == nil {
+					m.Why = why
+					return nil
+				}
+				m.Replies = append(m.Replies, *reply)
+				m.State, m.Why = proto.MailReplied, ""
+				return nil
+			})
+		}
+		if reply != nil {
+			log.Printf("mail: %s answered %s", t.pane, strings.Join(ids, ", "))
+		}
+	}
+}
+
+// mailAnswer is the answer of pane's agent to the turn n, once that turn
+// is over: done false while it is not, and a reason in place of a reply
+// when there is no answer to take.
+func (s *Server) mailAnswer(pane string, n int, before string, now time.Time) (*proto.MailReply, string, bool) {
+	e, perr := s.get(pane)
+	if perr != nil {
+		return nil, "its pane closed before it answered", true
+	}
+	info := e.info()
+	a := info.Agent
+	switch {
+	case info.State != proto.PaneRunning:
+		return nil, "its pane ended before it answered", true
+	case a == nil:
+		return nil, "", false // its agent is not in front just now
+	case a.Turn < n:
+		return nil, "", false // the message has not been taken up yet
+	case a.Turn > n:
+		return nil, "it went on to other work before conch read its answer; read it in its pane", true
+	case a.State != proto.AgentDone && a.State != proto.AgentIdle:
+		return nil, "", false // working, or asking the person something
+	}
+	key := fmt.Sprintf("%s@%d", pane, n)
+	b := s.mail
+	b.mu.Lock()
+	first, seen := b.ended[key]
+	if !seen {
+		first = now
+		b.ended[key] = now
+	}
+	b.mu.Unlock()
+	label := s.mailLabel(info)
+	if rep, perr := s.agentReply(proto.PaneRef{ID: pane}); perr == nil && rep.Text != "" {
+		sum := sha256.Sum256([]byte(rep.Text))
+		if hex.EncodeToString(sum[:8]) != before {
+			s.mailForgetEnded(key)
+			return &proto.MailReply{From: pane, FromLabel: label, Text: rep.Text, At: now, Answer: true}, "", true
+		}
+	}
+	// Nothing new saved yet: a moment for the conversation to be written,
+	// then what the screen shows.
+	if now.Sub(first) < mailAnswerWait {
+		return nil, "", false
+	}
+	s.mailForgetEnded(key)
+	if text := screenTail(e.p.PlainLines(), mailScreenLines); text != "" {
+		return &proto.MailReply{From: pane, FromLabel: label, Text: text, At: now, Answer: true, Screen: true}, "", true
+	}
+	return nil, "its turn ended, but conch could not read its answer; read it in its pane", true
+}
+
+func (s *Server) mailForgetEnded(key string) {
+	s.mail.mu.Lock()
+	delete(s.mail.ended, key)
+	s.mail.mu.Unlock()
+}
+
+// screenTail is the last n lines of a screen with anything on them, as
+// one text.
+func screenTail(lines []string, n int) string {
+	var kept []string
+	for i := len(lines) - 1; i >= 0 && len(kept) < n; i-- {
+		if l := strings.TrimRight(lines[i], " "); strings.TrimSpace(l) != "" {
+			kept = append(kept, l)
+		}
+	}
+	slices.Reverse(kept)
+	text := strings.Join(kept, "\n")
+	if len(text) > proto.MailMaxText {
+		text = strings.ToValidUTF8(text[len(text)-proto.MailMaxText:], "")
+	}
+	return text
 }

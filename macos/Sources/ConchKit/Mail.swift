@@ -15,17 +15,30 @@ public struct Mail: Decodable, Equatable, Sendable, Identifiable {
         public var fromLabel: String
         public var text: String
         public var at: Date?
+        /// Taken from the agent's answer when its turn ended, rather than
+        /// sent with conch mail reply; read off its screen when Screen.
+        public var answer: Bool?
+        public var screen: Bool?
 
         enum CodingKeys: String, CodingKey {
-            case from, text, at
+            case from, text, at, answer, screen
             case fromLabel = "from_label"
         }
 
-        public init(from: String? = nil, fromLabel: String, text: String, at: Date? = nil) {
+        public init(from: String? = nil, fromLabel: String, text: String, at: Date? = nil, answer: Bool? = nil, screen: Bool? = nil) {
             self.from = from
             self.fromLabel = fromLabel
             self.text = text
             self.at = at
+            self.answer = answer
+            self.screen = screen
+        }
+
+        /// What the tab calls it: who it is from, and how conch got it.
+        public var heading: String {
+            if screen == true { return "Answer from \(fromLabel), read off its screen" }
+            if answer == true { return "Answer from \(fromLabel)" }
+            return "Reply from \(fromLabel)"
         }
     }
 
@@ -49,9 +62,11 @@ public struct Mail: Decodable, Equatable, Sendable, Identifiable {
     public var replies: [Reply]?
     public var replyTaken: Bool?
     public var replyDelivered: Bool?
+    /// The recipient's turn whose answer comes back, while it is awaited.
+    public var turn: Int?
 
     enum CodingKeys: String, CodingKey {
-        case id, from, to, pane, run, task, text, sent, state, why, delivered, unconfirmed, replies
+        case id, from, to, pane, run, task, text, sent, state, why, delivered, unconfirmed, replies, turn
         case fromLabel = "from_label"
         case waitUntil = "wait_until"
         case replyTaken = "reply_taken"
@@ -194,6 +209,7 @@ public func mailChip(_ m: Mail, now: Date = Date()) -> MailChip {
         return MailChip(text: "held", tone: .held)
     case Mail.deliveredState:
         if m.unconfirmed == true { return MailChip(text: "delivered?", tone: .held) }
+        if (m.turn ?? 0) > 0 { return MailChip(text: "awaiting answer", tone: .open) }
         return MailChip(text: m.waiting(at: now) ? "delivered · awaiting reply" : "delivered", tone: .open)
     case Mail.replied:
         let n = m.replies?.count ?? 0
@@ -235,9 +251,14 @@ public func mailSteps(_ m: Mail, now: Date = Date()) -> [MailStep] {
         } else {
             out.append(MailStep(at: d, text: "Delivered at the end of the agent's turn", tone: .open))
         }
+        if m.state == Mail.deliveredState, (m.turn ?? 0) > 0 {
+            out.append(MailStep(at: nil, text: "Waiting for its answer: it comes back when the agent's turn ends", tone: .open))
+        } else if m.state == Mail.deliveredState, let why = m.why, !why.isEmpty, m.unconfirmed != true, !why.contains("may not have arrived") {
+            out.append(MailStep(at: nil, text: why.capitalizedFirst, tone: .held))
+        }
     }
     for r in m.replies ?? [] {
-        out.append(MailStep(at: mailDate(r.at), text: "Replied by \(r.fromLabel)", tone: .done))
+        out.append(MailStep(at: mailDate(r.at), text: r.answer == true ? "Answered by \(r.fromLabel)" : "Replied by \(r.fromLabel)", tone: .done))
     }
     switch m.state {
     case Mail.cancelled:

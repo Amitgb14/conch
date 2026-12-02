@@ -155,3 +155,28 @@ private func mail(_ id: String, from: String? = nil, to: String = "p2", pane: St
     #expect(r.first?.label.contains("claude") == true && r.first?.label.contains("p2") == true)
     #expect(mailRecipients([]).isEmpty)
 }
+
+@Test func anAnswerTakenFromTheAgent() throws {
+    let json = #"{"id":"m1","from_label":"you","to":"p13","pane":"p13","text":"what is status?","sent":"2026-12-02T08:25:07Z","state":"delivered","delivered":"2026-12-02T08:25:07Z","turn":4}"#
+    var m = try conchDecoder().decode(Mail.self, from: Data(json.utf8))
+    #expect(m.turn == 4)
+    #expect(mailChip(m, now: now) == MailChip(text: "awaiting answer", tone: .open))
+    #expect(mailSteps(m, now: now).last?.text == "Waiting for its answer: it comes back when the agent's turn ends")
+
+    // Answered: from its conversation, or read off its screen.
+    m.state = Mail.replied
+    m.turn = nil
+    m.replies = [Mail.Reply(from: "p13", fromLabel: "p13 (grok)", text: "green", answer: true)]
+    #expect(mailSteps(m, now: now).last?.text == "Answered by p13 (grok)")
+    #expect(m.replies?[0].heading == "Answer from p13 (grok)")
+    #expect(Mail.Reply(fromLabel: "p13 (grok)", text: "x", answer: true, screen: true).heading == "Answer from p13 (grok), read off its screen")
+    #expect(Mail.Reply(fromLabel: "ui", text: "x").heading == "Reply from ui")
+    let r = try conchDecoder().decode(Mail.Reply.self, from: Data(#"{"from_label":"p13 (grok)","text":"x","at":"2026-12-02T08:26:00Z","answer":true,"screen":true}"#.utf8))
+    #expect(r.answer == true && r.screen == true)
+
+    // No answer to take: the reason, on a delivered message no longer awaited.
+    var gone = Mail(id: "m2", to: "p13", pane: "p13", text: "q", state: Mail.deliveredState, why: "its pane ended before it answered", delivered: now)
+    #expect(mailSteps(gone, now: now).last?.text == "Its pane ended before it answered")
+    gone.why = nil
+    #expect(mailSteps(gone, now: now).last?.text == "Delivered at the end of the agent's turn")
+}

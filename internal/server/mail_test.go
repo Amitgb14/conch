@@ -643,12 +643,12 @@ func TestMailWaitingAgentIsNotFree(t *testing.T) {
 func TestMailPrompt(t *testing.T) {
 	now := time.Now()
 	m := proto.Mail{ID: "m4", From: "p7", FromLabel: "api (codex · task api, p7)", Text: "which field?", WaitUntil: now.Add(9*time.Minute + 50*time.Second)}
-	want := "✉ m4 from api (codex · task api, p7), who is waiting for your reply (10m0s left):\nwhich field?\n(Reply with: conch mail reply m4 \"…\", or the mail_reply tool. Then carry on with what you were doing.)"
+	want := "✉ m4 from api (codex · task api, p7), who is waiting for your reply (10m0s left):\nwhich field?\n(Your answer goes back to api when this turn ends; to reply sooner: conch mail reply m4 \"…\", or the mail_reply tool. Then carry on with what you were doing.)"
 	if got := mailPrompt(m, now); got != want {
 		t.Fatalf("got\n%s\nwant\n%s", got, want)
 	}
 	// It starts with ✉ whatever the text: never a slash command.
-	if got := mailPrompt(proto.Mail{ID: "m1", FromLabel: "you", Text: "/clear"}, now); !strings.HasPrefix(got, "✉ m1 from you:\n/clear") {
+	if got := mailPrompt(proto.Mail{ID: "m1", FromLabel: "you", Text: "/clear"}, now); got != "✉ m1 from you:\n/clear\n(Your answer goes back to the person, in conch's Mail.)" {
 		t.Fatalf("%q", got)
 	}
 	r := mailReplyPrompt(proto.Mail{ID: "m4", To: "ui", Text: strings.Repeat("é", 250), Replies: []proto.MailReply{{FromLabel: "ui", Text: "a"}, {FromLabel: "you", Text: "b"}}})
@@ -657,5 +657,178 @@ func TestMailPrompt(t *testing.T) {
 	}
 	if !strings.HasSuffix(r, "…)") || strings.ContainsRune(r, '�') {
 		t.Fatalf("cut inside a character: %q", r)
+	}
+}
+
+// claudeSays appends an answer to the fixture's Claude conversation c1,
+// as Claude writes one when it finishes a turn.
+func claudeSays(t *testing.T, home, work, text string) {
+	t.Helper()
+	path := filepath.Join(home, ".claude", "projects", claudeProjectName(work), "c1.jsonl")
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	// The message it was given, then its answer: the turn as Claude saves it.
+	line := `{"type":"user","cwd":"` + work + `","message":{"role":"user","content":"✉ a message"}}` + "\n" +
+		`{"type":"assistant","cwd":"` + work + `","message":{"content":[{"type":"text","text":"` + text + `"}]}}` + "\n"
+	if _, err := f.WriteString(line); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The person's question gets its answer back without the agent knowing
+// about mail: what it said in the turn the message went in for, read from
+// its saved conversation when that turn ends.
+func TestMailAnswerComesBackFromTheConversation(t *testing.T) {
+	s, home, work := shareFixture(t)
+	e := mailAgent(t, s, "p1", work)
+	s.report(e, proto.AgentReportParams{ID: "p1", Agent: "claude", Event: "SessionStart", SessionID: "c1"})
+	m := mustSend(t, s, person, proto.MailSendParams{To: "p1", Text: "what is status?"})
+	s.deliverMail(time.Now())
+	got := mailState(t, s, m.ID)
+	if got.State != proto.MailDelivered || got.Turn != 1 || got.AnswerBefore == "" {
+		t.Fatalf("delivered %+v", got)
+	}
+	a5WaitFor(t, "the message's last line", func() bool { return screenCount(e, "goes back to the person") == 1 })
+
+	// Taken up, and still working: nothing yet.
+	hook(s, e, "UserPromptSubmit")
+	s.deliverMail(time.Now())
+	if got := mailState(t, s, m.ID); got.State != proto.MailDelivered || len(got.Replies) != 0 {
+		t.Fatalf("while working %+v", got)
+	}
+	// Its answer saved, and its turn over: that is the reply.
+	claudeSays(t, home, work, "All green: 3 PRs merged.")
+	hook(s, e, "Stop")
+	s.deliverMail(time.Now())
+	got = mailState(t, s, m.ID)
+	if got.State != proto.MailReplied || len(got.Replies) != 1 || got.Turn != 0 {
+		t.Fatalf("answered %+v", got)
+	}
+	r := got.Replies[0]
+	if r.Text != "All green: 3 PRs merged." || !r.Answer || r.Screen || r.From != "p1" || !strings.Contains(r.FromLabel, "claude") {
+		t.Fatalf("reply %+v", r)
+	}
+	// Once only.
+	s.deliverMail(time.Now().Add(time.Minute))
+	if n := len(mailState(t, s, m.ID).Replies); n != 1 {
+		t.Fatalf("%d replies", n)
+	}
+}
+
+// An answer it gave before the message went in is never sent back as the
+// answer to it: with nothing new saved, the end of its screen is.
+func TestMailOldAnswerIsNotTheAnswer(t *testing.T) {
+	s, _, work := shareFixture(t)
+	e := mailAgent(t, s, "p1", work)
+	s.report(e, proto.AgentReportParams{ID: "p1", Agent: "claude", Event: "SessionStart", SessionID: "c1"})
+	m := mustSend(t, s, person, proto.MailSendParams{To: "p1", Text: "what is status?"})
+	s.deliverMail(time.Now())
+	a5WaitFor(t, "the message's last line", func() bool { return screenCount(e, "goes back to the person") == 1 })
+	hook(s, e, "UserPromptSubmit")
+	hook(s, e, "Stop")
+	at := time.Now()
+	s.deliverMail(at) // the turn just ended: a moment for the conversation to be written
+	if got := mailState(t, s, m.ID); got.State != proto.MailDelivered {
+		t.Fatalf("too soon %+v", got)
+	}
+	s.deliverMail(at.Add(mailAnswerWait + time.Second))
+	got := mailState(t, s, m.ID)
+	if got.State != proto.MailReplied || len(got.Replies) != 1 {
+		t.Fatalf("%+v", got)
+	}
+	r := got.Replies[0]
+	if !r.Screen || strings.Contains(r.Text, "cross compiler") || !strings.Contains(r.Text, "what is status?") {
+		t.Fatalf("reply %+v", r)
+	}
+}
+
+// An agent whose conversation conch cannot read answers from its screen.
+func TestMailAnswerFromTheScreen(t *testing.T) {
+	s, _, work := shareFixture(t)
+	e := mailAgent(t, s, "p1", work)
+	m := mustSend(t, s, person, proto.MailSendParams{To: "p1", Text: "what is status?"})
+	s.deliverMail(time.Now())
+	if got := mailState(t, s, m.ID); got.AnswerBefore != "" || got.Turn != 1 {
+		t.Fatalf("delivered %+v", got)
+	}
+	a5WaitFor(t, "the message's last line", func() bool { return screenCount(e, "goes back to the person") == 1 })
+	e.p.SendText("status: all green", false)
+	e.p.SendKeys([]string{"enter"})
+	a5WaitFor(t, "the answer", func() bool { return screenCount(e, "status: all green") == 1 })
+	hook(s, e, "UserPromptSubmit")
+	hook(s, e, "Stop")
+	at := time.Now()
+	s.deliverMail(at)
+	s.deliverMail(at.Add(mailAnswerWait + time.Second))
+	got := mailState(t, s, m.ID)
+	if got.State != proto.MailReplied || !got.Replies[0].Screen || !strings.HasSuffix(got.Replies[0].Text, "status: all green") {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// A reply sent with mail.reply is the reply; its answer is not added too.
+func TestMailExplicitReplyWins(t *testing.T) {
+	s, home, work := shareFixture(t)
+	e := mailAgent(t, s, "p1", work)
+	s.report(e, proto.AgentReportParams{ID: "p1", Agent: "claude", Event: "SessionStart", SessionID: "c1"})
+	m := mustSend(t, s, person, proto.MailSendParams{To: "p1", Text: "what is status?"})
+	s.deliverMail(time.Now())
+	hook(s, e, "UserPromptSubmit")
+	if _, perr := s.mailReply(&client{pane: "p1"}, proto.MailReplyParams{ID: m.ID, Text: "green"}); perr != nil {
+		t.Fatal(perr)
+	}
+	claudeSays(t, home, work, "I replied with conch mail.")
+	hook(s, e, "Stop")
+	s.deliverMail(time.Now().Add(time.Minute))
+	got := mailState(t, s, m.ID)
+	if len(got.Replies) != 1 || got.Replies[0].Text != "green" || got.Replies[0].Answer {
+		t.Fatalf("%+v", got.Replies)
+	}
+}
+
+// An agent that went on to another turn before its answer was read, or
+// whose pane closed, says so instead of answering with the wrong thing.
+func TestMailAnswerMissed(t *testing.T) {
+	s, _, work := shareFixture(t)
+	e := mailAgent(t, s, "p1", work)
+	m := mustSend(t, s, person, proto.MailSendParams{To: "p1", Text: "q"})
+	s.deliverMail(time.Now())
+	for range 2 { // its turn, and another after it
+		hook(s, e, "UserPromptSubmit")
+		hook(s, e, "Stop")
+	}
+	s.deliverMail(time.Now())
+	if got := mailState(t, s, m.ID); got.State != proto.MailDelivered || got.Turn != 0 || !strings.Contains(got.Why, "went on to other work") {
+		t.Fatalf("moved on %+v", got)
+	}
+
+	b := mailAgent(t, s, "p2", work)
+	m2 := mustSend(t, s, person, proto.MailSendParams{To: "p2", Text: "q"})
+	s.deliverMail(time.Now())
+	b.p.Close()
+	a5WaitFor(t, "p2 exits", func() bool { return b.info().State == proto.PaneExited })
+	s.deliverMail(time.Now())
+	if got := mailState(t, s, m2.ID); got.Turn != 0 || got.Why != "its pane ended before it answered" {
+		t.Fatalf("ended %+v", got)
+	}
+}
+
+func TestScreenTail(t *testing.T) {
+	lines := []string{"one  ", "", "two", "   ", "three", ""}
+	if got := screenTail(lines, 2); got != "two\nthree" {
+		t.Fatalf("%q", got)
+	}
+	if got := screenTail(lines, 10); got != "one\ntwo\nthree" {
+		t.Fatalf("%q", got)
+	}
+	if screenTail(nil, 5) != "" || screenTail([]string{" ", ""}, 5) != "" {
+		t.Fatal("blank screen")
+	}
+	long := []string{strings.Repeat("é", proto.MailMaxText)}
+	if got := screenTail(long, 1); len(got) > proto.MailMaxText || strings.ContainsRune(got, '�') {
+		t.Fatalf("%d bytes", len(got))
 	}
 }

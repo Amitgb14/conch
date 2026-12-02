@@ -308,7 +308,7 @@ func printMail(w io.Writer, m proto.Mail) {
 	}
 	fmt.Fprintf(w, "\n\n%s\n", m.Text)
 	for _, r := range m.Replies {
-		fmt.Fprintf(w, "\nreply from %s at %s:\n%s\n", r.FromLabel, r.At.Local().Format("15:04:05"), r.Text)
+		fmt.Fprintf(w, "\n%s from %s at %s:\n%s\n", replyKind(r), r.FromLabel, r.At.Local().Format("15:04:05"), r.Text)
 	}
 }
 
@@ -316,4 +316,17 @@ func writeJSON(w io.Writer, v any) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	return enc.Encode(v)
+}
+
+// replyKind says how a reply came: sent with conch mail reply, or taken
+// from the agent's answer when its turn ended (off its screen when conch
+// could not read its conversation).
+func replyKind(r proto.MailReply) string {
+	switch {
+	case r.Screen:
+		return "answer (read off its screen)"
+	case r.Answer:
+		return "answer"
+	}
+	return "reply"
 }
