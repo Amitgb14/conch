@@ -182,3 +182,46 @@ func TestPaneGoesBackWhenThePhoneLetsGo(t *testing.T) {
 	callOK(t, mac, proto.MethodPaneResize, proto.PaneResizeParams{ID: id, Cols: 150, Rows: 44})
 	waitSize(150, 44, "the Mac's own resize")
 }
+
+// An agent drives the helper it started through a connection that lives as
+// long as it does (`conch mcp`), typing into a pane it never shows. That
+// does not take the pane: the window showing it keeps it, and the window's
+// next size applies. It used to take it, for as long as the agent ran, and
+// the app drew the pane at its own size while the program wrote for the
+// old one (2026-11-30).
+func TestTypingFromElsewhereDoesNotTakeThePane(t *testing.T) {
+	t.Setenv("CONCH_SOCKET", "")
+	t.Setenv("CONCH_PANE_ID", "")
+	window, dir := startServer(t)
+	agent, err := client.Dial(filepath.Join(dir, "s.sock"), "mcp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { agent.Close() })
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	var info proto.PaneInfo
+	// Started by the agent, at the agent's own size.
+	if err := agent.Call(ctx, proto.MethodPaneCreate, proto.PaneCreateParams{Command: []string{"/bin/cat"}, Cols: 244, Rows: 43}, &info); err != nil {
+		t.Fatal(err)
+	}
+	id := info.ID
+	want := func(cols, rows int, why string) {
+		t.Helper()
+		if got := paneSize(t, window, id); got != [2]int{cols, rows} {
+			t.Fatalf("%s: %dx%d, want %dx%d", why, got[0], got[1], cols, rows)
+		}
+	}
+	callOK(t, window, proto.MethodPaneSubscribe, proto.PaneRef{ID: id})
+	callOK(t, window, proto.MethodPaneResize, proto.PaneResizeParams{ID: id, Cols: 251, Rows: 43})
+	want(251, 43, "the window shows it at its room")
+
+	// The agent prompts its helper, and keeps its connection.
+	callOK(t, agent, proto.MethodPaneSendText, proto.PaneSendTextParams{ID: id, Text: "go on\r"})
+	callOK(t, agent, proto.MethodPaneSendKeys, proto.PaneSendKeysParams{ID: id, Keys: []string{"enter"}})
+	want(251, 43, "a send from elsewhere does not resize it")
+
+	// The window is resized (a sidebar shown): its size applies.
+	callOK(t, window, proto.MethodPaneResize, proto.PaneResizeParams{ID: id, Cols: 230, Rows: 43})
+	want(230, 43, "the window's size after the agent typed")
+}

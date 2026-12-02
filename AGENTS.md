@@ -217,6 +217,13 @@ helpers in `cmd/conch` and `internal/remote`.
   can arrive before attach is reading, so the app says it again until the
   pane takes it. Anything new added to the stream has to answer: who else
   answers this?
+  A replay for a new size is held half a second for the window to
+  follow, then drawn anyway — and a window that was not laid out then (a
+  tab not on screen) shows it reflowed at the wrong width, which Ghostty
+  keeps when it does get there. So attach notes anything it drew while
+  its terminal was not the pane's size and, once it is, asks for the
+  screen again (`pane.raw.resync`, sent in order on the stream).
+  `CONCH_RAW_LOG=FILE` makes attach write down each size it drew at.
 - **Hot reload.** The server `syscall.Exec`s itself; PTY and listener fds
   survive via `KeepOnExec`, and pane state passes through a reload-state file
   (`CONCH_RELOAD_STATE`). Anything added to a pane or server entry that must
@@ -451,6 +458,12 @@ helpers in `cmd/conch` and `internal/remote`.
   takes that of the client the person last typed into — tmux's
   `window-size latest`. Until anyone types, the last resize wins as
   before. A resize from the other client is not an error; it waits.
+  Only a client that has asked for a size takes the pane by typing: an
+  agent's `conch agent prompt`, `conch send` or the MCP tools type into
+  panes they never show, and taking the size for them flipped a pane
+  between the window's size and the one it was made at every time an
+  agent was messaged — garbled screens. Every size decision
+  is logged (who asked, who holds it), since it is otherwise invisible.
 - **A frame is also how a client learns who holds the mouse.** A program
   asking for mouse reports, or giving them back, moves no cell, so nothing
   in the output path sends a frame — and a client goes on deciding by the

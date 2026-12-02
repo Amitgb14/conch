@@ -71,6 +71,35 @@ type rawSession struct {
 	pending            []byte
 	pendCols, pendRows int
 	pendBy             time.Time
+	// paneCols×paneRows is the pane's size, from the last replay; skewed
+	// says output was drawn while this terminal was another size, so
+	// what it shows was reflowed by it and is wrong until a fresh replay
+	// (heal).
+	paneCols, paneRows int
+	skewed             bool
+	size               func() (int, int, bool)
+	// logf writes to $CONCH_RAW_LOG when it is set: what this view drew
+	// at which size, to tell a window that did not follow a pane from a
+	// pane that did not tell it.
+	logf func(format string, args ...any)
+}
+
+// rawLogEnv names a file a raw view appends its sizes to.
+const rawLogEnv = "CONCH_RAW_LOG"
+
+func rawLogger(id string) func(string, ...any) {
+	path := os.Getenv(rawLogEnv)
+	if path == "" {
+		return func(string, ...any) {}
+	}
+	return func(format string, args ...any) {
+		f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
+		if err != nil {
+			return
+		}
+		defer f.Close()
+		fmt.Fprintf(f, "%s pid %d %s: %s\n", time.Now().Format("15:04:05.000"), os.Getpid(), id, fmt.Sprintf(format, args...))
+	}
 }
 
 // attachRawLoop runs a raw attach until the pane ends, the input ends or
@@ -85,15 +114,18 @@ func attachRawLoopAs(c *client.Client, id string, in io.Reader, out io.Writer, s
 	if !serverCan(c, proto.CapPaneRaw) {
 		return "", false, nil
 	}
-	s := &rawSession{c: c, id: id, out: out, control: os.Getenv(attachControlEnv), hold: hold, view: view}
+	s := &rawSession{c: c, id: id, out: out, control: os.Getenv(attachControlEnv), hold: hold, view: view, logf: rawLogger(id)}
 	s.resize(size)
 	var start proto.PaneRawStart
 	if err := call(c, proto.MethodPaneRaw, proto.PaneRef{ID: id}, &start); err != nil {
 		return "", true, err
 	}
+	s.paneCols, s.paneRows = start.Cols, start.Rows
+	s.size = size
 	s.settle(start.Cols, start.Rows, size, winch)
 	io.WriteString(out, rawClear) //nolint:errcheck
 	out.Write(start.Replay)       //nolint:errcheck
+	s.drew("first replay", size)
 	if why := s.ended(); why != "" {
 		if !hold {
 			return why, true, nil
@@ -127,6 +159,7 @@ func attachRawLoopAs(c *client.Client, id string, in io.Reader, out io.Writer, s
 		select {
 		case <-poll:
 			s.release(size)
+			s.heal(size)
 		case msg, ok := <-c.Events:
 			if !ok {
 				return "conch attach: the connection to the server closed", true, nil
@@ -154,8 +187,12 @@ func attachRawLoopAs(c *client.Client, id string, in io.Reader, out io.Writer, s
 				flush.Reset(attachFlush)
 			}
 		case <-winch:
+			if w, h, ok := size(); ok {
+				s.logf("terminal now %dx%d, pane %dx%d", w, h, s.paneCols, s.paneRows)
+			}
 			s.resize(size)
 			s.release(size)
+			s.heal(size)
 		case <-quit:
 			return "", true, nil
 		}
@@ -242,9 +279,51 @@ func (s *rawSession) flush() {
 	}
 	s.out.Write(s.pending) //nolint:errcheck
 	s.drop()
+	s.drew("held replay", s.size)
 }
 
 func (s *rawSession) drop() { s.pending, s.pendBy = nil, time.Time{} }
+
+// drew notes what was just written: drawn while this terminal is not the
+// pane's size, it is reflowed wrong when the terminal gets there — Ghostty
+// rewraps what it shows, and a program that repaints by counting rows up
+// from the cursor then erases the wrong ones — so it is marked to be
+// drawn again then (heal). A view (-view) is never the pane's size and
+// never asks.
+func (s *rawSession) drew(what string, size func() (int, int, bool)) {
+	if s.view || size == nil || s.paneCols <= 0 || s.paneRows <= 0 {
+		return
+	}
+	w, h, ok := size()
+	if !ok || (w == s.paneCols && h == s.paneRows) {
+		return
+	}
+	if !s.skewed {
+		s.logf("%s drawn at %dx%d for a pane of %dx%d", what, w, h, s.paneCols, s.paneRows)
+	}
+	s.skewed = true
+}
+
+// heal asks for a fresh replay once this terminal is the pane's size
+// again after drawing at another (drew), so the screen is the program's
+// rather than a reflowed copy of it; a server without pane.raw.resync.v1
+// is left as it was. Not while a replay is held: that one is fresh.
+func (s *rawSession) heal(size func() (int, int, bool)) {
+	if !s.skewed || s.holding() || s.over != "" {
+		return
+	}
+	w, h, ok := size()
+	if !ok || w != s.paneCols || h != s.paneRows {
+		return
+	}
+	s.skewed = false
+	if !serverCan(s.c, proto.CapPaneRawResync) {
+		s.logf("terminal is %dx%d again; the server cannot resync", w, h)
+		return
+	}
+	s.logf("terminal is %dx%d again: asking for a fresh replay", w, h)
+	call(s.c, proto.MethodPaneRawResync, proto.PaneRef{ID: s.id}, nil) //nolint:errcheck
+}
 
 // rawClear readies this terminal for a replay: the screen and the
 // scrollback cleared, the cursor home, styles and modes back to their
@@ -295,11 +374,18 @@ func (s *rawSession) event(msg proto.Message) string {
 		case o.Reset:
 			// A fresh replay: the connection fell behind, or the pane
 			// changed size and this terminal reflowed what it showed.
+			if o.Cols > 0 && o.Rows > 0 {
+				s.paneCols, s.paneRows = o.Cols, o.Rows
+			}
+			s.logf("replay for %dx%d", o.Cols, o.Rows)
 			s.holdReplay(o.Data, o.Cols, o.Rows)
 		case s.holding():
 			s.pending = append(s.pending, o.Data...) // after the replay, in order
 		default:
 			s.out.Write(o.Data) //nolint:errcheck
+			if !s.skewed {
+				s.drew("output", s.size)
+			}
 		}
 	case proto.EventPaneExited, proto.EventPaneClosed:
 		var info proto.PaneInfo
