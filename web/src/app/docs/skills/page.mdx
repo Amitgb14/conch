@@ -1,8 +1,8 @@
-export const metadata = { title: "Skills", description: "conch's ten skills for agents, each with a real example of it in use." }
+export const metadata = { title: "Skills", description: "conch's eleven skills for agents, each with a real example of it in use." }
 
 # Skills
 
-conch carries ten skills that teach an agent in a conch pane to use conch for you. Install them once per machine with `conch agent skill -apply`, start an agent, and ask in plain words; in Claude Code you can also type a skill's name, like `/conch-status`. See [agents working together](/docs/agents-together) for how helpers show in the tree.
+conch carries eleven skills that teach an agent in a conch pane to use conch for you. Install them once per machine with `conch agent skill -apply`, start an agent, and ask in plain words; in Claude Code you can also type a skill's name, like `/conch-status`. See [agents working together](/docs/agents-together) for how helpers show in the tree.
 
 Every helper spends your usage, and nothing merges, deploys or changes your setup unless you say so.
 
@@ -152,3 +152,22 @@ you ❯ Morning, what's going on?
   Later       02:00 nightly dependency update
   Tidy up     4 finished worktrees, 2 idle helpers. Remove them? (y/n)
 ```
+
+## `conch-manage`
+
+Runs conch itself for you: what is on screen, panes side by side, terminals, agents, machines and sandboxes.
+
+```text
+you ❯ Put the reviewer next to me, and make a sandbox for the load test.
+
+  ✓ conch show -name review p12 p14     the reviewer is beside you, in a tab "review"
+  A sandbox costs money while it runs:
+    daytona · size medium · region us   — make it? (y/n)
+you ❯ y
+  ✓ conch sandbox -provider daytona create -label load-test
+    added as machine load-test · conch -m load-test reaches it
+```
+
+There is no split command: the window lays out the panes it asks for. Anything that costs money, deletes or installs waits for your yes.
+
+Your own setup (accounts, settings, the library) it hands you as a command to run, since conch refuses that from an agent's pane. It never stops or reloads the server.

@@ -158,7 +158,7 @@ Usage:
   conch show [-name N] ID...    ask the terminal to put those panes in front of the person
   conch skill [-list | NAME]    print conch's skill (or conch-team, conch-review, conch-ship,
                                 conch-factory, conch-autopilot, conch-qa, conch-cicd,
-                                conch-setup, conch-status) instead, for an agent conch cannot
+                                conch-setup, conch-status, conch-manage) instead, for an agent conch cannot
                                 install it for
   conch agent skill [-skill NAMES] [-agent NAMES] [-remove] [-apply]
                                 teach the agents conch: its skills, in each agent's own skills
@@ -168,8 +168,10 @@ Usage:
                                 conch-factory (a ticket all the way to a merged PR) and
                                 conch-autopilot (set up the automated workflow for a project),
                                 conch-qa (test a branch as a user would), conch-cicd (red CI,
-                                pipelines, deploys), conch-setup (a project ready for agents)
-                                and conch-status (what every agent is doing, and tidying up)
+                                pipelines, deploys), conch-setup (a project ready for agents),
+                                conch-status (what every agent is doing, and tidying up)
+                                and conch-manage (run conch itself: panes side by side,
+                                terminals, machines, sandboxes)
   conch agent add NAME -command BINARY [-label L] [-prompt 'FLAG {prompt}'] [-resume 'FLAG {id}']
                                 describe an agent conch has no adapter for, so it starts and is
                                 watched like the others; what you leave out it will not pretend

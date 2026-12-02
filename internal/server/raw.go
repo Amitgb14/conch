@@ -42,6 +42,19 @@ func (s *Server) streamRaw(c *client, e *entry, resend bool) (proto.PaneRawStart
 			}
 		}
 		for {
+			if sub.resync.Swap(false) {
+				// Asked for again (pane.raw.resync): the client drew
+				// while its terminal was another size. What is queued is
+				// in the emulator already, so the replay overtakes it.
+				p.UnsubscribeRaw(raw)
+				var again string
+				again, cols, rows, raw = p.SubscribeRaw()
+				out := proto.PaneOutput{ID: p.ID(), Data: []byte(again), Reset: true, Cols: cols, Rows: rows}
+				if !c.sendWait(proto.Message{Event: proto.EventPaneOutput, Data: proto.Marshal(out)}) {
+					return
+				}
+				continue
+			}
 			select {
 			case b := <-raw.C:
 				if !c.sendWait(proto.Message{Event: proto.EventPaneOutput, Data: proto.Marshal(proto.PaneOutput{ID: p.ID(), Data: b})}) {
@@ -89,7 +102,8 @@ func (s *Server) streamRaw(c *client, e *entry, resend bool) (proto.PaneRawStart
 			case <-raw.LostC():
 				// Behind: back to the top, which starts it again.
 			case <-sub.kick:
-				// pane.scroll means nothing to a raw view.
+				// pane.scroll means nothing to a raw view; a resync is
+				// taken at the top.
 			}
 		}
 	})

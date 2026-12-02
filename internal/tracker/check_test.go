@@ -109,3 +109,99 @@ func TestKeyFrom(t *testing.T) {
 		}
 	}
 }
+
+// What people paste as their site: a board or an issue from the browser,
+// no scheme, a trailing slash. A Cloud site's API is at its host's root;
+// a server of one's own keeps its path (#447).
+func TestJiraSite(t *testing.T) {
+	cases := map[string]string{
+		"":                            "",
+		"  ":                          "",
+		"https://acme.atlassian.net":  "https://acme.atlassian.net",
+		"https://acme.atlassian.net/": "https://acme.atlassian.net",
+		"acme.atlassian.net":          "https://acme.atlassian.net",
+		" acme.atlassian.net/ ":       "https://acme.atlassian.net",
+		"https://acme.atlassian.net/jira/software/projects/ABC/boards/1": "https://acme.atlassian.net",
+		"https://acme.atlassian.net/browse/ABC-12?focusedCommentId=3#c":  "https://acme.atlassian.net",
+		"https://ACME.Atlassian.NET/jira/for-you":                        "https://ACME.Atlassian.NET",
+		"https://acme.atlassian.net/rest/api/3/myself":                   "https://acme.atlassian.net",
+		"https://jira.acme.dev":                                          "https://jira.acme.dev",
+		"https://acme.dev/jira":                                          "https://acme.dev/jira",
+		"https://acme.dev/jira/":                                         "https://acme.dev/jira",
+		"https://acme.dev/jira/browse/ABC-1":                             "https://acme.dev/jira",
+		"https://acme.dev/jira/rest/api/2/":                              "https://acme.dev/jira",
+		"http://localhost:8080":                                          "http://localhost:8080",
+		"https://me:pw@acme.atlassian.net":                               "https://acme.atlassian.net",
+	}
+	for in, want := range cases {
+		if got := JiraSite(in); got != want {
+			t.Errorf("JiraSite(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// #447: an address that is not a Jira Cloud site answered the check with
+// "405 Method Not Allowed: {"detail":…}", which said nothing about the
+// address. The check now names the site and the shape it should have —
+// and leaves a refused key, and a site that cannot be reached, as they were.
+func TestJiraCheckNotJira(t *testing.T) {
+	replies := map[string]http.HandlerFunc{
+		"405": func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			w.Write([]byte(`{"detail":"Method Not Allowed"}`))
+		},
+		"not found": http.NotFound,
+		"a web page": func(w http.ResponseWriter, r *http.Request) {
+			w.Write([]byte("<!doctype html><title>Jira</title>"))
+		},
+		"json naming nobody": func(w http.ResponseWriter, r *http.Request) {
+			w.Write([]byte(`{"ok":true}`))
+		},
+	}
+	for name, h := range replies {
+		srv := httptest.NewServer(h)
+		_, err := NewJira(srv.URL, "amit@acme.dev", "tok").(Checker).Check(context.Background())
+		srv.Close()
+		if err == nil || !strings.Contains(err.Error(), srv.URL+" did not answer as Jira Cloud") || !strings.Contains(err.Error(), "https://acme.atlassian.net") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	// The status it gave is still said.
+	srv := httptest.NewServer(replies["405"])
+	_, err := NewJira(srv.URL, "a@b.c", "t").(Checker).Check(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "405") {
+		t.Errorf("405 not said: %v", err)
+	}
+	srv.Close()
+
+	refused := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "", http.StatusUnauthorized)
+	}))
+	defer refused.Close()
+	if _, err := NewJira(refused.URL, "a@b.c", "t").(Checker).Check(context.Background()); err == nil ||
+		!strings.Contains(err.Error(), "refused the key") || strings.Contains(err.Error(), "did not answer") {
+		t.Errorf("refused: %v", err)
+	}
+
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
+	if _, err := NewJira(gone.URL, "a@b.c", "t").(Checker).Check(context.Background()); err == nil || strings.Contains(err.Error(), "did not answer") {
+		t.Errorf("unreachable: %v", err)
+	}
+}
+
+// A site pasted from the browser is called at its root.
+func TestJiraCheckBrowserAddress(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/rest/api/3/myself" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Write([]byte(`{"displayName":"Amit G"}`))
+	}))
+	defer srv.Close()
+	if a, err := NewJira(srv.URL+"/browse/ABC-1?x=1", "a@b.c", "t").(Checker).Check(context.Background()); err != nil || a.Who != "Amit G" {
+		t.Fatalf("%+v %v", a, err)
+	}
+}
