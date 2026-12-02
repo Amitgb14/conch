@@ -77,6 +77,12 @@ type Tracker interface {
 // ErrNotFound is a ticket the tracker has not got, or will not show.
 var ErrNotFound = errors.New("no such ticket")
 
+// refusedError is a key the tracker would not take: the key's fault, not
+// the address's, whatever the call was.
+type refusedError struct{ msg string }
+
+func (e refusedError) Error() string { return e.msg }
+
 // client is what both trackers share: one HTTP client with a timeout, and
 // a body read with a cap so a misbehaving server can't fill memory.
 var client = &http.Client{Timeout: 30 * time.Second}
@@ -97,7 +103,7 @@ func do(req *http.Request, name string, out any) error {
 	}
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
-		return fmt.Errorf("%s refused the key (%s): check it, and that it may see this", name, resp.Status)
+		return refusedError{fmt.Sprintf("%s refused the key (%s): check it, and that it may see this", name, resp.Status)}
 	case resp.StatusCode == http.StatusNotFound:
 		return fmt.Errorf("%s: %w", name, ErrNotFound)
 	case resp.StatusCode < 200 || resp.StatusCode > 299:
