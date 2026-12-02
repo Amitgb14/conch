@@ -572,6 +572,8 @@ func (m Model) paneGlyph(p proto.PaneInfo) (glyph, label string, style lipgloss.
 		return "›", "", styleMuted
 	}
 	switch {
+	case p.Parked != nil: // its program ended to save memory; opening it resumes it
+		return "◌", "parked", styleMuted
 	case p.Agent.Failed && (p.Agent.State == proto.AgentDone || p.Agent.State == proto.AgentIdle):
 		return "✗", "failed", styleErr
 	}

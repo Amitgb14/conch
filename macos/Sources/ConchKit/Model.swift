@@ -109,6 +109,12 @@ public struct Snapshot: Equatable, Sendable {
         return (waiting, done)
     }
 
+    /// How many agents shown are parked (agent.park.v1): ended to save
+    /// memory, resumed when opened or sent anything.
+    public func parkedCount(in ws: Workspace? = nil, machine: String = "local") -> Int {
+        shown(in: ws, machine: machine).filter { $0.parked != nil }.count
+    }
+
     /// What a workspace holds that is running, for its tab: agents,
     /// terminals, and the agents waiting for you.
     public func summary(in ws: Workspace?, machine: String = "local") -> WorkspaceSummary {
@@ -1015,11 +1021,11 @@ extension Snapshot {
         let k = key(machine, p.id)
         let kind: NodeKind = p.isAgentPane ? .agent(k) : .terminal(k)
         var badge = ""
-        switch p.agent?.state {
+        switch p.parked == nil ? p.agent?.state : nil {
         case .working: badge = "working"
         case .blocked: badge = "waiting"
         case .done: badge = "done"
-        default: badge = p.running ? "" : "exited"
+        default: badge = p.running ? (p.parked == nil ? "" : "parked") : "exited"
         }
         return TreeNode(id: "pane:\(k)", kind: kind, title: p.displayName, detail: p.branch ?? "", badge: badge)
     }
@@ -1436,6 +1442,8 @@ public func paneEndBadge(_ p: PaneInfo) -> BadgePart? {
         return code == 0 ? BadgePart("exited", .muted) : BadgePart("exit \(code)", .err)
     }
     if let a = p.agent {
+        // Parked: its program ended to save memory; opening it brings it back.
+        if p.parked != nil { return BadgePart("parked", .muted) }
         if a.failed == true && (a.state == .done || a.state == .idle) { return BadgePart("failed", .err) }
         return nil
     }

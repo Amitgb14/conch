@@ -121,6 +121,8 @@ no_auto_resume = false       # true leaves agents interrupted by a reboot or cra
 no_move_at_limit = false     # true keeps a Claude Code agent on its account at its limit rather than moving it; switch_at_limit still applies when no account has room
 move_at_line = false         # true moves an agent past its account's failover line when its turn ends
 switch_at_limit = ""         # out of plan on every account: "" offers another agent on a card, "codex" switches to it unasked, "wait" offers nothing
+park = false                 # true parks an agent idle for park_after minutes: its program ends to save memory, its pane stays and resumes it when opened or sent anything
+park_after = 30              # idle minutes before an agent is parked, when park is on
 # claude_idle_compaction = false  # Claude panes conch starts don't compact while idle; unset is Claude's default, ~/.claude/settings.json is untouched
 # antigravity_api_key_env = "GEMINI_API_KEY"  # Antigravity CLI uses the Gemini API key in this variable, not your Google sign-in
 
@@ -274,6 +276,12 @@ Slack, Discord and ntfy also come as [notify integrations](/docs/integrations#no
 `claude_idle_compaction = false` stops Claude Code compacting a conversation left idle before its prompt cache expires ("Compacted while idle…"), in the Claude panes conch starts, from each one's next start. It is **Compact Claude while idle** under Agents in Settings, the settings page's and Conch.app's. conch writes it into the settings file it starts Claude with and never `~/.claude/settings.json`, which a Claude started outside conch still reads. Unset is Claude's own default.
 
 `antigravity_api_key_env = "NAME"` starts Antigravity CLI with the Gemini API key in the variable `NAME` instead of your Google sign-in. conch keeps no key: it starts `agy` with `GEMINI_API_KEY="$NAME"`, which your login shell fills in from your profile, and with `--settings '{"modelProvider":"gemini"}'`, which lasts for that launch and is never written to agy's `settings.json`. If `NAME` is empty when an agent starts, the pane says so and stops. It is **Antigravity CLI: variable holding a Gemini API key** under Agents in Settings.
+
+`park = true` parks an agent left idle for `park_after` minutes (30 unless set): its program ends, giving back the memory it held — often 150 to 300 MB — and its pane stays where it was, with the same ID, name, team and tab, showing its last screen. The tree marks it `◌ parked`, and Conch.app counts them at the top right, before "N to review". They are **Park idle agents** and **Park after (idle minutes)** under Agents in Settings. Off unless set.
+
+It resumes its own conversation in the same pane when you open the pane, type in it or click it, or when anything is sent to it: `conch send`, another agent, the autopilot. What was sent while it woke is delivered once it is ready. A pane only passed over in the tree, open for under a second, stays parked.
+
+An agent waiting on a question, running background commands or subagents, listening on a port, or whose session conch has not seen is never parked. After a reboot or a crash a parked agent comes back parked. What lived only in the agent's process — scrollback past its last screen, a model or mode chosen inside it — is not carried over: it resumes as `--resume` would.
 
 ### brain
 

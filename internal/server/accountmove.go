@@ -258,6 +258,9 @@ func (s *Server) moveAgent(p proto.AgentMoveParams) (proto.PaneInfo, *proto.Erro
 		return proto.PaneInfo{}, perr
 	}
 	info := e.info()
+	if info.Parked != nil {
+		return proto.PaneInfo{}, proto.Errorf(proto.ErrBadRequest, "%s is parked: open it or send it a message to wake it first", p.ID)
+	}
 	agent := e.launched
 	if info.Agent != nil {
 		agent = info.Agent.Name
@@ -560,7 +563,9 @@ func (s *Server) lookForMoves(now time.Time) {
 	s.mu.Unlock()
 	for _, e := range entries {
 		info := e.info()
-		if info.Agent == nil || !limitWatched(info.Agent.Name) || info.State != proto.PaneRunning {
+		// A parked agent's screen is its last one, limit and all: it is
+		// looked at again once it wakes.
+		if info.Agent == nil || !limitWatched(info.Agent.Name) || info.State != proto.PaneRunning || info.Parked != nil {
 			if _, ok := s.mover.offerOf(info.ID); ok {
 				s.withdrawOffer(info.ID, "no longer the agent that ran out")
 			}

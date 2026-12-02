@@ -209,6 +209,9 @@ const submitDelay = 150 * time.Millisecond
 // submitPrompt pastes text into an agent's input and submits it, as
 // agent.prompt does: never into a question the agent is asking.
 func (s *Server) submitPrompt(e *entry, text string) *proto.Error {
+	if ok, _, perr := s.hold(e, held{prompt: text}); ok {
+		return perr
+	}
 	if perr := s.pasteUnlessAsked(e, text, false); perr != nil {
 		return perr
 	}
@@ -268,6 +271,7 @@ func (s *Server) broadcastMessage(p proto.AgentBroadcastParams) (proto.AgentBroa
 	}
 	text := strings.TrimSpace(p.Text)
 	seen := map[string]bool{}
+	sent := 0
 	// Pasted everywhere first and submitted after one wait, so a dozen
 	// panes cost one submitDelay rather than twelve.
 	typed := map[int]*entry{}
@@ -288,7 +292,16 @@ func (s *Server) broadcastMessage(p proto.AgentBroadcastParams) (proto.AgentBroa
 		case info.Agent == nil && !p.Shells:
 			out.Error = "not running an agent"
 		default:
-			if perr := s.pasteUnlessAsked(e, text, p.Shells); perr != nil {
+			// A parked agent is woken, with the message waiting for it
+			// (park.go).
+			if ok, _, perr := s.hold(e, held{prompt: text}); ok {
+				if perr != nil {
+					out.Error = perr.Message
+				} else {
+					out.Sent = true
+					sent++
+				}
+			} else if perr := s.pasteUnlessAsked(e, text, p.Shells); perr != nil {
 				out.Error = perr.Message
 			} else {
 				typed[len(res.Results)] = e
@@ -299,7 +312,6 @@ func (s *Server) broadcastMessage(p proto.AgentBroadcastParams) (proto.AgentBroa
 	if len(typed) > 0 {
 		time.Sleep(submitDelay)
 	}
-	sent := 0
 	for i, e := range typed {
 		if perr := s.enterUnlessAsked(e); perr != nil {
 			res.Results[i].Error = perr.Message

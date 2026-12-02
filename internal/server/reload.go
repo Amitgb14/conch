@@ -80,6 +80,12 @@ type reloadPane struct {
 	// Continue is a "continue" still owed to its agent after a switch or a
 	// move (continueLater); absent from older state files.
 	Continue bool `json:"continue,omitempty"`
+	// Parked is the agent a parked pane will resume (park.go); absent
+	// from older state files, which parked nothing.
+	Parked *proto.ParkedAgent `json:"parked,omitempty"`
+	// Created is when a parked or woken pane was first made (entry
+	// created); absent from older state files and for any other pane.
+	Created time.Time `json:"created,omitempty"`
 }
 
 // reloadBinary resolves and checks the program to reload into: it must run
@@ -174,6 +180,8 @@ func (s *Server) reload(bin string) {
 		rp.ChatRace = e.chatRace
 		rp.AgentArgs = e.agentArgs
 		rp.Team = e.team
+		rp.Parked = e.parked
+		rp.Created = e.created
 		rp.Subagents, rp.SubagentSession = e.subagents.list, e.subagents.session
 		e.mu.Unlock()
 		if e.transcript != nil {
@@ -264,6 +272,8 @@ func (s *Server) adopt(st *reloadState) {
 			s.switcher.restore(*rp.Switch)
 		}
 		e.team = rp.Team
+		e.parked = rp.Parked
+		e.created = rp.Created
 		e.subagents = subagents{list: rp.Subagents, session: rp.SubagentSession}
 		if rp.Transcript != "" {
 			e.transcript = usage.NewTranscript(rp.Transcript)

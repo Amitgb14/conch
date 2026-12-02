@@ -823,6 +823,11 @@ final class Store: ObservableObject {
         }
     }
 
+    /// Agents parked on every machine, for the toolbar's sleep count.
+    var parkedCount: Int {
+        machines.reduce(0) { $0 + (snapshots[$1.id] ?? Snapshot()).parkedCount(in: ws, machine: $1.id) }
+    }
+
     var paletteItems: [PaletteItem] {
         var w: [PaletteItem] = [], p: [PaletteItem] = [], pl: [PaletteItem] = []
         let many = machines.count > 1

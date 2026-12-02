@@ -128,6 +128,16 @@ type entry struct {
 	// (or a switch back) gave them: a switch away keeps their model and
 	// effort for the way back. Set at start, carried through a reload.
 	agentArgs string
+	// parked is the agent this pane will resume when it is woken, while
+	// the placeholder holds its place (park.go); lastInput is when it
+	// was last typed into or sent a message. Both guarded by mu.
+	parked    *proto.ParkedAgent
+	lastInput time.Time
+	// created, when set, is when the pane was first made, kept through
+	// parking and waking, which start a program in its place: the pane is
+	// the same one, and mail tells a pane from a new one with its id by
+	// when it was made. Set before the entry is listed, never changed.
+	created time.Time
 }
 
 func newEntry(p *pane.Pane, dir string, t *detect.Tracker, proj *project) *entry {
@@ -141,6 +151,9 @@ func (e *entry) info() proto.PaneInfo {
 	// would otherwise write that person's clipboard, and a line break
 	// would break the layout.
 	info := e.p.Info()
+	if !e.created.IsZero() {
+		info.Created = e.created
+	}
 	info.Name = gitx.Printable(info.Name)
 	info.Title = gitx.Printable(adapter.CleanTitle(e.p.Title()))
 	e.mu.Lock()
@@ -199,6 +212,24 @@ func (e *entry) info() proto.PaneInfo {
 			Name: st.Agent, State: st.State, Source: st.Source, Reason: gitx.Printable(st.Reason),
 			Message: gitx.Printable(st.Message), SessionID: st.SessionID, Since: st.Since, Tokens: tokens, Failed: st.Failed,
 			Turn: turns, Subagents: subs, Background: len(jobs), Jobs: jobs,
+		}
+	}
+	// A parked pane is its agent's still, idle or done as it was parked,
+	// under the title it gave itself: older clients show it so, and
+	// nothing that addresses the agent by its pane stops finding it.
+	if pk := e.parkedOf(); pk != nil {
+		rec := *pk
+		info.Parked = &rec
+		if info.State == proto.PaneRunning {
+			state := proto.AgentIdle
+			if pk.State == proto.AgentDone {
+				state = proto.AgentDone
+			}
+			info.Agent = &proto.AgentStatus{Name: pk.Agent, State: state, Source: "parked", Reason: "parked",
+				SessionID: pk.Session, Since: pk.Since}
+			if pk.Title != "" {
+				info.Title = gitx.Printable(pk.Title)
+			}
 		}
 	}
 	return info
@@ -448,6 +479,9 @@ func (s *Server) personTyped(e *entry) {
 func (s *Server) userInput(e *entry) {
 	e.evalMu.Lock()
 	defer e.evalMu.Unlock()
+	e.mu.Lock()
+	e.lastInput = time.Now()
+	e.mu.Unlock()
 	s.evaluate(e, func(t *detect.Tracker) { t.UserInput() })
 }
 
