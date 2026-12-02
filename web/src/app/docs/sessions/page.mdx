@@ -95,6 +95,14 @@ After `conch server stop`, or with `[agents] no_auto_resume = true`, they wait i
 
 **How:** `I` resumes all of them, `x` dismisses one.
 
+## Parked agents
+
+An idle agent still holds the memory it took to run — often 150 to 300 MB. With `[agents] park = true` (Settings → Agents → **Park idle agents**), one left idle for `park_after` minutes (30 unless you say otherwise) is parked: its program ends, and its pane stays where it was — same ID, name, team and tab — showing its last screen. The tree marks it `◌ parked`.
+
+It comes back on its own conversation, in the same pane, when you open the pane, type in it or click it, or when anything is sent to it: `conch send`, another agent, the autopilot. What was sent while it woke is delivered once it is ready. A pane only passed over in the tree, open for less than a second, stays parked.
+
+An agent waiting on a question, running background commands or subagents, or listening on a port is never parked, nor one whose session conch has not seen. After a reboot or a crash, a parked agent comes back parked. What lived only in the agent's process — its scrollback past the last screen, a model or mode chosen inside it — is not carried over: it resumes as `--resume` would.
+
 ## Ended agents
 
 Crashed agents stay: `enter` resumes, `d` dismisses, Sessions' `e` lists them.
