@@ -326,6 +326,8 @@ func (s *Server) switchAgent(p proto.AgentSwitchParams) (proto.AgentSwitchResult
 	switch {
 	case info.State != proto.PaneRunning:
 		return res, proto.Errorf(proto.ErrBadRequest, "%s has exited: resume its session instead", p.ID)
+	case info.Parked != nil:
+		return res, proto.Errorf(proto.ErrBadRequest, "%s is parked: open it or send it a message to wake it first", p.ID)
 	case from == "":
 		return res, proto.Errorf(proto.ErrBadRequest, "%s is not running an agent", p.ID)
 	case p.To == "":

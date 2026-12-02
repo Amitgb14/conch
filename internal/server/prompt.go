@@ -29,6 +29,30 @@ func (s *Server) promptAgent(p proto.AgentPromptParams) (proto.AgentPromptResult
 	if perr != nil {
 		return proto.AgentPromptResult{}, perr
 	}
+	// A parked agent is woken, and the message waits for it (park.go).
+	pk := e.parkedOf()
+	if ok, turn, perr := s.hold(e, held{prompt: text}); ok {
+		if perr != nil {
+			return proto.AgentPromptResult{}, perr
+		}
+		agent := ""
+		if pk != nil {
+			agent = pk.Agent
+		} else if a := e.info().Agent; a != nil {
+			agent = a.Name
+		}
+		return proto.AgentPromptResult{ID: p.ID, Agent: agent, Turn: turn}, nil
+	}
+	return s.promptNow(p)
+}
+
+// promptNow is agent.prompt typing the message now.
+func (s *Server) promptNow(p proto.AgentPromptParams) (proto.AgentPromptResult, *proto.Error) {
+	text := strings.TrimSpace(p.Text)
+	e, perr := s.get(p.ID)
+	if perr != nil {
+		return proto.AgentPromptResult{}, perr
+	}
 
 	// Held across the check and the paste so no evaluation moves the state
 	// in between; the evaluation first reads the screen as it is now, not

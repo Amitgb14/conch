@@ -62,6 +62,15 @@ func (s *Server) autoResume() {
 			continue
 		}
 		seen[key] = true
+		// Parked when the server went: back parked, holding nothing, as
+		// it was (park.go).
+		if r.Parked {
+			if _, perr := s.parkAgain(r); perr != nil {
+				log.Printf("parking %s in %s again after the restart: %s (left in Sessions)", r.Agent, r.Dir, perr.Message)
+				s.serverEnded([]agentRun{r})
+			}
+			continue
+		}
 		if i > 0 {
 			select {
 			case <-time.After(autoResumeGap):

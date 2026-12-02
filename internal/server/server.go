@@ -109,6 +109,7 @@ type Server struct {
 	// switcher holds the switches to another agent waiting for their
 	// moment (switch.go).
 	switcher *switcher
+	parker   *parker
 
 	limitsMu sync.Mutex
 	limits   map[string]proto.PlanLimits // by agent and account (limitKey)
@@ -192,6 +193,7 @@ func New(sockPath, configDir string) *Server {
 	s := &Server{
 		mover:     newMover(),
 		switcher:  newSwitcher(),
+		parker:    newParker(),
 		usage:     usage.NewHistory(),
 		system:    sysstat.New(systemSource()),
 		sockPath:  sockPath,
@@ -305,6 +307,7 @@ func (s *Server) Run() error {
 	s.keep("shell theme", func() { s.runShellTheme(s.quit) })
 	s.keep("account moves", s.watchMoves)
 	s.keep("agent switches", s.watchSwitches)
+	s.keep("parking", s.watchParking)
 
 	var ln net.Listener
 	if reloaded != nil {
@@ -799,6 +802,13 @@ func (s *Server) dispatch(c *client, msg proto.Message) (any, *proto.Error) {
 		if perr != nil {
 			return nil, perr
 		}
+		// Typed into a parked agent: it wakes, and the typing waits for
+		// it (park.go). A terminal's own answers are for whatever runs.
+		if !tp.Reply {
+			if ok, _, perr := s.hold(e, held{text: tp.Text, paste: tp.Paste}); ok {
+				return nil, perr
+			}
+		}
 		if err := e.p.SendText(tp.Text, tp.Paste); err != nil {
 			return nil, proto.Errorf(proto.ErrBadRequest, "%v", err)
 		}
@@ -813,6 +823,9 @@ func (s *Server) dispatch(c *client, msg proto.Message) (any, *proto.Error) {
 	case proto.MethodPaneSendKeys:
 		kp, e, perr := withPane(s, msg, func(p proto.PaneSendKeysParams) string { return p.ID })
 		if perr != nil {
+			return nil, perr
+		}
+		if ok, _, perr := s.hold(e, held{keys: kp.Keys}); ok {
 			return nil, perr
 		}
 		if err := e.p.SendKeys(kp.Keys); err != nil {
@@ -854,6 +867,7 @@ func (s *Server) dispatch(c *client, msg proto.Message) (any, *proto.Error) {
 			return nil, perr
 		}
 		s.subscribe(c, e)
+		s.openedParked(c, e)
 		return nil, nil
 
 	case proto.MethodPaneRaw:
@@ -865,6 +879,7 @@ func (s *Server) dispatch(c *client, msg proto.Message) (any, *proto.Error) {
 		if err != nil {
 			return nil, err
 		}
+		s.openedParked(c, e)
 		return start, nil
 
 	case proto.MethodPaneRawResync:
@@ -951,6 +966,13 @@ func (s *Server) dispatch(c *client, msg proto.Message) (any, *proto.Error) {
 		mp, e, perr := withPane(s, msg, func(p proto.PaneSendMouseParams) string { return p.ID })
 		if perr != nil {
 			return nil, perr
+		}
+		// A click on a parked agent wakes it; the click itself is for a
+		// screen that is about to go.
+		if mp.Action != proto.MouseMotion {
+			if ok, _, perr := s.hold(e, held{}); ok {
+				return nil, perr
+			}
 		}
 		if err := e.p.SendMouse(mp); err != nil {
 			return nil, proto.Errorf(proto.ErrBadRequest, "%v", err)
