@@ -86,6 +86,13 @@ type Mail struct {
 	// ReplyDelivered: the reply was typed into the sender, who had
 	// stopped waiting for it.
 	ReplyDelivered bool `json:"reply_delivered,omitempty"`
+	// Turn is the recipient's turn that answers it, once delivered; when
+	// that turn ends with no reply sent, the agent's answer is taken as
+	// the reply. Zero once that has been settled. AnswerBefore is a hash
+	// of the agent's last answer before the message went in, so an older
+	// answer is never sent back as this one's.
+	Turn         int    `json:"turn,omitempty"`
+	AnswerBefore string `json:"answer_before,omitempty"`
 }
 
 // Open says the message may still be delivered or answered.
@@ -99,6 +106,11 @@ type MailReply struct {
 	FromLabel string    `json:"from_label"`
 	Text      string    `json:"text"`
 	At        time.Time `json:"at"`
+	// Answer: not sent with mail.reply but taken from the recipient's
+	// answer when its turn ended — from its saved conversation, or, where
+	// conch cannot read that, the end of its screen (Screen).
+	Answer bool `json:"answer,omitempty"`
+	Screen bool `json:"screen,omitempty"`
 }
 
 // MailSendParams sends a message. To is a pane id, a pane's name, @TASK

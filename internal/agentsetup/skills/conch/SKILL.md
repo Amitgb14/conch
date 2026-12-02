@@ -103,8 +103,10 @@ conch mail send -wait 10m @api "Is the response field total or amount?"
 - `-wait` prints the reply. Exit `4` means no reply yet: carry on; the
   reply will reach you as a message when your turn ends. Exit `3` is a
   refusal — read why, don't retry the same thing.
-- A message that starts with `✉ m4 from …` is mail for you. Answer it with
-  `conch mail reply m4 "…"`, then go back to what you were doing.
+- A message that starts with `✉ m4 from …` is mail for you. Just answer
+  it: what you say that turn goes back to its sender. `conch mail reply
+  m4 "…"` answers sooner, before your turn ends. Then go back to what you
+  were doing.
 - Don't wait on an agent that is waiting on you; conch refuses it. Reply
   to its message instead.
 - `conch mail ls` shows what you sent and were sent, and what each is

@@ -206,6 +206,16 @@ Differs from the design:
   submits, as `agent.prompt` does today.
 - The wait is the client's: `mail.get` once a second, which survives a
   server reload; an MCP tool waits at most four minutes.
+- Every message gets its answer back (2026-12-02, after the first one sent
+  from Conch.app to Grok was delivered and never answered: an agent does
+  not know to run `conch mail reply`). Delivery records the turn that
+  answers it and a hash of the agent's last saved answer; when that turn
+  ends with no reply sent, the agent's answer is taken from its saved
+  conversation (`agent.reply`) if it changed, else — after six seconds
+  for the conversation to be written — the last forty lines of its
+  screen, marked as such. An agent that went on to another turn first, or
+  whose pane ended, says so instead. A screen-only agent whose turns conch
+  never sees start is never answered this way.
 
 ## Open decisions
 

@@ -157,7 +157,7 @@ func mcpMailInbox(c *client.Client, raw json.RawMessage) (any, error) {
 	for _, m := range list.Mail {
 		fmt.Fprintf(&sb, "%s from %s to %s: %s%s — %s\n", m.ID, m.FromLabel, m.To, m.State, mailWhy(m), oneLine(m.Text, 80))
 		for _, r := range m.Replies {
-			fmt.Fprintf(&sb, "  reply from %s: %s\n", r.FromLabel, oneLine(r.Text, 200))
+			fmt.Fprintf(&sb, "  %s from %s: %s\n", replyKind(r), r.FromLabel, oneLine(r.Text, 200))
 		}
 	}
 	return toolResult(strings.TrimRight(sb.String(), "\n"), list), nil

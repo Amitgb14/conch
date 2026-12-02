@@ -146,14 +146,15 @@ struct MailView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Circle().fill(stepColor(s.tone)).frame(width: 7, height: 7)
                     Text(s.at.map { $0.formatted(date: .omitted, time: .standard) } ?? "")
-                        .font(.ui(size: 11, design: .monospaced)).foregroundStyle(Theme.muted).frame(width: 64, alignment: .leading)
+                        .font(.ui(size: 11, design: .monospaced)).foregroundStyle(Theme.muted)
+                        .lineLimit(1).fixedSize().frame(minWidth: 84, alignment: .leading)
                     Text(s.text).font(.ui(size: 12)).foregroundStyle(Theme.text2).fixedSize(horizontal: false, vertical: true)
                 }
             }
             ForEach(Array((m.replies ?? []).enumerated()), id: \.offset) { _, r in
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Reply from \(r.fromLabel)").font(.ui(size: 11.5, weight: .semibold)).foregroundStyle(Theme.ok)
-                    Text(r.text).font(.ui(size: 12.5)).textSelection(.enabled)
+                    Text(r.heading).font(.ui(size: 11.5, weight: .semibold)).foregroundStyle(Theme.ok)
+                    Text(r.text).font(r.screen == true ? .ui(size: 11.5, design: .monospaced) : .ui(size: 12.5)).textSelection(.enabled)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 10).padding(.vertical, 8)

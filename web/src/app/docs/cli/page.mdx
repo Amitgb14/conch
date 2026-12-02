@@ -288,7 +288,7 @@ A message for an agent, kept by the server in `mail.json` and typed in only when
 | Command | Description |
 | --- | --- |
 | `conch mail send [-wait D] TO TEXT...` | send it. TO is a pane (`p8`), its name, `@TASK` or `coordinator` within the sender's [run](#run), or `you`; TEXT `-` reads stdin. With `-wait` the command waits for the reply and prints it (exit `4` if none came in time — the message stays open, and a later reply is typed into the sender as mail at the end of its turn) |
-| `conch mail reply ID TEXT...` | answer a message you were sent; ends the sender's wait |
+| `conch mail reply ID TEXT...` | answer a message you were sent, before your turn ends; ends the sender's wait. Without it, what the agent answers in the turn the message went in for is taken as the reply — read from its saved conversation, or off its screen where conch cannot read that — so every message gets its answer back without anybody waiting for it |
 | `conch mail ls [-json] [-all] [-pane P]` | messages and what each waits for: held, delivered, replied, cancelled, undeliverable. From an agent's pane, its own |
 | `conch mail show [-json] ID` / `conch mail wait [-timeout D] ID` | one message with its replies; wait again for a reply |
 | `conch mail cancel ID` | call off a message still held (its sender or you) |
