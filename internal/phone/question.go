@@ -29,11 +29,74 @@ var (
 
 // menu is the choices read off a screen: their labels in order (number 1
 // first), the row of the first, and which one the cursor is on.
+//
+// A checkbox menu — Claude Code's multi-select question, its rows
+// "[ ] Apple", "[✔] Pear" — has one more row the cursor stops on, an
+// unnumbered Submit under the last box, which is how it moves on: Enter on
+// a box only ticks it. submit says it is there, after label submitAfter,
+// and onSubmit that the cursor is on it.
 type menu struct {
-	labels []string
-	top    int
-	cursor int // index into labels
+	labels      []string
+	top         int
+	cursor      int // index into labels; unused while onSubmit
+	submit      bool
+	submitAfter int
+	onSubmit    bool
+	// below is the cursor on a row under the menu's rule — "Chat about
+	// this", numbered on but no answer to the question, so not a choice —
+	// counted from the first such row; -1 when it is not there.
+	below     int
+	ruled     bool
+	belowRows int // rows under the rule so far, while reading
 }
+
+// SubmitChoice is the choice that is a checkbox menu's Submit row.
+const SubmitChoice = "s"
+
+// row is where label i is in the cursor's order: one further on past a
+// Submit row.
+func (m menu) row(i int) int {
+	if m.submit && i > m.submitAfter {
+		return i + 1
+	}
+	return i
+}
+
+// lastRow is the menu's last row in the cursor's order.
+func (m menu) lastRow() int {
+	if m.submit && m.submitAfter == len(m.labels)-1 {
+		return m.submitAfter + 1
+	}
+	return m.row(len(m.labels) - 1)
+}
+
+// cursorRow is the cursor's row in that order.
+func (m menu) cursorRow() int {
+	switch {
+	case m.below >= 0:
+		return m.lastRow() + 1 + m.below
+	case m.onSubmit:
+		return m.submitAfter + 1
+	}
+	return m.row(m.cursor)
+}
+
+// submitLine is a checkbox menu's Submit row, the cursor on it or not.
+var submitLine = regexp.MustCompile(`^[\s│┃|]*(❯)?\s+Submit[\s│┃|]*$`)
+
+// checkbox is a label that is a box: "[ ] Apple", "[✔] Pear".
+var checkbox = regexp.MustCompile(`^\[[ ✔✓xX]\]\s`)
+
+// ruleLine is a row of a menu's rule, which Claude Code draws between its
+// question's answers and "Chat about this", numbered on below it.
+func ruleLine(line string) bool {
+	t := strings.TrimSpace(line)
+	return len([]rune(t)) >= 3 && strings.Trim(t, "─━") == ""
+}
+
+// tabBar is Claude Code's row of questions when it asks several at once:
+// "←  ☐ Colour  ☒ Fruits  ✔ Submit  →".
+var tabBar = regexp.MustCompile(`^\s*←\s.*✔\s*Submit\s+→\s*$`)
 
 // readMenu finds the numbered menu nearest the bottom of the screen: rows
 // numbered from 1 without a gap, one of them under the cursor. Anything
@@ -42,17 +105,47 @@ type menu struct {
 func readMenu(screen []string) (menu, bool) {
 	var best menu
 	found := false
-	var cur menu
+	cur := menu{below: -1}
 	cursors := 0
 	flush := func() {
 		if len(cur.labels) >= 2 && cursors == 1 {
 			best, found = cur, true
 		}
-		cur, cursors = menu{}, 0
+		cur, cursors = menu{below: -1}, 0
 	}
 	numberAt := -1 // the column the current menu's numbers start in
 	for i, line := range screen {
 		m := choiceLine.FindStringSubmatch(line)
+		// Under a checkbox menu's last box, its Submit row: a stop of the
+		// cursor's, and a choice of its own.
+		if m == nil && len(cur.labels) > 0 && !cur.submit && checkbox.MatchString(cur.labels[len(cur.labels)-1]) {
+			if sm := submitLine.FindStringSubmatch(line); sm != nil {
+				cur.submit, cur.submitAfter = true, len(cur.labels)-1
+				if sm[1] != "" {
+					cur.onSubmit = true
+					cursors++
+				}
+				continue
+			}
+		}
+		// The menu's rule: the rows numbered on below it are not choices,
+		// but the cursor may be on one, and then it is this menu's.
+		if m == nil && len(cur.labels) > 0 && !cur.ruled && ruleLine(line) {
+			cur.ruled = true
+			continue
+		}
+		if m != nil && cur.ruled {
+			n, _ := strconv.Atoi(m[2])
+			extra := n - len(cur.labels) - 1
+			if extra >= 0 && extra == cur.belowRows {
+				cur.belowRows++
+				if m[1] != "" {
+					cur.below = extra
+					cursors++
+				}
+				continue
+			}
+		}
 		if m == nil {
 			// A line indented past the numbers, under a choice, is that
 			// choice's description (Claude Code's question tool writes
@@ -148,7 +241,7 @@ func readPlainMenu(screen []string) (menu, bool) {
 		// Rows with numbers are a numbered menu's, read above or refused
 		// there (one not starting at 1, one with a gap): never this.
 		if len(labels) >= 2 && !numbered {
-			best, found = menu{labels: labels, top: top, cursor: cursor}, true
+			best, found = menu{labels: labels, top: top, cursor: cursor, below: -1}, true
 		}
 	}
 	return best, found
@@ -193,6 +286,35 @@ func screenText(screen []string, m menu, hasMenu bool) string {
 	return text
 }
 
+// tabText is the question under Claude Code's tab bar, from the bar down
+// to its menu; "" when there is no bar above the menu.
+func tabText(screen []string, m menu, hasMenu bool) string {
+	if !hasMenu {
+		return ""
+	}
+	bar := -1
+	for i := m.top - 1; i >= 0; i-- {
+		if tabBar.MatchString(screen[i]) {
+			bar = i
+			break
+		}
+	}
+	if bar < 0 {
+		return ""
+	}
+	var rows []string
+	for _, l := range screen[bar+1 : m.top] {
+		if t := unbox(l); t != "" {
+			rows = append(rows, t)
+		}
+	}
+	text := strings.Join(rows, " ")
+	if r := []rune(text); len(r) > questionTextMax {
+		text = string(r[:questionTextMax])
+	}
+	return text
+}
+
 // readQuestion is what a waiting agent asks, from its status and its
 // screen (plain text, as pane.read gives it). Nil unless it is waiting.
 func readQuestion(p proto.PaneInfo, screen []string) *Question {
@@ -201,12 +323,20 @@ func readQuestion(p proto.PaneInfo, screen []string) *Question {
 	}
 	m, ok := readMenu(screen)
 	q := &Question{Text: strings.TrimSpace(p.Agent.Message), Choices: []Choice{}}
+	// Asking several questions at once, the agent's message names the
+	// first of them all; the screen says which is asked now.
+	if t := tabText(screen, m, ok); t != "" {
+		q.Text = t
+	}
 	if q.Text == "" {
 		q.Text = screenText(screen, m, ok)
 	}
 	if ok {
 		for i, label := range m.labels {
-			q.Choices = append(q.Choices, Choice{Choice: strconv.Itoa(i + 1), Label: label, Default: i == m.cursor})
+			q.Choices = append(q.Choices, Choice{Choice: strconv.Itoa(i + 1), Label: label, Default: !m.onSubmit && m.below < 0 && i == m.cursor})
+			if m.submit && i == m.submitAfter {
+				q.Choices = append(q.Choices, Choice{Choice: SubmitChoice, Label: "Submit", Default: m.onSubmit})
+			}
 		}
 	}
 	q.ID = questionID(p.ID, p.Agent.Since, q)
@@ -238,15 +368,22 @@ func choiceKeys(screen []string, choice string) ([]string, bool) {
 	if !ok {
 		return nil, false
 	}
-	n, err := strconv.Atoi(choice)
-	if err != nil || n < 1 || n > len(m.labels) || strconv.Itoa(n) != choice {
-		return nil, false
+	// Counted in the cursor's rows, which a Submit row adds one to.
+	var to int
+	if choice == SubmitChoice && m.submit {
+		to = m.submitAfter + 1
+	} else {
+		n, err := strconv.Atoi(choice)
+		if err != nil || n < 1 || n > len(m.labels) || strconv.Itoa(n) != choice {
+			return nil, false
+		}
+		to = m.row(n - 1)
 	}
 	var keys []string
-	for i := m.cursor; i < n-1; i++ {
+	for i := m.cursorRow(); i < to; i++ {
 		keys = append(keys, "down")
 	}
-	for i := m.cursor; i > n-1; i-- {
+	for i := m.cursorRow(); i > to; i-- {
 		keys = append(keys, "up")
 	}
 	return append(keys, "enter"), true

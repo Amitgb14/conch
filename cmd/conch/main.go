@@ -134,7 +134,8 @@ Usage:
   conch agent explain ID        show how a pane's agent state was decided
   conch agent question ID       what a waiting agent asks, and its choices, as JSON (null when not waiting)
   conch agent answer [-question QID] ID CHOICE
-                                pick a choice of a waiting agent's menu without opening its pane
+                                pick a choice of a waiting agent's menu without opening its pane;
+                                s is a multi-select question's Submit
   conch agent team ID [TEAM | - | -clear]
                                 which team an agent is in, or put it in one: - keeps it out of
                                 every team, -clear leaves it to [[teams]]' rules in config.toml
