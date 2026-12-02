@@ -46,9 +46,10 @@ func (s *Server) promptAgent(p proto.AgentPromptParams) (proto.AgentPromptResult
 	return s.promptNow(p)
 }
 
-// promptNow is agent.prompt typing the message now.
+// promptNow is agent.prompt typing the message now — as text, cleaned
+// here too, since a message held for a parked agent comes here directly.
 func (s *Server) promptNow(p proto.AgentPromptParams) (proto.AgentPromptResult, *proto.Error) {
-	text := strings.TrimSpace(p.Text)
+	text := strings.TrimSpace(promptText(p.Text))
 	e, perr := s.get(p.ID)
 	if perr != nil {
 		return proto.AgentPromptResult{}, perr
