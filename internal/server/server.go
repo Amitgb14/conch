@@ -339,7 +339,23 @@ func (s *Server) Run() error {
 
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
-	signal.Ignore(syscall.SIGHUP) // survive the launching terminal closing
+	// Survive the launching terminal closing by catching SIGHUP and doing
+	// nothing with it — not by ignoring it, which every program started
+	// in a pane would inherit through exec: closing a pane then sent a
+	// hangup nobody heard, waited two seconds and killed the program
+	// outright. A caught signal is back to its default in a new program.
+	hup := make(chan os.Signal, 1)
+	signal.Notify(hup, syscall.SIGHUP)
+	go func() {
+		defer signal.Stop(hup)
+		for {
+			select {
+			case <-hup:
+			case <-s.quit:
+				return
+			}
+		}
+	}()
 	go func() {
 		select {
 		case sig := <-sigs:
