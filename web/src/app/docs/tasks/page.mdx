@@ -10,6 +10,8 @@ Each agent on its own branch and worktree: starting, finishing and setting them 
 
 A task is an agent on its own branch and worktree, so parallel agents never collide.
 
+Worktrees are copy-on-write clones on APFS, Btrfs, XFS.
+
 **How:** `t` on a project, or:
 
 ```sh
@@ -23,7 +25,7 @@ More options in the [CLI](/docs/cli#task).
 
 ## Finishing a task
 
-Finish a branch from its changes view (select it, `tab`) or its menu (`m`). The header always names the next key.
+Finish a branch from its changes view (select it, `tab`) or its menu (`m`).
 
 <TuiShot id="diff" title="Changes view" caption="A branch's changes, with the next step in the header." />
 
@@ -118,7 +120,7 @@ r1a2b3c = "new"
 
 ## Local files in worktrees
 
-A new worktree gets copies of the main checkout's gitignored local files — `.env`, `.env.*`, `.envrc`, `.claude/settings.local.json`, `CLAUDE.local.md`, `.mcp.json`, `AGENTS.override.md`, `.gemini/.env` — so the agent has your settings.
+A new worktree gets copies of the main checkout's gitignored local files — `.env`, `.env.*`, `.envrc`, `.claude/settings.local.json`, `CLAUDE.local.md`, `.mcp.json`, `AGENTS.override.md`, `.gemini/.env` — and clones of folders like `node_modules/`, `macos/vendor/`.
 
 **How:** `F` on a project changes the patterns, or:
 
