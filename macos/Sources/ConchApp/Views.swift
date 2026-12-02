@@ -2093,6 +2093,12 @@ extension Font {
         return .system(size: CGFloat(st.fontSize(Double(size)) * Theme.textScale), weight: weight, design: st.mono ? .monospaced : design)
     }
 
+    /// ui in a chat: its text larger than the window's (chatFontSize),
+    /// with the style and the window's Text Size on top as everywhere.
+    @MainActor static func chat(size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
+        .ui(size: CGFloat(chatFontSize(Double(size))), weight: weight, design: design)
+    }
+
     /// The face at its full size even in monospace: the tree's names and
     /// labels, which the sidebar widens for (AppStyle.sidebarWidth) — set a
     /// size smaller they read as too small, an agent's name at 12 points

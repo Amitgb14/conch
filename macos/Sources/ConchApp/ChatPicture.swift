@@ -113,14 +113,14 @@ struct RemoteChatMedia: View {
             case .here(let path):
                 VStack(alignment: .leading, spacing: 3) {
                     ChatMediaView(media: ChatMedia(path: path, kind: media.kind), gallery: [path])
-                    Text("from \(machine)").font(.ui(size: 11)).foregroundStyle(Theme.muted)
+                    Text("from \(machine)").font(.chat(size: 11)).foregroundStyle(Theme.muted)
                         .help(media.path + " on " + machine + ", copied to this Mac to be shown")
                 }
             case .fetching(let done, let total):
                 fetchingRow(done, total)
             case .missing(let why):
                 if chatRemoteFetch(media) == .asked {
-                    Text("\(name): \(why)").font(.ui(size: 12)).foregroundStyle(Theme.muted)
+                    Text("\(name): \(why)").font(.chat(size: 12)).foregroundStyle(Theme.muted)
                 }
             case .idle where chatRemoteFetch(media) == .auto:
                 // Drawn while it starts: a view that draws nothing runs no
@@ -147,7 +147,7 @@ struct RemoteChatMedia: View {
         HStack(spacing: 8) {
             ProgressView(value: total > 0 ? Double(done) / Double(total) : nil).frame(width: 120)
             Text("\(name) from \(machine)\(total > 0 ? " · " + ByteCountFormatter.string(fromByteCount: total, countStyle: .file) : "")")
-                .font(.ui(size: 12)).foregroundStyle(Theme.muted).lineLimit(1)
+                .font(.chat(size: 12)).foregroundStyle(Theme.muted).lineLimit(1)
         }
         .padding(.horizontal, 10).padding(.vertical, 6)
         .background(RoundedRectangle(cornerRadius: 8).fill(Theme.raise))
@@ -157,8 +157,8 @@ struct RemoteChatMedia: View {
         Button { load() } label: {
             HStack(spacing: 6) {
                 Image(systemName: "arrow.down.circle").foregroundStyle(Theme.accent)
-                Text("Show Here").font(.ui(size: 12)).foregroundStyle(Theme.accent)
-                Text("\(name) · on \(machine)").font(.ui(size: 12)).foregroundStyle(Theme.text2).lineLimit(1)
+                Text("Show Here").font(.chat(size: 12)).foregroundStyle(Theme.accent)
+                Text("\(name) · on \(machine)").font(.chat(size: 12)).foregroundStyle(Theme.text2).lineLimit(1)
             }
             .padding(.horizontal, 10).padding(.vertical, 5)
             .background(RoundedRectangle(cornerRadius: 8).fill(Theme.raise))
@@ -227,7 +227,7 @@ struct ChatMediaChip: View {
             HStack(spacing: 5) {
                 LucideIcon(icon, color: Theme.text2, size: 12)
                 Text(media.online ? (URL(string: media.path)?.host ?? media.path) + " · " + ((URL(string: media.path)?.lastPathComponent) ?? "") : (media.path as NSString).lastPathComponent)
-                    .font(.ui(size: 12)).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
+                    .font(.chat(size: 12)).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
             }
             .padding(.horizontal, 9).padding(.vertical, 4)
             .background(RoundedRectangle(cornerRadius: 7).fill(Theme.raise))
@@ -290,8 +290,8 @@ struct ChatMediaProbe: View {
                 Button { probe() } label: {
                     HStack(spacing: 5) {
                         if asking { ProgressView().controlSize(.mini) } else { LucideIcon("image", color: Theme.text2, size: 12) }
-                        Text(notMedia ? "Not a picture or video" : "Show Media").font(.ui(size: 12)).foregroundStyle(Theme.text)
-                        Text(URL(string: media.path)?.host ?? "").font(.ui(size: 11.5)).foregroundStyle(Theme.muted).lineLimit(1)
+                        Text(notMedia ? "Not a picture or video" : "Show Media").font(.chat(size: 12)).foregroundStyle(Theme.text)
+                        Text(URL(string: media.path)?.host ?? "").font(.chat(size: 11.5)).foregroundStyle(Theme.muted).lineLimit(1)
                     }
                     .padding(.horizontal, 9).padding(.vertical, 4)
                     .background(RoundedRectangle(cornerRadius: 7).fill(Theme.raise))
@@ -300,7 +300,7 @@ struct ChatMediaProbe: View {
                 .buttonStyle(.plain).disabled(asking || notMedia)
                 .help("Ask " + (URL(string: media.path)?.host ?? "the server") + " what this link is, and show it here")
                 Button("Open in Browser") { if let u = URL(string: media.path) { NSWorkspace.shared.open(u) } }
-                    .buttonStyle(.link).font(.ui(size: 12))
+                    .buttonStyle(.link).font(.chat(size: 12))
             }
         }
     }
@@ -407,16 +407,16 @@ struct ChatMediaViewer: View {
         let _ = look
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Text(name).font(.ui(size: 13)).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
+                Text(name).font(.chat(size: 13)).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
                 if let i = image {
-                    Text("\(Int(i.size.width)) × \(Int(i.size.height))").font(.ui(size: 12).monospacedDigit()).foregroundStyle(Theme.muted)
+                    Text("\(Int(i.size.width)) × \(Int(i.size.height))").font(.chat(size: 12).monospacedDigit()).foregroundStyle(Theme.muted)
                 }
                 if sources.count > 1 {
-                    Text("\(at + 1) of \(sources.count)").font(.ui(size: 12).monospacedDigit()).foregroundStyle(Theme.muted)
+                    Text("\(at + 1) of \(sources.count)").font(.chat(size: 12).monospacedDigit()).foregroundStyle(Theme.muted)
                 }
                 Spacer()
                 Button { zoom.out() } label: { Image(systemName: "minus.magnifyingglass") }.help("Zoom Out (⌘−)").keyboardShortcut("-", modifiers: .command)
-                Button(ChatZoom.label(zoom.scale)) { zoom.toggle() }.font(.ui(size: 12).monospacedDigit()).frame(minWidth: 54).help("Fit or 100% (⌘0, or double-click)").keyboardShortcut("0", modifiers: .command)
+                Button(ChatZoom.label(zoom.scale)) { zoom.toggle() }.font(.chat(size: 12).monospacedDigit()).frame(minWidth: 54).help("Fit or 100% (⌘0, or double-click)").keyboardShortcut("0", modifiers: .command)
                 Button { zoom.in() } label: { Image(systemName: "plus.magnifyingglass") }.help("Zoom In (⌘+)").keyboardShortcut("=", modifiers: .command)
                 Divider().frame(height: 16)
                 Button("Copy") { if let i = image { NSPasteboard.general.clearContents(); NSPasteboard.general.writeObjects([i]) } }
@@ -439,7 +439,7 @@ struct ChatMediaViewer: View {
                 if let i = image {
                     ZoomingImage(image: i, zoom: zoom)
                 } else if failed {
-                    Text("The picture could not be loaded").font(.ui(size: 13)).foregroundStyle(.white.opacity(0.7))
+                    Text("The picture could not be loaded").font(.chat(size: 13)).foregroundStyle(.white.opacity(0.7))
                 } else {
                     ProgressView().controlSize(.small)
                 }
@@ -621,11 +621,11 @@ struct ChatPageView: View {
                     HStack(spacing: 10) {
                         Image(systemName: "chart.xyaxis.line").font(.system(size: 22)).foregroundStyle(Theme.accent)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(url.lastPathComponent).font(.ui(size: 13)).foregroundStyle(Theme.text)
-                            Text("An interactive page — Show Here runs it in the chat").font(.ui(size: 11.5)).foregroundStyle(Theme.muted)
+                            Text(url.lastPathComponent).font(.chat(size: 13)).foregroundStyle(Theme.text)
+                            Text("An interactive page — Show Here runs it in the chat").font(.chat(size: 11.5)).foregroundStyle(Theme.muted)
                         }
                         Spacer(minLength: 8)
-                        Text("Show Here").font(.ui(size: 12)).foregroundStyle(Theme.accent)
+                        Text("Show Here").font(.chat(size: 12)).foregroundStyle(Theme.accent)
                     }
                     .padding(12).frame(maxWidth: 520)
                     .background(RoundedRectangle(cornerRadius: 9).fill(Theme.raise))
@@ -634,16 +634,16 @@ struct ChatPageView: View {
                 .buttonStyle(.plain)
             }
             HStack(spacing: 12) {
-                if shown { Button("Larger") { large = true }.buttonStyle(.link).font(.ui(size: 12)) }
-                Button("Open in Browser") { NSWorkspace.shared.open(url) }.buttonStyle(.link).font(.ui(size: 12))
-                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }.buttonStyle(.link).font(.ui(size: 12))
+                if shown { Button("Larger") { large = true }.buttonStyle(.link).font(.chat(size: 12)) }
+                Button("Open in Browser") { NSWorkspace.shared.open(url) }.buttonStyle(.link).font(.chat(size: 12))
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }.buttonStyle(.link).font(.chat(size: 12))
             }
         }
         .onAppear { if ChatMediaPlayer.drivePlay.remove(path) != nil { shown = true } }
         .sheet(isPresented: $large) {
             VStack(spacing: 0) {
                 HStack {
-                    Text(url.lastPathComponent).font(.ui(size: 13)).foregroundStyle(Theme.text)
+                    Text(url.lastPathComponent).font(.chat(size: 13)).foregroundStyle(Theme.text)
                     Spacer()
                     Button("Open in Browser") { NSWorkspace.shared.open(url) }
                     Button("Close") { large = false }.keyboardShortcut(.cancelAction)
@@ -700,7 +700,7 @@ struct ChatMediaPlayer: View {
                             HStack(spacing: 8) {
                                 Image(systemName: "play.circle.fill").font(.system(size: 24)).foregroundStyle(Theme.accent)
                                 LucideIcon("music", color: Theme.text2, size: 12)
-                                Text(name).font(.ui(size: 12.5)).foregroundStyle(Theme.text).lineLimit(1)
+                                Text(name).font(.chat(size: 12.5)).foregroundStyle(Theme.text).lineLimit(1)
                                 Spacer(minLength: 0)
                             }
                         }
@@ -724,7 +724,7 @@ struct ChatMediaPlayer: View {
                         Button { playing = true } label: {
                             VStack(spacing: 8) {
                                 Image(systemName: "play.circle.fill").font(.system(size: 44)).foregroundStyle(.white.opacity(0.92))
-                                Text(name).font(.ui(size: 12)).foregroundStyle(.white.opacity(0.8)).lineLimit(1).padding(.horizontal, 12)
+                                Text(name).font(.chat(size: 12)).foregroundStyle(.white.opacity(0.8)).lineLimit(1).padding(.horizontal, 12)
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .contentShape(Rectangle())
@@ -739,7 +739,7 @@ struct ChatMediaPlayer: View {
             HStack(spacing: 12) {
                 if media.online {
                     Button("Open in Browser") { if let url { NSWorkspace.shared.open(url) } }
-                        .buttonStyle(.link).font(.ui(size: 12))
+                        .buttonStyle(.link).font(.chat(size: 12))
                 }
                 let apps = mediaApps()
                 if !apps.isEmpty {
@@ -747,13 +747,13 @@ struct ChatMediaPlayer: View {
                         ForEach(apps, id: \.self) { app in
                             Button(FileManager.default.displayName(atPath: app.path).replacingOccurrences(of: ".app", with: "")) { open(with: app) }
                         }
-                    } label: { Text("Open In").font(.ui(size: 12)) }
+                    } label: { Text("Open In").font(.chat(size: 12)) }
                         .menuStyle(.borderlessButton).fixedSize()
                         .help("Play it in a media player on this Mac")
                 }
                 if !media.online {
                     Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: media.path)]) }
-                        .buttonStyle(.link).font(.ui(size: 12))
+                        .buttonStyle(.link).font(.chat(size: 12))
                 }
             }
         }
