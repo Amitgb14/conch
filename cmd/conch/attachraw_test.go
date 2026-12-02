@@ -3,6 +3,7 @@ package main
 import (
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -494,9 +495,12 @@ type rawHeld struct {
 	done  chan string
 }
 
-func startRawHeld(t *testing.T, wait time.Duration, view bool) *rawHeld {
+func startRawHeld(t *testing.T, wait time.Duration, view bool, setup ...func(*client.Client)) *rawHeld {
 	t.Helper()
 	srv, c := startRawServer(t, true)
+	for _, f := range setup {
+		f(c)
+	}
 	t.Setenv(attachControlEnv, "tok")
 	old := rawResettle
 	rawResettle = wait
@@ -597,4 +601,92 @@ func TestAttachRawViewDoesNotHold(t *testing.T) {
 	h := startRawHeld(t, time.Minute, true)
 	h.output(t, proto.PaneOutput{Data: []byte("PREVIEW-REPLAY"), Reset: true, Cols: 120, Rows: 30})
 	attachWait(t, "the preview's replay", func() bool { return strings.Contains(h.out.String(), "PREVIEW-REPLAY") })
+}
+
+// resyncs is how many fresh replays the view has asked for.
+func (h *rawHeld) resyncs() int {
+	return len(attachSent[proto.PaneRef](h.srv, proto.MethodPaneRawResync))
+}
+
+// The garbled pane: a replay for the pane's new size waited its half
+// second, the window had not followed (its tab was not on screen), and it
+// was drawn at the old size. Once the window does get to the pane's size,
+// Ghostty only reflows what it shows, which stays wrong, so the view asks
+// for a fresh replay — once, and only once it is the pane's size.
+func TestAttachRawHealsAfterDrawingAtAnotherSize(t *testing.T) {
+	h := startRawHeld(t, 100*time.Millisecond, false)
+	h.output(t, proto.PaneOutput{Data: []byte("WIDER-SCREEN"), Reset: true, Cols: 120, Rows: 30})
+	attachWait(t, "the replay drawn at the old size", func() bool { return strings.Contains(h.out.String(), "WIDER-SCREEN") })
+	h.output(t, proto.PaneOutput{Data: []byte("more")})
+	attachWait(t, "output", func() bool { return strings.Contains(h.out.String(), "more") })
+	if n := h.resyncs(); n != 0 {
+		t.Fatalf("asked for a replay while still the wrong size: %d", n)
+	}
+	h.resize(100, 30) // not the pane's size yet
+	time.Sleep(100 * time.Millisecond)
+	if n := h.resyncs(); n != 0 {
+		t.Fatalf("asked for a replay at 100x30 for a 120x30 pane: %d", n)
+	}
+	h.resize(120, 30)
+	attachWait(t, "a fresh replay asked for", func() bool { return h.resyncs() == 1 })
+	if got := attachSent[proto.PaneRef](h.srv, proto.MethodPaneRawResync); got[0].ID != "p3" {
+		t.Fatalf("asked for %+v", got)
+	}
+	h.resize(120, 30) // the same size again: nothing more to heal
+	time.Sleep(100 * time.Millisecond)
+	if n := h.resyncs(); n != 1 {
+		t.Fatalf("asked %d times", n)
+	}
+}
+
+// A window that keeps up — the usual case — never asks.
+func TestAttachRawFollowedNeedsNoResync(t *testing.T) {
+	h := startRawHeld(t, time.Minute, false)
+	h.output(t, proto.PaneOutput{Data: []byte("WIDER-SCREEN"), Reset: true, Cols: 120, Rows: 30})
+	h.resize(120, 30)
+	attachWait(t, "the held replay", func() bool { return strings.Contains(h.out.String(), "WIDER-SCREEN") })
+	h.output(t, proto.PaneOutput{Data: []byte("LIVE")})
+	attachWait(t, "live output", func() bool { return strings.Contains(h.out.String(), "LIVE") })
+	h.resize(120, 30)
+	time.Sleep(100 * time.Millisecond)
+	if n := h.resyncs(); n != 0 {
+		t.Fatalf("asked for %d replays with nothing drawn at another size", n)
+	}
+}
+
+// Output drawn while the window is briefly another size than the pane —
+// a letterbox a moment late — is healed the same way once it is back.
+func TestAttachRawOutputAtAnotherSizeHeals(t *testing.T) {
+	h := startRawHeld(t, time.Minute, false) // pane and window both 80x24
+	h.resize(90, 24)
+	h.output(t, proto.PaneOutput{Data: []byte("drawn-wide")})
+	attachWait(t, "output", func() bool { return strings.Contains(h.out.String(), "drawn-wide") })
+	h.resize(80, 24)
+	attachWait(t, "a fresh replay asked for", func() bool { return h.resyncs() == 1 })
+}
+
+// An older server has no resync: nothing is asked of it.
+func TestAttachRawResyncNeedsTheCapability(t *testing.T) {
+	h := startRawHeld(t, 100*time.Millisecond, false, func(c *client.Client) {
+		c.Server.Capabilities = slices.DeleteFunc(slices.Clone(c.Server.Capabilities), func(x string) bool { return x == proto.CapPaneRawResync })
+	})
+	h.output(t, proto.PaneOutput{Data: []byte("WIDER-SCREEN"), Reset: true, Cols: 120, Rows: 30})
+	attachWait(t, "drawn", func() bool { return strings.Contains(h.out.String(), "WIDER-SCREEN") })
+	h.resize(120, 30)
+	time.Sleep(150 * time.Millisecond)
+	if n := h.resyncs(); n != 0 {
+		t.Fatalf("asked an older server %d times", n)
+	}
+}
+
+// ⌘K's preview is never the pane's size and never asks.
+func TestAttachRawViewNeverResyncs(t *testing.T) {
+	h := startRawHeld(t, time.Minute, true)
+	h.output(t, proto.PaneOutput{Data: []byte("PREVIEW-REPLAY"), Reset: true, Cols: 120, Rows: 30})
+	attachWait(t, "the preview's replay", func() bool { return strings.Contains(h.out.String(), "PREVIEW-REPLAY") })
+	h.resize(120, 30)
+	time.Sleep(100 * time.Millisecond)
+	if n := h.resyncs(); n != 0 {
+		t.Fatalf("a preview asked for %d replays", n)
+	}
 }
