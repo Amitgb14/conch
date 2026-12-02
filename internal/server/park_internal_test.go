@@ -19,9 +19,11 @@ func TestAdoptKeepsAParkedAgent(t *testing.T) {
 	fd1, pid1 := a5PtyProgram(t, "exec sleep 30")
 	fd2, pid2 := a5PtyProgram(t, "exec sleep 30")
 	since := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	made := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
 	st := &reloadState{NextID: 3, Panes: []reloadPane{
 		{Snapshot: pane.Snapshot{ID: "p1", Command: []string{"sleep"}, Cwd: dir, PID: pid1, Cols: 40, Rows: 6}, FD: fd1, Dir: dir, Loose: true,
-			Account: "work", Parked: &proto.ParkedAgent{Agent: "claude", Session: "s1", Account: "work", Since: since, Title: "Fix the upload"}},
+			Account: "work", Parked: &proto.ParkedAgent{Agent: "claude", Session: "s1", Account: "work", Since: since, Title: "Fix the upload"},
+			Created: made},
 		{Snapshot: pane.Snapshot{ID: "p2", Command: []string{"sleep"}, Cwd: dir, PID: pid2, Cols: 40, Rows: 6}, FD: fd2, Dir: dir, Loose: true},
 	}}
 	b, _ := json.Marshal(st)
@@ -40,6 +42,15 @@ func TestAdoptKeepsAParkedAgent(t *testing.T) {
 	}
 	if p.Agent == nil || p.Agent.Name != "claude" || p.Agent.State != proto.AgentIdle || p.Title != "Fix the upload" {
 		t.Fatalf("a parked pane's agent after the reload: %+v %q", p.Agent, p.Title)
+	}
+	// Made when it first was, through the reload too; and so mail held
+	// for it, or a reply owed to it, still finds it rather than taking it
+	// for a new pane with its id.
+	if !p.Created.Equal(made) {
+		t.Fatalf("made at %v after the reload, was %v", p.Created, made)
+	}
+	if why, gone := s.mailFree("p1", made, true, time.Now()); why != "" || gone {
+		t.Fatalf("mail to a parked pane: %q gone=%v", why, gone)
 	}
 	// One that finished while nobody looked is done still, parked: what
 	// counts it among those that need looking at.

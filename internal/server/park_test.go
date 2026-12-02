@@ -106,6 +106,11 @@ func TestParkAnIdleAgentAndWakeItWithAMessage(t *testing.T) {
 		(a.State != proto.AgentIdle && a.State != proto.AgentDone) {
 		t.Fatalf("a parked pane's agent: %+v", parked.Agent)
 	}
+	// The same pane, made when it was: mail tells a pane from a new one
+	// with its id by that.
+	if !parked.Created.Equal(p.Created) {
+		t.Fatalf("parked pane made at %v, was %v", parked.Created, p.Created)
+	}
 	waitScreenHas(t, c, p.ID, "parked to save memory")
 	if s := readPane(t, c, p.ID); !strings.Contains(s, "ANSWER-ON-SCREEN") {
 		t.Fatalf("the last screen is not kept:\n%s", s)
@@ -130,7 +135,7 @@ func TestParkAnIdleAgentAndWakeItWithAMessage(t *testing.T) {
 		t.Fatalf("woken as %q", second)
 	}
 	awake := waitPane(t, c, p.ID, "awake", func(p proto.PaneInfo) bool { return p.Parked == nil && p.Agent != nil })
-	if awake.Name != "uploader" {
+	if awake.Name != "uploader" || !awake.Created.Equal(p.Created) {
 		t.Fatalf("woke as %+v", awake)
 	}
 	waitScreenHas(t, c, p.ID, "HELD-MESSAGE")

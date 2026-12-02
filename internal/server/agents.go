@@ -133,6 +133,11 @@ type entry struct {
 	// was last typed into or sent a message. Both guarded by mu.
 	parked    *proto.ParkedAgent
 	lastInput time.Time
+	// created, when set, is when the pane was first made, kept through
+	// parking and waking, which start a program in its place: the pane is
+	// the same one, and mail tells a pane from a new one with its id by
+	// when it was made. Set before the entry is listed, never changed.
+	created time.Time
 }
 
 func newEntry(p *pane.Pane, dir string, t *detect.Tracker, proj *project) *entry {
@@ -146,6 +151,9 @@ func (e *entry) info() proto.PaneInfo {
 	// would otherwise write that person's clipboard, and a line break
 	// would break the layout.
 	info := e.p.Info()
+	if !e.created.IsZero() {
+		info.Created = e.created
+	}
 	info.Name = gitx.Printable(info.Name)
 	info.Title = gitx.Printable(adapter.CleanTitle(e.p.Title()))
 	e.mu.Lock()

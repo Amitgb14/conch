@@ -219,6 +219,7 @@ func (s *Server) park(e *entry) *proto.Error {
 		Cwd: e.dir, Name: info.Name, Cols: info.Cols, Rows: info.Rows, NoProject: info.ProjectID == ""}, e,
 		func(ne *entry) {
 			ne.parked, ne.account, ne.movedFrom, ne.switchedFrom = rec, e.account, movedFrom, switchedFrom
+			ne.created = info.Created
 			if info.CustomName {
 				ne.p.Rename(info.Name)
 			}
@@ -319,6 +320,7 @@ func (s *Server) wake(e *entry) *proto.Error {
 		Cwd: e.dir, Name: info.Name, Cols: info.Cols, Rows: info.Rows, NoProject: info.ProjectID == ""}, e,
 		func(ne *entry) {
 			ne.movedFrom, ne.switchedFrom = movedFrom, switchedFrom
+			ne.created = info.Created
 			if info.CustomName {
 				ne.p.Rename(info.Name)
 			}
