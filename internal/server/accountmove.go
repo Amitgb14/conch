@@ -587,6 +587,9 @@ func (s *Server) lookForMoves(now time.Time) {
 		// offered when no account has room (switchlimit.go).
 		case atLimit(info, e.p.PlainLines()) && s.limitReached(agent, info.Account, now):
 			reason = "limit"
+		case info.Chat && s.chatAtLimit(info.ID):
+			// A chat's agent said so itself, in its turn's error.
+			reason = "limit"
 		case byLine && agent == "claude" && idle && (finished || pendingLine) && s.pastLine(agent, info.Account, now):
 			reason = "line"
 		}

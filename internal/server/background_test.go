@@ -94,9 +94,10 @@ func bgManifest() *detect.Manifest {
 func TestAgentJobs(t *testing.T) {
 	now := time.Date(2026, 11, 13, 12, 0, 0, 0, time.UTC)
 	old := now.Add(-time.Minute)
+	born := now.Add(-time.Hour) // the agent, long before its turns
 	procs := map[int]psRow{
-		10: {pid: 10, ppid: 1, since: old, args: "-zsh"},                                        // the pane's shell
-		11: {pid: 11, ppid: 10, since: old, args: "claude"},                                     // the agent
+		10: {pid: 10, ppid: 1, since: born, args: "-zsh"},                                       // the pane's shell
+		11: {pid: 11, ppid: 10, since: born, args: "claude"},                                    // the agent
 		12: {pid: 12, ppid: 11, since: old, args: "/bin/zsh -c eval 'npm run dev' < /dev/null"}, // a job
 		13: {pid: 13, ppid: 12, since: old, args: "node vite"},                                  // its child, part of it
 		14: {pid: 14, ppid: 11, since: now.Add(-2 * time.Second), args: "git status"},           // too young
@@ -111,6 +112,10 @@ func TestAgentJobs(t *testing.T) {
 		23: {pid: 23, ppid: 11, since: old, args: "/opt/x/typescript-language-server --stdio"},  // another
 		24: {pid: 24, ppid: 11, since: old, args: "claude --child"},                             // the agent again
 		25: {pid: 25, ppid: 24, since: old, args: "sleep 1000"},                                 // a job below it
+		// What an agent starts as it starts is its own: MCP servers named
+		// nothing like one — Codex's for the ChatGPT app, seen live.
+		26: {pid: 26, ppid: 11, since: born.Add(3 * time.Second), args: "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node_repl --require-browser-access"},
+		27: {pid: 27, ppid: 11, since: born.Add(3 * time.Second), args: "/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node_repl"},
 	}
 	ports := map[int][]int{13: {5173}, 19: {8000}}
 	jobs := agentJobs(10, 11, bgManifest(), procs, ports, now)
@@ -289,7 +294,7 @@ func TestBackgroundJobsOfAnIdleAgent(t *testing.T) {
 	var tableErr error
 	calls := bgFakes(t, func() (map[int]psRow, error) {
 		return map[int]psRow{
-			info.PID: {pid: info.PID, ppid: 1, since: old, args: "claude"},
+			info.PID: {pid: info.PID, ppid: 1, since: old.Add(-time.Hour), args: "claude"}, // started long before its job
 			job:      {pid: job, ppid: info.PID, since: old, args: "/bin/zsh -c eval 'npm run dev' < /dev/null"},
 		}, tableErr
 	}, map[int][]int{job: {5173}})
@@ -364,7 +369,7 @@ func TestStopBackgroundJob(t *testing.T) {
 	job := sleeper.Process.Pid
 	old := time.Now().Add(-time.Minute)
 	rows := map[int]psRow{
-		info.PID: {pid: info.PID, ppid: 1, since: old, args: "claude"},
+		info.PID: {pid: info.PID, ppid: 1, since: old.Add(-time.Hour), args: "claude"}, // started long before its job
 		job:      {pid: job, ppid: info.PID, since: old, args: "sleep 60"},
 	}
 	bgFakes(t, func() (map[int]psRow, error) { return rows, nil }, nil)

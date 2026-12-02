@@ -71,8 +71,12 @@ type reloadPane struct {
 	// SwitchedFrom is where its conversation was switched from, and
 	// Switch a switch of it still waiting (switch.go); absent from older
 	// state files.
-	SwitchedFrom *proto.SwitchOrigin      `json:"switched_from,omitempty"`
-	Switch       *proto.AgentSwitchParams `json:"switch,omitempty"`
+	SwitchedFrom *proto.SwitchOrigin `json:"switched_from,omitempty"`
+	// ChatRace is the chat answering the same question (chat.ask).
+	ChatRace *proto.ChatRace `json:"chat_race,omitempty"`
+	// AgentArgs are the flags its agent was started with.
+	AgentArgs string                   `json:"agent_args,omitempty"`
+	Switch    *proto.AgentSwitchParams `json:"switch,omitempty"`
 	// Continue is a "continue" still owed to its agent after a switch or a
 	// move (continueLater); absent from older state files.
 	Continue bool `json:"continue,omitempty"`
@@ -167,6 +171,8 @@ func (s *Server) reload(bin string) {
 		rp.MovedFrom = e.movedFrom
 		rp.SwitchedFrom = e.switchedFrom
 		rp.Continue = e.continuing
+		rp.ChatRace = e.chatRace
+		rp.AgentArgs = e.agentArgs
 		rp.Team = e.team
 		rp.Subagents, rp.SubagentSession = e.subagents.list, e.subagents.session
 		e.mu.Unlock()
@@ -252,6 +258,8 @@ func (s *Server) adopt(st *reloadState) {
 		e.movedFrom = rp.MovedFrom
 		e.switchedFrom = rp.SwitchedFrom
 		e.continuing = rp.Continue
+		e.chatRace = rp.ChatRace
+		e.agentArgs = rp.AgentArgs
 		if rp.Switch != nil {
 			s.switcher.restore(*rp.Switch)
 		}

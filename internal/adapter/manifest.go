@@ -78,6 +78,11 @@ type runSpec struct {
 	// which is said rather than guessed at.
 	Resume     string `toml:"resume"`
 	ResumeLast string `toml:"resume_last"`
+	// ChatACP is the command that starts the agent's own Agent Client
+	// Protocol mode ("kimi acp", "auggie --acp"): with it the agent can be
+	// a Chat session, spoken to over ACP. Left out, it runs only in its
+	// terminal.
+	ChatACP string `toml:"chat_acp"`
 	// Env is extra environment, "NAME=value" a line.
 	Env []string `toml:"env"`
 	// Install is a shell script that installs it, run visibly in a pane;
@@ -193,7 +198,7 @@ func agentFromManifest(b []byte, taken, seen map[string]bool) (Adapter, error) {
 	}
 	return &cliAgent{
 		name: m.Agent, label: label, binary: m.Run.Binary,
-		dirs: expandDirs(m.Run.Dirs), flags: m.Run.Flags,
+		dirs: expandDirs(m.Run.Dirs), flags: m.Run.Flags, chatACP: strings.TrimSpace(m.Run.ChatACP),
 		promptTmpl: m.Run.Prompt, resumeTmpl: m.Run.Resume, resumeLast: m.Run.ResumeLast,
 		env: m.Run.Env, install: m.Run.Install, tier: TierRunsHere,
 	}, nil

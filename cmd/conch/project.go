@@ -239,6 +239,7 @@ func runTask(args []string) error {
 	account := fs.String("account", "", "the agents' account (conch account list); default: the folder's pin, else each agent's own")
 	after := fs.String("after", "", "start it once this has finished, on top of its branch: a branch, a pane, or a task on the schedule (its ID or -branch)")
 	team := fs.String("team", "", "put the agents in this team, as the app's Team menu does ([[teams]] in config.toml)")
+	asChat := fs.Bool("chat", false, "start it as a Chat session (Conch.app draws the conversation) rather than in a terminal")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -250,7 +251,7 @@ func runTask(args []string) error {
 	prompt := strings.Join(fs.Args(), " ")
 	*ticket = strings.TrimSpace(*ticket)
 	if prompt == "" && *issue <= 0 && *ticket == "" {
-		return errors.New("usage: conch task [-cwd DIR] [-branch B] [-base B] [-agent NAME[,NAME...]] [-n N] [-name N] [-at TIME] [-every SPAN] [-queue [-wip N]] [-after REF] [-issue N | -ticket KEY] [-account NAME] [-team NAME] [-sandbox PROVIDER] PROMPT")
+		return errors.New("usage: conch task [-cwd DIR] [-branch B] [-base B] [-agent NAME[,NAME...]] [-n N] [-name N] [-at TIME] [-every SPAN] [-queue [-wip N]] [-after REF] [-issue N | -ticket KEY] [-account NAME] [-team NAME] [-chat] [-sandbox PROVIDER] PROMPT")
 	}
 	if *issue < 0 {
 		return errors.New("-issue takes an issue's number")
@@ -271,6 +272,9 @@ func runTask(args []string) error {
 		ticketKey = key
 	}
 	*after = strings.TrimSpace(*after)
+	if *asChat && *inSandbox != "" {
+		return errors.New("-chat starts it as a Chat session on a machine conch runs on; it doesn't go with -sandbox")
+	}
 	if *inSandbox != "" && (*at != "" || *every != "" || *queue || *after != "") {
 		return errors.New("-sandbox starts the task now, in a sandbox made for it; it doesn't go with -at, -every, -queue or -after")
 	}
@@ -347,6 +351,10 @@ func runTask(args []string) error {
 		return err
 	}
 	defer c.Close()
+	// An older server would start a terminal and say nothing.
+	if *asChat && len(c.MissingCapabilities([]string{proto.CapChat, proto.CapChatTask})) > 0 {
+		return fmt.Errorf("the conch server (pid %d) can't start a task as a chat; reload it with `conch server reload`", c.Server.PID)
+	}
 	if *account != "" {
 		if err := needAccounts(c); err != nil {
 			return err
@@ -407,7 +415,7 @@ func runTask(args []string) error {
 			return errors.New("the conch server there predates -after, and would start the task at once; reload it with `conch server reload`")
 		}
 		task := proto.TaskCreateParams{ProjectID: proj.ID, Prompt: prompt, Branch: *branch, Base: *base,
-			Agent: attempts[0].agent, Account: *account, Name: *name, Cols: 120, Rows: 40, Issue: *issue, Ticket: *ticket}
+			Agent: attempts[0].agent, Account: *account, Name: *name, Cols: 120, Rows: 40, Issue: *issue, Ticket: *ticket, Chat: *asChat}
 		var it proto.ScheduledItem
 		if err := call(c, proto.MethodScheduleAdd, proto.ScheduledItem{At: start, EveryMinutes: everyMin, Task: &task, Queue: *queue, WIP: *wip, After: *after}, &it); err != nil {
 			return err
@@ -439,7 +447,7 @@ func runTask(args []string) error {
 	for _, at := range attempts {
 		var info proto.PaneInfo
 		params := proto.TaskCreateParams{ProjectID: proj.ID, Prompt: prompt, Branch: at.branch,
-			Base: *base, Agent: at.agent, Account: *account, Name: *name, Cols: 120, Rows: 40, Issue: *issue, Ticket: *ticket}
+			Base: *base, Agent: at.agent, Account: *account, Name: *name, Cols: 120, Rows: 40, Issue: *issue, Ticket: *ticket, Chat: *asChat}
 		if renameAfter {
 			params.Name = ""
 		}

@@ -785,3 +785,30 @@ func TestWatchAnnouncesWhatItHadToDrop(t *testing.T) {
 	w.forget()
 	w.quiet(t, "a miss already announced")
 }
+
+// A worktree walked again while its events are noted: note reads what the
+// walk writes (the ignored directories), so it reads it under the lock.
+// Seen by the race detector in a chat test that made a task's worktree.
+func TestWatchNoteWhileWalked(t *testing.T) {
+	w := a7New(t)
+	repo := a7Repo(t)
+	w.walkRoot("p1", repo)
+	file := filepath.Join(repo, "a.txt")
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				w.note(file)
+			}
+		}
+	}()
+	for range 5 {
+		w.walkRoot("p1", repo)
+	}
+	close(stop)
+	<-done
+}

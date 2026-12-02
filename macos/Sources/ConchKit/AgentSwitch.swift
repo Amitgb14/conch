@@ -130,8 +130,19 @@ public struct AgentSwitching: Decodable, Equatable, Sendable {
 public func agentTitle(_ name: String, among agents: [AgentAvailability] = []) -> String {
     if let a = agents.first(where: { $0.name == name }) { return a.title }
     let known = ["claude": "Claude Code", "codex": "Codex", "gemini": "Gemini CLI", "opencode": "OpenCode", "devin": "Devin",
-                 "copilot": "Copilot CLI", "cline": "Cline", "qwen": "Qwen Code", "goose": "Goose"]
+                 "copilot": "Copilot CLI", "cline": "Cline", "qwen": "Qwen Code", "goose": "Goose",
+                 "antigravity": "Antigravity CLI", "auggie": "Auggie", "kimi": "Kimi Code", "kiro": "Kiro CLI", "cursor": "Cursor CLI",
+                 "kilo": "Kilo Code", "vibe": "Mistral Vibe", "droid": "Droid", "pi": "Pi", "amp": "Amp", "crush": "Crush",
+                 "continue": "Continue CLI", "grok": "Grok", "aider": "Aider"]
     return known[name] ?? name
+}
+
+/// An agent's name as its menu gives it, from whichever machine knows it.
+public func agentTitle(_ name: String, machines: [[AgentAvailability]]) -> String {
+    for agents in machines {
+        if let a = agents.first(where: { $0.name == name }) { return a.title }
+    }
+    return agentTitle(name)
 }
 
 /// An agent's Switch Agent ▸: every installed agent but its own, saying

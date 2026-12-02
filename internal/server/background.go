@@ -32,6 +32,12 @@ import (
 // jobMinAge is how long a child must have run to count.
 const jobMinAge = 5 * time.Second
 
+// helperWindow is how soon after the agent a child started that the agent
+// started it for itself: its MCP servers come up as it does, whatever
+// they are called (Codex's for the ChatGPT app are node_repl), while
+// background work is begun in a turn, later.
+const helperWindow = 10 * time.Second
+
 // jobCommandMax is how much of a job's command is kept, in runes.
 const jobCommandMax = 160
 
@@ -235,6 +241,10 @@ func agentJobs(root, hint int, m *detect.Manifest, procs map[int]psRow, ports ma
 	}
 	var jobs []proto.BackgroundJob
 	seen := map[int]bool{}
+	born := procs[agent].since
+	withAgent := func(r psRow) bool {
+		return !born.IsZero() && !r.since.IsZero() && r.since.Sub(born) < helperWindow
+	}
 	var walk func(pid int)
 	walk = func(pid int) {
 		if seen[pid] {
@@ -247,7 +257,7 @@ func agentJobs(root, hint int, m *detect.Manifest, procs map[int]psRow, ports ma
 			switch {
 			case m.MatchProcess(p):
 				walk(c)
-			case isHelper(m, p, r.args), r.since.IsZero(), now.Sub(r.since) < jobMinAge, seen[c]:
+			case isHelper(m, p, r.args), withAgent(r), r.since.IsZero(), now.Sub(r.since) < jobMinAge, seen[c]:
 			default:
 				jobs = append(jobs, proto.BackgroundJob{PID: c, Command: jobCommand(r.args), Since: r.since,
 					Ports: portsUnder(c, 0, children, ports)})

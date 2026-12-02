@@ -208,8 +208,14 @@ func (w *worktreeWatcher) note(path string) {
 	if root == "" {
 		return
 	}
+	// What a walk writes is read under the lock: a walk of the same root
+	// may be setting it now.
 	w.mu.Lock()
 	r := w.roots[root]
+	var ignored []string
+	if r != nil {
+		ignored = r.ignored
+	}
 	w.mu.Unlock()
 	if r == nil {
 		return
@@ -219,7 +225,7 @@ func (w *worktreeWatcher) note(path string) {
 		return
 	}
 	rel = filepath.ToSlash(rel)
-	if rel == "." || skipPath(rel, r.ignored) {
+	if rel == "." || skipPath(rel, ignored) {
 		return
 	}
 	w.mu.Lock()

@@ -797,6 +797,9 @@ struct MainView: View {
             if store.paletteOpen {
                 Palette(store: store)
             }
+            if store.chatSearchOpen {
+                ChatSearchPanel(store: store)
+            }
         }
         .background { GeometryReader { g in Color.clear.onAppear { size = g.size }.onChange(of: g.size) { size = $0 } } }
         .sheet(item: $store.taskDraft) { d in TaskSheet(store: store, draft: d) }
@@ -1290,6 +1293,10 @@ struct NodeView: View {
                             .lineLimit(1).truncationMode(.middle)
                             .help(b)
                     }
+                    // A Chat session says so: its kind, beside the agent's mark.
+                    if p.chat == true {
+                        LucideIcon("message-square", color: dim, size: 10).help("A Chat session: drawn as a chat, its terminal ⌘⇧J away")
+                    }
                     // What it has spent, as the TUI's row says it.
                     let (m, pid) = unkey(id)
                     let c = store.costChip(machine: m, pane: pid)
@@ -1420,7 +1427,12 @@ struct RowButtonsView: View {
                     .accessibilityLabel("New Task in a Project")
             } else if let m = buttons.agentMachine {
                 Menu {
-                    AgentMenuList(agents: store.startable(on: m)) { a in if let act = buttons.start(a) { store.perform(act, on: node, agent: a) } }
+                    AgentMenuList(agents: store.startable(on: m)) { a in
+                        // ⌥ held: the other kind than its setting, Chat or Terminal.
+                        store.otherKind = NSEvent.modifierFlags.contains(.option)
+                        if let act = buttons.start(a) { store.perform(act, on: node, agent: a) }
+                        store.otherKind = false
+                    }
                     if buttons.offersTerminal {
                         Divider()
                         Button("Terminal") { if let act = buttons.start(nil) { store.perform(act, on: node) } }
@@ -1556,7 +1568,11 @@ struct RowMenuItems: View, Equatable {
                 }
             } else if it.picksAgent {
                 Menu(it.title) {
-                    AgentMenuList(agents: startable) { a in store.perform(it.action, on: node, agent: a) }
+                    AgentMenuList(agents: startable) { a in
+                        store.otherKind = NSEvent.modifierFlags.contains(.option)
+                        store.perform(it.action, on: node, agent: a)
+                        store.otherKind = false
+                    }
                 }
             } else if let a = it.agent {
                 AgentMenuButton(agent: a, title: it.title) { store.perform(it.action, on: node) }
@@ -2122,6 +2138,10 @@ struct SplitArea: View {
                 MobilePreviewView(model: store.mobilePreview(for: id), store: store).id(id)
             } else if parseTaskKey(id) != nil {
                 TaskPageView(store: store, key: id).id(id)
+            } else if let pk = parseChatKey(id), store.readsAsChat(pk) || store.pane(pk)?.chat == true {
+                // Beside the agent's terminal in a workbench: the same
+                // chat a Chat session draws, read from its transcript.
+                BenchAgentChat(store: store, pane: pk).id(id)
             } else if parseChatKey(id) != nil {
                 ChatView(store: store, model: store.chat(for: id)).id(id)
             } else if let agent = parseBenchShellKey(id) {
@@ -2253,7 +2273,12 @@ struct PaneCard: View {
                 // Its context against the model's window, output and cost,
                 // as the TUI's pane header has them.
                 if store.showCost, let t = p?.agent?.tokens {
-                    Text(tokenSummary(t)).font(.ui(size: 11, design: .monospaced)).foregroundStyle(Theme.muted).lineLimit(1)
+                    if p?.chat == true {
+                        // A chat's: what the whole chat has taken, a click away.
+                        ChatUsageButton(store: store, pane: pane, line: tokenSummary(t))
+                    } else {
+                        Text(tokenSummary(t)).font(.ui(size: 11, design: .monospaced)).foregroundStyle(Theme.muted).lineLimit(1)
+                    }
                 }
                 Spacer()
                 if store.appLook.ports, let ports = p?.listening, !ports.isEmpty {
@@ -2271,6 +2296,55 @@ struct PaneCard: View {
                 // place, the way back to the chat — unless the chat is off.
                 if store.offersChat, let t = store.layout.current, t.benchAgent == pane, t.bench != .agent {
                     ChatTerminalSwitch(store: store, chat: false)
+                }
+                // A Chat session flips between its chat and its terminal;
+                // an agent in a terminal can be continued as a chat.
+                if p?.chat == true {
+                    let terminalShown = store.showsChatTerminal(pane)
+                    Button {
+                        if terminalShown { store.chatTerminals.remove(pane) } else { store.chatTerminals.insert(pane) }
+                    } label: {
+                        HStack(spacing: 3) {
+                            LucideIcon(terminalShown ? "message-square" : "terminal", color: Theme.text2, size: 11)
+                            Text(terminalShown ? "Chat" : "Terminal").font(.ui(size: 11))
+                        }
+                    }
+                    .buttonStyle(.plain).foregroundStyle(Theme.text2).help(terminalShown ? "Show the chat (⌘⇧J)" : "Show its terminal: the log conch chat draws (⌘⇧J)")
+                    Menu {
+                        Button("Continue in Terminal") { store.continueOtherKind(pane) }
+                        Divider()
+                        Button("Copy as Markdown") { store.copyChatMarkdown(pane) }
+                        Button("Save as Markdown…") { store.saveChatMarkdown(pane) }
+                    } label: { LucideIcon("ellipsis", color: Theme.text2, size: 11) }
+                        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                } else if let why = store.chatUnsupportedReason(pane) {
+                    // An agent conch cannot speak to as a chat: the option
+                    // is there, greyed out, and says why.
+                    Button { store.say(why, .err) } label: {
+                        HStack(spacing: 3) {
+                            LucideIcon("message-square", color: Theme.muted, size: 11)
+                            Text("Chat").font(.ui(size: 11))
+                        }
+                        .opacity(0.45)
+                    }
+                    .buttonStyle(.plain).foregroundStyle(Theme.muted)
+                    .help(why)
+                } else if store.readsAsChat(pane) {
+                    // A Terminal session: its chat, read from what it
+                    // saves, in place of the terminal and back (⌘⇧J).
+                    let shown = store.showsChat(pane)
+                    Button { store.flipChat(pane) } label: {
+                        HStack(spacing: 3) {
+                            LucideIcon(shown ? "terminal" : "message-square", color: Theme.text2, size: 11)
+                            Text(shown ? "Terminal" : "Chat").font(.ui(size: 11))
+                        }
+                    }
+                    .buttonStyle(.plain).foregroundStyle(Theme.text2)
+                    .help(shown ? "Show its terminal (⌘⇧J)" : "Show it as a chat, read from its conversation (⌘⇧J)")
+                }
+                // Git beside the chat: changes, pull request, conflicts.
+                if store.showsChat(pane), p?.projectID != nil, !store.showsChatTerminal(pane) {
+                    ChatGitHeader(store: store, chat: store.agentChat(for: pane))
                 }
                 // What a Claude agent published, beside it (artifact.list.v1),
                 // once it has published something.
@@ -2310,13 +2384,19 @@ struct PaneCard: View {
             .contentShape(Rectangle())
             .contextMenu { SplitMenu(store: store, pane: pane) }
             .modifier(TabDrop(store: store, pane: pane))
-            if let q = store.questions[pane], !q.choices.isEmpty {
+            // A Chat session's chat has its own card for what it asks.
+            if let q = store.questions[pane], !q.choices.isEmpty, p?.chat != true || store.showsChatTerminal(pane) {
                 AnswerStrip(store: store, pane: pane, question: q)
             }
             // Where its conversation came from, after a switch.
-            if let text = store.switchBannerText(pane) {
+            // A chat says it with its own divider, in the conversation.
+            if !store.showsChat(pane), let text = store.switchBannerText(pane) {
                 SwitchBannerView(store: store, pane: pane, text: text)
             }
+            if store.showsChat(pane) {
+                // A Chat session: the chat, its terminal (the host's log) ⌘⇧J away.
+                AgentChatView(store: store, model: store.agentChat(for: pane))
+            } else {
             TerminalHost(terminal: terminal, paneSize: p.flatMap { i in i.cols.flatMap { c in i.rows.map { CellSize(cols: c, rows: $0) } } })
                 .overlay(alignment: .topTrailing) {
                     if store.find?.pane == pane { FindBar(store: store, terminal: terminal).padding(8) }
@@ -2333,6 +2413,7 @@ struct PaneCard: View {
                     if let ask = store.switchCard, ask.pane == pane { SwitchCardView(store: store, ask: ask) }
                     if let offer = store.limitCard, offer.pane == pane { LimitCardView(store: store, card: offer) }
                 }
+            }
         }
         // As far as [app] background_through lets the scene in: solid
         // unless a scene is on and through is set.

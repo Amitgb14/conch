@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"log"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -203,6 +204,18 @@ func (m *mover) setOffer(o proto.AgentSwitchOffer) {
 	m.offers[o.Pane] = o
 }
 
+// allOffers is every offer standing, oldest pane first.
+func (m *mover) allOffers() []proto.AgentSwitchOffer {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]proto.AgentSwitchOffer, 0, len(m.offers))
+	for _, o := range m.offers {
+		out = append(out, o)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Pane < out[j].Pane })
+	return out
+}
+
 func (m *mover) offerOf(pane string) (proto.AgentSwitchOffer, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -235,4 +248,31 @@ func accountsFull(rs []proto.AccountRank) string {
 		parts = append(parts, fmt.Sprintf("%s %d%%", accounts.Label(r.Account), int(100-r.Room)))
 	}
 	return strings.Join(parts, ", ")
+}
+
+// chatLimitError says whether a chat's failed turn failed for its plan:
+// out of quota, usage or credit — not a passing rate limit, which waits a
+// moment rather than a reset.
+func chatLimitError(msg string) bool {
+	low := strings.ToLower(msg)
+	for _, w := range []string{"quota exceeded", "usage limit", "hit your limit", "out of credits", "insufficient credits", "credit balance is too low"} {
+		if strings.Contains(low, w) {
+			return true
+		}
+	}
+	return false
+}
+
+// chatAtLimit says whether pane id is a chat whose last turn failed out
+// of plan, and which has not begun another: the agent's own protocol said
+// so, which needs neither the screen nor the account's report.
+func (s *Server) chatAtLimit(id string) bool {
+	r := s.chats.room(id, false)
+	if r == nil {
+		return false
+	}
+	r.mu.Lock()
+	st := r.state
+	r.mu.Unlock()
+	return st.State != proto.ChatWorking && st.Stop == proto.ChatStopFailed && chatLimitError(st.Error)
 }

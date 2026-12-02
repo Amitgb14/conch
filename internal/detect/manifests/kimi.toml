@@ -23,6 +23,9 @@ label = "Kimi Code"
 process_names = ["kimi", "kimi-code"]
 
 [run]
+# Its Agent Client Protocol mode, for a Chat session: named in its
+# --help and answering ACP initialize (2026-11-29).
+chat_acp = "kimi acp"
 binary = "kimi"
 dirs = ["~/.kimi-code/bin"]
 resume = "--session {id}"

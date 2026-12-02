@@ -19,6 +19,9 @@ label = "Mistral Vibe"
 process_names = ["vibe", "vibe-rs"]
 
 [run]
+# Its Agent Client Protocol mode, for a Chat session: named in its
+# --help and answering ACP initialize (2026-11-29).
+chat_acp = "vibe-acp"
 binary = "vibe"
 dirs = ["~/.local/bin"]
 prompt = "{prompt}"

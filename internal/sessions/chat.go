@@ -28,7 +28,9 @@ type ChatTurn struct {
 	Error     bool   // the tool failed
 	Done      bool   // the tool's result has come
 	Time      time.Time
-	ver       int64 // the log's version when this turn last changed
+	// Ended is when a tool's result came, where the transcript says.
+	Ended time.Time
+	ver   int64 // the log's version when this turn last changed
 }
 
 const (
@@ -321,6 +323,7 @@ func (l *chatLog) claudeLine(b []byte) {
 				l.ver++
 				t := &l.turns[i]
 				t.Output, t.Error, t.Done, t.ver = clipMiddle(resultText(p.Content), maxToolOutput), p.IsError, true, l.ver
+				t.Ended = ln.Timestamp
 			}
 		}
 	}

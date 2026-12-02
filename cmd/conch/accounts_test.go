@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -235,5 +236,66 @@ func TestAccountAddAntigravityKey(t *testing.T) {
 	}
 	if _, ok := seen.Get()[proto.MethodAccountAdd]; ok {
 		t.Error("sent to a server without account keys")
+	}
+}
+
+// conch new -chat starts an agent as a Chat session (#428).
+func TestNewChat(t *testing.T) {
+	_, seen := accountServer(t)
+	if _, _, err := a4Out(t, func() error {
+		return runNew([]string{"-agent", "claude", "-chat", "-permission", "accept_edits", "-resume", "s-1"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if p := sent[proto.PaneCreateParams](t, seen, proto.MethodPaneCreate); !p.Chat || p.ChatPermission != "accept_edits" || p.ChatResume != "s-1" {
+		t.Errorf("new sent %+v", p)
+	}
+	for _, bad := range [][]string{{"-chat"}, {"-agent", "claude", "-permission", "auto"}, {"-agent", "claude", "-resume", "x"}} {
+		if _, _, err := a4Out(t, func() error { return runNew(bad) }); err == nil {
+			t.Errorf("new %v took it", bad)
+		}
+	}
+}
+
+// A server without chat.v1 is said so, and nothing is started.
+func TestNewChatOnAnOlderServer(t *testing.T) {
+	srv, seen := accountServer(t)
+	srv.setHello(func(n int) proto.HelloResult {
+		h := currentHello(n)
+		h.Capabilities = slices.DeleteFunc(slices.Clone(h.Capabilities), func(c string) bool { return c == proto.CapChat })
+		return h
+	})
+	if _, _, err := a4Out(t, func() error { return runNew([]string{"-agent", "claude", "-chat"}) }); err == nil || !strings.Contains(err.Error(), "without Chat sessions") {
+		t.Fatalf("%v", err)
+	}
+	if _, ok := seen.Get()[proto.MethodPaneCreate]; ok {
+		t.Error("pane.create sent to a server without Chat sessions")
+	}
+}
+
+// conch task -chat starts the task as a Chat session, now or later; it
+// is refused with -sandbox, and by a server that would start a terminal.
+func TestTaskChat(t *testing.T) {
+	srv, seen := accountServer(t)
+	if _, _, err := a4Out(t, func() error { return runTask([]string{"-cwd", t.TempDir(), "-chat", "fix it"}) }); err != nil {
+		t.Fatal(err)
+	}
+	if p := sent[proto.TaskCreateParams](t, seen, proto.MethodTaskCreate); !p.Chat || p.Prompt != "fix it" {
+		t.Errorf("task sent %+v", p)
+	}
+	if _, _, err := a4Out(t, func() error { return runTask([]string{"-cwd", t.TempDir(), "-chat", "-sandbox", "daytona", "x"}) }); err == nil || !strings.Contains(err.Error(), "-chat") {
+		t.Errorf("-chat in a sandbox: %v", err)
+	}
+	srv.setHello(func(n int) proto.HelloResult {
+		h := currentHello(n)
+		h.Capabilities = slices.DeleteFunc(slices.Clone(h.Capabilities), func(c string) bool { return c == proto.CapChatTask })
+		return h
+	})
+	seen.Set(map[string]json.RawMessage{})
+	if _, _, err := a4Out(t, func() error { return runTask([]string{"-cwd", t.TempDir(), "-chat", "fix"}) }); err == nil || !strings.Contains(err.Error(), "chat") {
+		t.Errorf("-chat on an older server: %v", err)
+	}
+	if _, ok := seen.Get()[proto.MethodTaskCreate]; ok {
+		t.Error("task.create sent to a server without chat.task.v1")
 	}
 }

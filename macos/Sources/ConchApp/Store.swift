@@ -164,6 +164,10 @@ final class Store: ObservableObject {
     private var limitSeen: [String: Int] = (UserDefaults.standard.dictionary(forKey: "conch.limitSeen") as? [String: Int]) ?? [:]
     @Published var status: String = "Connecting to conch…"
     @Published var paletteOpen = false
+    /// Find in Chats (⌥⇧⌘F): every chat's journal searched (chat.search).
+    @Published var chatSearchOpen = false
+    /// Words it opens with (the test drive's; a search started elsewhere).
+    @Published var chatSearchSeed = ""
     /// Help → Keyboard Shortcuts and Help → Check conch… on screen.
     @Published var helpOpen = false
     /// The welcome (WelcomeSheet): shown when the app opens until it has
@@ -1226,7 +1230,7 @@ final class Store: ObservableObject {
             ?? (NSHomeDirectory() as NSString).appendingPathComponent(".config/conch")
     }
 
-    private var configFile: String { (conchDir as NSString).appendingPathComponent("config.toml") }
+    var configFile: String { (conchDir as NSString).appendingPathComponent("config.toml") }
 
     /// One [app] setting written to config.toml, the rest of the file kept,
     /// then read back so the window takes it — as the settings page would.
@@ -1546,6 +1550,7 @@ final class Store: ObservableObject {
             localRetries = 0
             settle(machine, alive: Set(panes.panes.filter(\.running).map { key(machine, $0.id) }))
             pushAutopilot(machine)
+            resubscribeChats(machine)
             updateBadge()
             if machine == "local" {
                 error = nil
@@ -1959,6 +1964,9 @@ final class Store: ObservableObject {
         let dec = conchDecoder()
         var snap = snapshots[machine] ?? Snapshot()
         switch name {
+        case "chat.batch":
+            chatBatch(machine, data)
+            return
         case "pane.created", "pane.updated", "pane.exited":
             guard let p = try? dec.decode(PaneInfo.self, from: data) else { return }
             let k = key(machine, p.id)
@@ -2488,6 +2496,15 @@ final class Store: ObservableObject {
     private(set) var fileViews: [String: FilesModel] = [:]
     /// Each workbench's chat, by its key.
     var chatViews: [String: ChatModel] = [:]
+    /// Each Chat session drawn as a chat (#428), by its pane's key.
+    var agentChats: [String: AgentChatSession] = [:]
+    /// The Chat sessions showing their terminal instead (⌘⇧J).
+    @Published var chatTerminals: Set<String> = []
+    /// The Terminal sessions showing their chat instead (⌘⇧J).
+    @Published var chatsShown: Set<String> = []
+    /// The next agent started from a menu opens as the other kind than
+    /// its own setting — the menu was chosen with ⌥ held.
+    var otherKind = false
     /// Why a workbench's terminal did not start, by its agent.
     @Published var benchShellErrors: [String: String] = [:]
 
@@ -3030,7 +3047,8 @@ final class Store: ObservableObject {
         case "splitDownAgent": startAgentHere(split: .vertical)
         case "closeSplit": closeSplit()
         case "nextWaiting": nextWaiting()
-        case "find": if let f = focusedFiles { f.findInFile(replace: false) } else { openFind() }
+        case "chatTerminal": flipChatTerminal()
+        case "find": if let f = focusedFiles { f.findInFile(replace: false) } else if let c = focusedChat { c.findOpen = true } else { openFind() }
         case "replaceInFile": if let f = focusedFiles { f.findInFile(replace: true) } else { NSSound.beep() }
         case "goToFile": if let f = focusedFiles { f.quickOpen = true } else { NSSound.beep() }
         case "searchFiles":
@@ -3043,8 +3061,8 @@ final class Store: ObservableObject {
         case "welcome": welcomeOpen = true
         case "doctor": doctorOpen = true
         case "skillsSettings": openSkillsSettings("local")
-        case "findOlder": findNext(back: true)
-        case "findNewer": findNext(back: false)
+        case "findOlder": if let c = focusedChat { c.findNext(back: true) } else { findNext(back: true) }
+        case "findNewer": if let c = focusedChat { c.findNext(back: false) } else { findNext(back: false) }
         case "zoomSplit": layout.toggleZoom(); focusTerminal()
         case "splitLeft": if layout.move(.left) { focusTerminal() }
         case "splitRightward": if layout.move(.right) { focusTerminal() }
@@ -3675,14 +3693,18 @@ final class Store: ObservableObject {
             var no_project: Bool?
             var cols: Int?
             var rows: Int?
+            var chat: Bool?
         }
         let size = newPaneSize()
         let beside = layout.focused // asked from here, though an install may take a while
+        let flip = otherKind
+        otherKind = false
         Task {
             if let agent, !(await readyAgent(agent, on: machine)) { return }
+            let chat = agent.map { opensAsChat($0, on: machine, flip: flip) } ?? false
             do {
                 let p = try await c.call("pane.create", Create(agent: agent, prompt: prompt, cwd: cwd, no_project: inProject ? nil : true,
-                                                               cols: size?.cols, rows: size?.rows), as: PaneInfo.self)
+                                                               cols: size?.cols, rows: size?.rows, chat: chat ? true : nil), as: PaneInfo.self)
                 snapshots[machine, default: Snapshot()].upsert(p)
                 joinWorkspace(machine: machine, pane: p)
                 if let split { layout.split(split, with: key(machine, p.id), beside: beside) } else { layout.open(key(machine, p.id)) }
@@ -3864,12 +3886,17 @@ final class Store: ObservableObject {
             whenBranchable(machine: m, projects: [pr], inFolder: { self.startTaskInFolder(d) }) { self.startTask(d, checked: true) }
             return
         }
+        // A chat when the agent's new sessions are (Settings → Agents),
+        // where its machine can start a task as one; said when it can't.
+        let asChat = taskChat((agentStatus[m] ?? agents[m] ?? []).first { $0.name == d.agent },
+                              capabilities: c.hello?.capabilities, machineName: label(m))
+        if let why = asChat.why { say(why, .err) }
         // An issue, a ticket or a time other than now: `conch task`, which
         // reads the issue and the time's words the way the TUI does.
         if (d.issue ?? 0) > 0 || !d.ticket.isEmpty || !taskWhenArgs(d.when).isEmpty {
             guard let b = binary, let dir = snapshots[m]?.project(pr)?.path else { return }
             taskDraft = nil
-            let args = onMachine(m, taskArgs(dir: dir, prompt: d.prompt, agent: d.agent, branch: d.branch, issue: d.issue, ticket: d.ticket, when: d.when, team: d.team))
+            let args = onMachine(m, taskArgs(dir: dir, prompt: d.prompt, agent: d.agent, branch: d.branch, issue: d.issue, ticket: d.ticket, when: d.when, team: d.team, chat: asChat.chat))
             job(d.when.isEmpty ? "Starting the task" : "Scheduling the task") {
                 let out = String(decoding: try await runConch(b, args), as: UTF8.self)
                 let said = out.split(separator: "\n").last.map(String.init) ?? ""
@@ -3883,6 +3910,7 @@ final class Store: ObservableObject {
             var agent: String?
             var branch: String?
             var base: String?
+            var chat: Bool?
         }
         let branch = d.branch.trimmingCharacters(in: .whitespaces)
         taskDraft = nil
@@ -3891,7 +3919,8 @@ final class Store: ObservableObject {
             do {
                 let p = try await c.call("task.create", Params(project_id: pr, prompt: d.prompt, agent: d.agent,
                                                                branch: branch.isEmpty ? nil : branch,
-                                                               base: d.base.isEmpty ? nil : d.base), as: PaneInfo.self)
+                                                               base: d.base.isEmpty ? nil : d.base,
+                                                               chat: asChat.chat ? true : nil), as: PaneInfo.self)
                 snapshots[m, default: Snapshot()].upsert(p)
                 joinWorkspace(machine: m, pane: p)
                 layout.open(key(m, p.id))

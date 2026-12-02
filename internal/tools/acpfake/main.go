@@ -159,6 +159,14 @@ func handle(m msg) {
 			fmt.Fprintln(os.Stderr, "acpfake: no API key set")
 			os.Exit(3)
 		}
+		// Gemini CLI 0.71 refuses a client that does not give its version
+		// (clientInfo.version, a string), and so does this.
+		if ci, _ := p["clientInfo"].(map[string]any); ci != nil {
+			if v, _ := ci["version"].(string); v == "" {
+				fail(m, -32603, `[{"expected":"string","code":"invalid_type","path":["clientInfo","version"]}]`)
+				return
+			}
+		}
 		if mode["malformed"] {
 			wmu.Lock()
 			os.Stdout.Write([]byte("this is not json\n{\"jsonrpc\":\"2.0\"}\n"))

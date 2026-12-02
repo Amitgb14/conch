@@ -86,7 +86,8 @@ extension Store {
 
     /// An agent's name as people know it.
     func agentTitle(_ agent: String) -> String {
-        ["claude": "Claude Code", "codex": "Codex"][agent] ?? agent
+        // This Mac's agents first, then any machine's.
+        ConchKit.agentTitle(agent, machines: [agentStatus["local"] ?? agents["local"] ?? []] + Array(agentStatus.values))
     }
 
     /// Asks machine what each account used, with its hours and days; a

@@ -24,6 +24,9 @@ label = "Kiro CLI"
 process_names = ["kiro-cli", "kiro-cli-chat"]
 
 [run]
+# Its Agent Client Protocol mode, for a Chat session: named in its
+# --help and answering ACP initialize (2026-11-29).
+chat_acp = "kiro-cli acp"
 binary = "kiro-cli"
 dirs = ["~/.local/bin"]
 flags = "chat"

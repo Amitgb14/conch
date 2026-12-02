@@ -1,6 +1,8 @@
 package server
 
 import (
+	"encoding/json"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -239,5 +241,83 @@ func TestOldConfigWithNoMove(t *testing.T) {
 	}
 	if setting, ok := s.switchAtLimit(); !ok || setting != "" {
 		t.Errorf("switch_at_limit: %q %v", setting, ok)
+	}
+}
+
+// A chat that ran out says so in its turn's error, from the agent's own
+// protocol — no screen to read, and nothing an agent could print — so a
+// chat whose last turn failed out of plan is at its limit; a passing rate
+// limit, another failure, or a turn since are not.
+func TestChatAtLimit(t *testing.T) {
+	for msg, want := range map[string]bool{
+		"Quota exceeded. Check your plan and billing details.":     true, // Codex 0.171.0
+		"You've hit your usage limit. Upgrade or try again at 4pm": true,
+		"Claude AI usage limit reached|1764460800":                 true,
+		"Your credit balance is too low to access the API":         true,
+		"Rate limited: try again in 20s":                           false,
+		"connection reset by peer":                                 false,
+		"":                                                         false,
+	} {
+		if got := chatLimitError(msg); got != want {
+			t.Errorf("chatLimitError(%q) = %v", msg, got)
+		}
+	}
+	s := &Server{chats: newChatHub(t.TempDir())}
+	if s.chatAtLimit("p1") {
+		t.Fatal("no chat at all")
+	}
+	r := s.chats.room("p1", true)
+	r.state = proto.ChatState{State: proto.ChatIdle, Stop: proto.ChatStopFailed, Error: "Quota exceeded. Check your plan and billing details."}
+	if !s.chatAtLimit("p1") {
+		t.Fatal("a turn failed out of plan")
+	}
+	r.state.State = proto.ChatWorking // a new turn going: not stopped there
+	if s.chatAtLimit("p1") {
+		t.Fatal("working again")
+	}
+	r.state = proto.ChatState{State: proto.ChatIdle, Stop: proto.ChatStopDone}
+	if s.chatAtLimit("p1") {
+		t.Fatal("a turn that ended well")
+	}
+}
+
+// A client that connects after an offer was made is told of it once its
+// hello is answered: an app started again, or one whose server reloaded,
+// otherwise never shows the card of an agent still out of plan.
+func TestOffersSaidToANewClient(t *testing.T) {
+	s, _ := a5Server(t)
+	s.mover.setOffer(proto.AgentSwitchOffer{Pane: "p7", From: "codex", To: "claude"})
+	a, b := net.Pipe()
+	defer a.Close()
+	defer b.Close()
+	c := &client{conn: proto.NewConn(a), subs: map[string]*subscription{}}
+	got := make(chan proto.Message, 8)
+	go func() {
+		rc := proto.NewConn(b)
+		for {
+			m, err := rc.Read()
+			if err != nil {
+				return
+			}
+			got <- m
+		}
+	}()
+	go s.handle(c, proto.Message{ID: "1", Method: proto.MethodHello, Params: proto.Marshal(proto.HelloParams{Protocol: proto.ProtocolVersion})})
+	read := func() proto.Message {
+		select {
+		case m := <-got:
+			return m
+		case <-time.After(5 * time.Second):
+			t.Fatal("nothing said")
+			return proto.Message{}
+		}
+	}
+	if m := read(); m.ID != "1" || m.Error != nil {
+		t.Fatalf("first: %+v", m)
+	}
+	m := read()
+	var o proto.AgentSwitchOffer
+	if m.Event != proto.EventAgentSwitchOffered || json.Unmarshal(m.Data, &o) != nil || o.Pane != "p7" || o.To != "claude" {
+		t.Fatalf("then: %+v", m)
 	}
 }

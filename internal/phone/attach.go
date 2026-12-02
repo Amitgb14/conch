@@ -2,7 +2,10 @@ package phone
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
+	"net/http"
+	"net/url"
 	"path"
 	"slices"
 	"strings"
@@ -36,6 +39,19 @@ const (
 // bodyLimits is the routes whose body may be more than maxBody.
 var bodyLimits = map[string]int64{"/api/attach": maxAttach}
 
+// bodyLimit is how much of r's body route path takes: a file sent as
+// base64 (?enc=base64, how the web app sends one) is a third larger.
+func bodyLimit(path string, r *http.Request) int64 {
+	l, ok := bodyLimits[path]
+	if !ok {
+		return maxBody
+	}
+	if path == "/api/attach" && r.URL.Query().Get("enc") == "base64" {
+		return (l + 2) / 3 * 4
+	}
+	return l
+}
+
 // attach is POST /api/attach: a file from the phone saved where the agent
 // in a pane can open it — under .conch/attachments in its worktree (an
 // agent) or its folder (a terminal) — through that machine's own server,
@@ -43,34 +59,30 @@ var bodyLimits = map[string]int64{"/api/attach": maxAttach}
 // gets it on that machine. The app puts the path in its reply.
 func (g *Gateway) attach(rq *request) (any, *APIError) {
 	q := rq.r.URL.Query()
-	if q.Get("pane") == "" {
-		return nil, apiErr(CodeBadRequest, "which pane? ?pane= is missing")
-	}
 	if strings.TrimSpace(q.Get("name")) == "" {
 		return nil, apiErr(CodeBadRequest, "the file needs a name: ?name= is missing")
 	}
-	c, pane, id, aerr := g.paneOn(rq.dev, q.Get("pane"))
+	c, id, dir, aerr := g.attachWhere(rq, q)
 	if aerr != nil {
 		return nil, aerr
 	}
-	// Without fs.transfer.v1 a server ignores the folder and lists only
-	// folders, so nothing here would land where it was meant to.
-	if aerr := g.lacks(fleet.MachineOf(id), c, capFSUpload, proto.CapFSTransfer); aerr != nil {
-		return nil, aerr
+	switch q.Get("enc") {
+	case "":
+	case "base64":
+		b, err := base64.StdEncoding.DecodeString(string(rq.body))
+		if err != nil {
+			return nil, apiErr(CodeBadRequest, "the file is not base64")
+		}
+		if len(b) > maxAttach {
+			return nil, apiErr(CodeTooLarge, "the file is larger than "+byteSize(maxAttach))
+		}
+		rq.body = b
+	default:
+		return nil, apiErr(CodeBadRequest, "enc is base64 or nothing")
 	}
-	var list proto.PaneList
-	if aerr := g.callOn(rq, c, callTimeout, proto.MethodPaneList, nil, &list); aerr != nil {
-		return nil, aerr
-	}
-	i := slices.IndexFunc(list.Panes, func(p proto.PaneInfo) bool { return p.ID == pane })
-	if i < 0 {
-		return nil, apiErr(CodeNotFound, "no pane "+id)
-	}
-	info := list.Panes[i]
 	name := attachName(q.Get("name"))
 	out := AttachResponse{Pane: id, Size: int64(len(rq.body))}
 
-	dir := g.paneDir(rq, c, info)
 	var into string
 	var top proto.FSList
 	why := "it has no folder"
@@ -112,6 +124,62 @@ func (g *Gateway) attach(rq *request) (any, *APIError) {
 		}
 	}
 	return out, nil
+}
+
+// attachWhere is where a file goes: a pane's folder (?pane=), or before
+// anything is started — a new agent's first message, a task's — a
+// project's folder (?project=, on ?machine=) or, with neither, the home
+// folder there. id is the pane as the phone names it, "" for none.
+func (g *Gateway) attachWhere(rq *request, q url.Values) (c *client.Client, id, dir string, aerr *APIError) {
+	var machine string
+	if ref := q.Get("pane"); ref != "" {
+		var pane string
+		if c, pane, id, aerr = g.paneOn(rq.dev, ref); aerr != nil {
+			return nil, "", "", aerr
+		}
+		machine = fleet.MachineOf(id)
+		// Without fs.transfer.v1 a server ignores the folder and lists only
+		// folders, so nothing here would land where it was meant to.
+		if aerr := g.lacks(machine, c, capFSUpload, proto.CapFSTransfer); aerr != nil {
+			return nil, "", "", aerr
+		}
+		var list proto.PaneList
+		if aerr := g.callOn(rq, c, callTimeout, proto.MethodPaneList, nil, &list); aerr != nil {
+			return nil, "", "", aerr
+		}
+		i := slices.IndexFunc(list.Panes, func(p proto.PaneInfo) bool { return p.ID == pane })
+		if i < 0 {
+			return nil, "", "", apiErr(CodeNotFound, "no pane "+id)
+		}
+		return c, id, g.paneDir(rq, c, list.Panes[i]), nil
+	}
+	if c, machine, aerr = g.machineFor(rq.dev, q.Get("machine")); aerr != nil {
+		return nil, "", "", aerr
+	}
+	if aerr := g.lacks(machine, c, capFSUpload, proto.CapFSTransfer); aerr != nil {
+		return nil, "", "", aerr
+	}
+	if pid := q.Get("project"); pid != "" {
+		var list proto.ProjectList
+		if aerr := g.callOn(rq, c, callTimeout, proto.MethodProjectList, nil, &list); aerr != nil {
+			return nil, "", "", aerr
+		}
+		i := slices.IndexFunc(list.Projects, func(p proto.ProjectInfo) bool { return p.ID == pid })
+		if i < 0 {
+			return nil, "", "", apiErr(CodeNotFound, "no project "+pid+" there")
+		}
+		dir = list.Projects[i].Path
+	} else {
+		var home proto.FSList
+		if aerr := g.callOn(rq, c, callTimeout, proto.MethodFSList, proto.FSListParams{Path: "~"}, &home); aerr != nil {
+			return nil, "", "", aerr
+		}
+		dir = home.Home
+	}
+	if !path.IsAbs(dir) {
+		return c, "", "", nil
+	}
+	return c, "", path.Clean(dir), nil
 }
 
 // paneDir is the folder a pane works in: an agent's worktree, as the

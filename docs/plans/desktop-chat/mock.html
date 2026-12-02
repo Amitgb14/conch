@@ -1,0 +1,420 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Conch.app — Agent Chat (mock)</title>
+<style>
+:root{--bg:#f5f5f6;--side:#f3f3f4;--line:#e3e3e6;--text:#1d1d1f;--mute:#6e6e73;--faint:#9a9aa0;--blue:#2f6fde;--blueb:#e8effc;--green:#2f8a4a;--greenb:#e3f3e6;--amber:#a9741a;--amberb:#f6ecd6;--red:#d23b2f;--redb:#fbe5e3;--purple:#7d5bd6;--mono:"SF Mono",Menlo,monospace}
+*{box-sizing:border-box}body{margin:0;background:#dcdce0;font:13px -apple-system,BlinkMacSystemFont,"SF Pro Text",sans-serif;color:var(--text)}
+.canvas{padding:40px;display:flex;flex-direction:column;gap:56px;align-items:center}
+.board{width:1440px}.board>h2{font-size:20px;margin:0 0 4px}.board>p.note{margin:0 0 14px;color:#3a3a3e;font-size:14px;max-width:1380px;line-height:1.45}
+.board>p.note b{color:#000}
+.win{width:1440px;height:880px;background:#fff;border-radius:12px;box-shadow:0 20px 60px rgba(0,0,0,.25);overflow:hidden;display:flex;flex-direction:column;position:relative}
+.title{height:46px;background:#ececee;border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 12px;gap:12px;flex:none}
+.tl{display:flex;gap:8px}.tl i{width:12px;height:12px;border-radius:50%;background:#ff5f57;display:block}.tl i:nth-child(2){background:#febc2e}.tl i:nth-child(3){background:#28c840}
+.wstab{border:1px solid var(--line);background:#fff;border-radius:7px;padding:3px 10px;font-weight:600}.wsplus{color:var(--mute)}
+.search{margin:0 auto;width:420px;height:28px;border:1px solid var(--line);background:#fff;border-radius:7px;display:flex;align-items:center;padding:0 10px;color:var(--mute);gap:8px}.search kbd{margin-left:auto}
+kbd{font:11px var(--mono);border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 4px;background:#fff;color:var(--mute)}
+.pill{display:inline-flex;align-items:center;gap:4px;border-radius:20px;padding:2px 9px;font-size:12px;font-weight:600;white-space:nowrap}
+.p-amber{background:#c8912a;color:#fff}.p-out{border:1px solid var(--line);color:var(--text)}.p-green{background:var(--greenb);color:var(--green)}.p-blue{background:var(--blueb);color:var(--blue)}.p-gray{background:#efeff1;color:var(--mute)}.p-red{background:var(--redb);color:var(--red)}.p-purple{background:#efe9fb;color:var(--purple)}.p-amb2{background:var(--amberb);color:var(--amber)}
+.body{flex:1;display:flex;min-height:0}
+.side{width:300px;background:var(--side);border-right:1px solid var(--line);padding:10px 8px;flex:none;overflow:hidden}
+.side h6{margin:6px 10px 8px;font-size:11px;color:var(--mute);letter-spacing:.06em}
+.row{display:flex;align-items:center;gap:7px;height:28px;padding:0 8px;border-radius:6px;white-space:nowrap}
+.row .n{overflow:hidden;text-overflow:ellipsis}.row .r{margin-left:auto;display:flex;gap:5px;align-items:center;color:var(--mute);font-size:12px}
+.row.sel{background:#dfe6f5}.ic{width:18px;height:18px;border-radius:5px;display:inline-grid;place-items:center;font-size:11px;color:#fff;flex:none}
+.i-mac{background:#3b7be8}.i-ws{background:#6b5bd6}.i-fold{background:#4f8fe6}.i-agents{background:#f0a23b}.i-br{background:#e2553f}
+.ind1{padding-left:24px}.ind2{padding-left:42px}.ind3{padding-left:60px}
+.mark{font-size:13px;width:16px;text-align:center;flex:none}.claude{color:#d97757}.codex{color:#222}.gem{color:#4b8bf5}
+.mode{font-size:10px;border-radius:4px;padding:0 4px;border:1px solid var(--line);color:var(--mute);font-weight:600}
+.main{flex:1;display:flex;flex-direction:column;min-width:0}
+.tabs{height:36px;border-bottom:1px solid var(--line);display:flex;align-items:flex-end;padding:0 8px;gap:2px;flex:none;background:#fafafa}
+.tab{height:30px;padding:0 12px;display:flex;align-items:center;gap:6px;border:1px solid transparent;border-bottom:none;border-radius:7px 7px 0 0;color:var(--mute)}
+.tab.on{background:#fff;border-color:var(--line);color:var(--text);font-weight:600;margin-bottom:-1px}
+.status{height:30px;border-top:1px solid var(--line);display:flex;align-items:center;gap:10px;padding:0 12px;color:var(--mute);font-size:12px;flex:none;background:#fafafa}
+.status .mode-b{background:var(--blueb);color:var(--blue);font-weight:700;font-size:11px;padding:1px 7px;border-radius:4px}
+.content{flex:1;display:flex;min-height:0}
+/* chat */
+.chat{flex:1;display:flex;flex-direction:column;min-width:0;background:#fff}
+.chead{height:44px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:10px;padding:0 16px;flex:none}
+.chead .t{font-weight:600;font-size:14px}.chead .r{margin-left:auto;display:flex;gap:8px;align-items:center}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}.seg span{padding:3px 10px;font-size:12px;color:var(--mute)}.seg span.on{background:#eef1f7;color:var(--text);font-weight:600}
+.btn{border:1px solid var(--line);border-radius:7px;padding:4px 10px;background:#fff;font-size:12px;display:inline-flex;gap:5px;align-items:center;white-space:nowrap}
+.btn.pri{background:var(--blue);border-color:var(--blue);color:#fff;font-weight:600}.btn.red{color:var(--red);border-color:#f1c3bf;background:#fff7f6;font-weight:600}.btn.ghost{border-color:transparent;color:var(--mute)}.btn.green{background:var(--green);border-color:var(--green);color:#fff;font-weight:600}
+.scroll{flex:1;overflow:hidden;padding:18px 0}
+.col{max-width:780px;margin:0 auto;padding:0 24px;display:flex;flex-direction:column;gap:14px}
+.you{align-self:flex-end;max-width:78%;background:#f0f2f6;border-radius:14px 14px 4px 14px;padding:9px 13px;line-height:1.45}
+.you .meta{font-size:11px;color:var(--faint);margin-top:4px;text-align:right}
+.ag{line-height:1.55}.ag p{margin:0 0 6px}.ag code,.mono{font-family:var(--mono);font-size:12px}.ag code{background:#f2f2f4;padding:0 4px;border-radius:4px}
+.work{border:1px solid var(--line);border-radius:9px;font-size:12.5px;overflow:hidden}
+.work .h{display:flex;align-items:center;gap:8px;padding:7px 11px;color:var(--mute)}.work .h b{color:var(--text);font-weight:600}
+.work .it{display:flex;gap:8px;padding:5px 11px 5px 30px;border-top:1px solid #f0f0f2;color:#3b3b40;align-items:center}
+.work .it .mono{color:var(--text)}.ok{color:var(--green)}.bad{color:var(--red)}.spin{display:inline-block;width:11px;height:11px;border:2px solid #cfd8ee;border-top-color:var(--blue);border-radius:50%}
+.diff{border:1px solid var(--line);border-radius:9px;overflow:hidden;font:12px/1.55 var(--mono)}
+.diff .h{display:flex;gap:8px;align-items:center;padding:6px 11px;background:#fafafa;border-bottom:1px solid var(--line);font-family:-apple-system,sans-serif}
+.dl{padding:0 11px;white-space:pre;display:flex}.dl i{width:34px;color:var(--faint);font-style:normal;flex:none}.add{background:#e9f6ec}.del{background:#fcebea}.hl{outline:2px solid #9bb9f3;outline-offset:-2px;background:#eaf1fe}
+.card{border:1px solid var(--line);border-radius:11px;padding:12px 14px;background:#fff}
+.card.need{border-color:#e7c47c;box-shadow:0 0 0 3px #f8edd3}
+.card .ttl{font-weight:600;display:flex;align-items:center;gap:8px}.card .sub{color:var(--mute);font-size:12px;margin-top:2px}
+.opts{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.todo{font-size:12.5px}.todo div{display:flex;gap:7px;padding:2px 0}.todo .d{color:var(--faint);text-decoration:line-through}
+.turnfoot{display:flex;gap:10px;align-items:center;font-size:11.5px;color:var(--faint)}.turnfoot .ck{color:var(--mute)}
+hr.ck{border:none;border-top:1px dashed #d4d4d9;margin:2px 0;width:100%}
+/* composer */
+.composer{flex:none;padding:10px 0 12px;border-top:1px solid transparent}
+.cbox{max-width:780px;margin:0 auto;border:1px solid #d6d6db;border-radius:12px;padding:9px 11px 7px;box-shadow:0 1px 3px rgba(0,0,0,.05);background:#fff}
+.cbox .txt{min-height:38px;line-height:1.45;color:var(--text)}.cbox .ph{color:var(--faint)}
+.cbar{display:flex;align-items:center;gap:6px;margin-top:6px}
+.cp{border:1px solid var(--line);border-radius:6px;padding:2px 7px;font-size:11.5px;color:#3b3b40;display:inline-flex;gap:4px;align-items:center;white-space:nowrap}
+.cp.on{background:var(--blueb);border-color:#c9d8f6;color:var(--blue);font-weight:600}
+.send{margin-left:auto;display:flex;gap:6px;align-items:center}
+.sendb{width:28px;height:28px;border-radius:50%;background:var(--blue);color:#fff;display:grid;place-items:center;font-weight:700}
+.stopb{width:28px;height:28px;border-radius:50%;background:#1d1d1f;display:grid;place-items:center}.stopb i{width:10px;height:10px;background:#fff;border-radius:2px;display:block}
+.ctx{width:18px;height:18px;border-radius:50%;background:conic-gradient(var(--blue) 0 42%,#e5e5ea 0);display:inline-block;-webkit-mask:radial-gradient(circle 5px,transparent 98%,#000);mask:radial-gradient(circle 5px,transparent 98%,#000)}
+.chips{display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap}.chip{border:1px solid var(--line);background:#fafafa;border-radius:6px;padding:2px 8px;font-size:11.5px;display:inline-flex;gap:5px;align-items:center}
+.queue{max-width:780px;margin:0 auto 6px;display:flex;flex-direction:column;gap:5px}
+.qi{border:1px dashed #cdd3df;background:#fafbfd;border-radius:9px;padding:6px 10px;display:flex;gap:8px;align-items:center;font-size:12.5px}.qi .r{margin-left:auto;color:var(--mute);display:flex;gap:10px}
+.hint{max-width:780px;margin:5px auto 0;font-size:11px;color:var(--faint);display:flex;gap:12px}
+/* right pane */
+.rp{width:430px;border-left:1px solid var(--line);display:flex;flex-direction:column;flex:none;background:#fff}
+.rp .rh{height:44px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:6px;padding:0 10px;flex:none}
+.term{background:#1e1f22;color:#d5d5d8;font:12px/1.5 var(--mono);padding:12px;flex:1;overflow:hidden;white-space:pre}
+.menu{position:absolute;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 34px rgba(0,0,0,.18);padding:5px;font-size:12.5px;z-index:5}
+.menu .mi{display:flex;gap:9px;align-items:center;padding:5px 9px;border-radius:6px;white-space:nowrap}.menu .mi.on{background:var(--blue);color:#fff}.menu .mi.on .k{color:#dfe8fb}.menu .mi .k{margin-left:auto;color:var(--faint);font-size:11.5px;padding-left:16px}
+.menu .sep{border-top:1px solid var(--line);margin:4px 2px}.menu .lab{font-size:10.5px;color:var(--faint);padding:4px 9px 2px;letter-spacing:.05em;font-weight:600}
+.callout{position:absolute;background:#fff7d6;border:1px solid #e6cf72;border-radius:8px;padding:7px 10px;font-size:12px;max-width:300px;z-index:6;box-shadow:0 4px 14px rgba(0,0,0,.12);line-height:1.4}
+.callout>b:first-child{display:block;margin-bottom:2px}
+.sheet{position:absolute;left:50%;top:90px;transform:translateX(-50%);width:520px;background:#fff;border-radius:12px;box-shadow:0 24px 70px rgba(0,0,0,.3);padding:18px 20px;z-index:7}
+.dim{position:absolute;inset:46px 0 0 0;background:rgba(0,0,0,.18);z-index:6}
+.radio{display:flex;gap:10px;padding:9px 10px;border:1px solid var(--line);border-radius:9px;margin-top:8px;align-items:flex-start}.radio.on{border-color:var(--blue);background:#f6f9ff}.radio .o{width:14px;height:14px;border-radius:50%;border:1.5px solid #b9b9c0;margin-top:2px;flex:none}.radio.on .o{border:4px solid var(--blue)}
+.settings{flex:1;display:flex;background:#fff}
+.snav{width:210px;border-right:1px solid var(--line);padding:12px 8px;background:var(--side)}
+.spage{flex:1;padding:22px 30px;overflow:hidden}
+.srow{display:flex;align-items:center;gap:12px;padding:10px 12px;border-bottom:1px solid #f0f0f2}
+.srow .nm{width:180px;display:flex;gap:8px;align-items:center;font-weight:600}.srow .dsc{color:var(--mute);font-size:12px;flex:1}
+.grid2{display:flex;gap:16px}
+.mini{flex:1;border:1px solid var(--line);border-radius:10px;padding:12px}
+.small{font-size:11.5px;color:var(--mute)}
+.edge{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:18px}
+.ebox{border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.ebox h4{margin:0 0 8px;font-size:12px;color:var(--mute);font-weight:600;letter-spacing:.02em}
+</style></head><body><div class="canvas">
+
+<!-- ======================================================= 1 CHOOSE -->
+<section class="board" id="b1">
+<h2>1 · Terminal or Chat: you choose</h2>
+<p class="note">Every agent still runs as a <b>pane</b>, as it does now. Each agent gets a <b>default</b> under Settings › Agents (Terminal unless you change it), and you can override it at each start from the agent menu with <b>⌥</b> or the split button. A Chat session has a chat mark on its tree row. A session can move to the other kind with <b>Continue as Chat / Continue in Terminal</b>, which resumes the same conversation (the same Claude session id and Codex thread) rather than copying it.</p>
+<div class="win">
+ <div class="title"><div class="tl"><i></i><i></i><i></i></div><span style="font-weight:600;margin-left:8px">Settings</span></div>
+ <div class="settings">
+  <div class="snav">
+   <div class="row">General</div><div class="row">Appearance</div><div class="row">Keys</div><div class="row sel"><b>Agents</b></div><div class="row">Teams</div><div class="row">Accounts</div><div class="row">Machines</div><div class="row">Autopilot</div>
+  </div>
+  <div class="spage">
+   <div style="font-size:20px;font-weight:700">Agents</div>
+   <div class="small" style="margin:3px 0 16px">on <b>local</b> · each agent's settings are this machine's</div>
+   <div style="font-weight:600;margin-bottom:4px">Open new sessions as</div>
+   <div class="small" style="margin-bottom:6px">Chat talks to the agent through its own protocol: approvals, plan, steering, rewind. Terminal runs the agent's own interface; the chat beside it reads its transcript.</div>
+   <div class="srow"><span class="nm"><span class="mark claude">✳</span>Claude Code</span><span class="seg"><span>Terminal</span><span class="on">Chat</span></span><span class="dsc">through Claude Code's stream-json, with your own <span class="mono">claude</span> login · all chat features</span></div>
+   <div class="srow"><span class="nm"><span class="mark codex">⬡</span>Codex</span><span class="seg"><span>Terminal</span><span class="on">Chat</span></span><span class="dsc">through <span class="mono">codex app-server</span> · all chat features</span></div>
+   <div class="srow"><span class="nm"><span class="mark gem">✦</span>Gemini CLI</span><span class="seg"><span class="on">Terminal</span><span>Chat</span></span><span class="dsc">over ACP (<span class="mono">gemini --experimental-acp</span>) · no rewind or fork</span></div>
+   <div class="srow"><span class="nm"><span class="mark">🔷</span>Kimi</span><span class="seg"><span class="on">Terminal</span><span>Chat</span></span><span class="dsc">over ACP · no rewind or fork</span></div>
+   <div class="srow"><span class="nm"><span class="mark">◆</span>Copilot CLI</span><span class="seg"><span class="on">Terminal</span><span style="color:#c4c4c9">Chat</span></span><span class="dsc">no protocol conch speaks yet. Its terminal chat reads its transcript.</span></div>
+   <div class="srow"><span class="nm"><span class="mark">▪</span>Aider</span><span class="seg"><span class="on">Terminal</span><span style="color:#c4c4c9">Chat</span></span><span class="dsc">runs here: no transcript conch reads, so terminal only</span></div>
+   <div style="margin-top:18px;font-weight:600">Chat defaults</div>
+   <div class="srow"><span class="nm" style="font-weight:500">Permissions</span><span class="seg"><span class="on">Ask</span><span>Accept edits</span><span>Auto</span><span>Full access</span></span><span class="dsc">what a new chat may do without asking. Never more than the agent itself enforces.</span></div>
+   <div class="srow"><span class="nm" style="font-weight:500">Follow-up while working</span><span class="seg"><span class="on">Queue</span><span>Steer</span></span><span class="dsc">⏎ does this one, ⌘⏎ the other</span></div>
+   <div class="srow"><span class="nm" style="font-weight:500">Checkpoints</span><span class="seg"><span class="on">Every turn</span><span>Off</span></span><span class="dsc">hidden git refs, so "Edit from here" can put files back</span></div>
+  </div>
+ </div>
+ <div class="menu" style="left:780px;top:330px;width:330px">
+  <div class="lab">START AN AGENT · conch / master</div>
+  <div class="mi on"><span class="mark" style="color:#fff">✳</span>Claude Code<span class="k">Chat ⏎</span></div>
+  <div class="mi" style="padding-left:34px;color:var(--mute)">Claude Code in Terminal<span class="k">⌥⏎</span></div>
+  <div class="mi"><span class="mark codex">⬡</span>Codex<span class="k">Chat</span></div>
+  <div class="mi"><span class="mark gem">✦</span>Gemini CLI<span class="k">Terminal</span></div>
+  <div class="sep"></div>
+  <div class="mi">New task on a branch…<span class="k">⌘⇧T</span></div>
+ </div>
+ <div class="callout" style="left:1130px;top:340px">Holding ⌥ shows each agent's other kind. The default is per agent and per machine, so a remote without chat starts in its terminal.</div>
+</div>
+</section>
+
+<!-- ======================================================= 2 CHAT AT REST -->
+<section class="board" id="b2">
+<h2>2 · A chat session</h2>
+<p class="note">The chat fills the pane where the terminal was, in the same tab and split system. <b>Work</b> folds a turn's tool calls into one line, which opens to show each call. Edits show as <b>diff cards</b> and the <b>todo list</b> updates in place. Each turn ends with a footer showing time, cost, the files changed and a <b>checkpoint</b>. The composer's pills set model, effort, plan mode and permissions, and show how full the context is.</p>
+<div class="win">
+ <div class="title"><div class="tl"><i></i><i></i><i></i></div><span class="wstab">1</span><span class="wsplus">+</span>
+  <div class="search">⌕ Search agents, branches, files, actions<kbd>⌘K</kbd></div>
+  <span class="pill p-amber">⚑ 1 need you</span><span class="pill p-out">✓ 2 done</span><span class="pill p-out">91 to review</span></div>
+ <div class="body">
+  <div class="side"><h6>MACHINES</h6>
+   <div class="row"><span class="ic i-mac">▭</span><span class="n">local</span><span class="r">$68.36</span></div>
+   <div class="row ind1"><span class="ic i-ws">◈</span><span class="n">Workspace</span><span class="r">4</span></div>
+   <div class="row ind2"><span class="ic i-fold">▤</span><span class="n">conch</span><span class="r">$12.10</span></div>
+   <div class="row ind3"><span class="ic i-agents">◉</span><span class="n">Agents</span><span class="r">3</span></div>
+   <div class="row ind3 sel" style="padding-left:78px"><span class="mark claude">✳</span><span class="n">Retry flaky pane test</span><span class="r"><span class="mode">💬</span><span class="pill p-green">done</span></span></div>
+   <div class="row ind3" style="padding-left:78px"><span class="mark codex">⬡</span><span class="n">Review #424</span><span class="r"><span class="mode">💬</span><span class="pill p-blue">working</span></span></div>
+   <div class="row ind3" style="padding-left:78px"><span class="mark gem">✦</span><span class="n">docs pass</span><span class="r"><span class="mode">▮</span><span class="pill p-gray">idle</span></span></div>
+   <div class="row ind3"><span class="ic i-br">ᛘ</span><span class="n">Branches</span><span class="r">6</span></div>
+   <div class="row ind2"><span class="ic i-fold">▤</span><span class="n">mitigra</span><span class="r">$64.34</span></div>
+   <div class="row ind2"><span class="ic i-fold">▤</span><span class="n">twkurl</span></div>
+   <div class="small" style="margin:14px 10px">💬 chat session · ▮ terminal session</div>
+  </div>
+  <div class="main">
+   <div class="tabs"><div class="tab on"><span class="mark claude">✳</span>Retry flaky pane test</div><div class="tab">⬡ Review #424</div><div class="tab">+</div></div>
+   <div class="content"><div class="chat">
+    <div class="chead"><span class="mark claude">✳</span><span class="t">Retry flaky pane test</span><span class="small mono">conch/fix-pane-flake</span>
+     <div class="r"><span class="pill p-green">done · 2m ago</span><span class="btn ghost">⑂ Fork</span><span class="btn ghost">± Changes 3</span><span class="btn ghost">▮ Terminal ⌘⇧J</span><span class="btn ghost">⋯</span></div></div>
+    <div class="scroll"><div class="col">
+     <div class="you">TestA5ReloadExecFailureCarriesOn fails one run in twenty on macOS. Find why and fix it, with a test that fails without the fix.<div class="meta">14:02</div></div>
+     <div class="work"><div class="h">▸ <b>Worked 3m 12s</b> · read 6 files · searched 2 · ran 4 commands · 1 subagent</div></div>
+     <div class="ag"><p>The test waits on <code>reloaded</code> with a fixed 2 s sleep, and under <code>-race</code> the exec sometimes takes longer, so the old server is still answering. I replaced the sleep with polling for the new build hash, and added a test that slows the exec down.</p></div>
+     <div class="diff"><div class="h"><b>internal/server/reload_test.go</b><span class="ok">+14</span><span class="bad">−3</span><span style="margin-left:auto" class="small">Open · Comment</span></div>
+      <div class="dl"><i>212</i>	srv.Reload()</div>
+      <div class="dl del"><i>213</i>-	time.Sleep(2 * time.Second)</div>
+      <div class="dl add"><i>213</i>+	waitFor(t, 10*time.Second, func() bool {</div>
+      <div class="dl add"><i>214</i>+		return c.Handshake().Build != oldBuild</div>
+      <div class="dl add"><i>215</i>+	})</div>
+      <div class="dl" style="color:var(--faint)"><i></i>  ⋯ 2 more hunks</div></div>
+     <div class="card todo"><div class="ttl" style="font-size:12.5px">Todo · 3 of 3</div>
+      <div class="d">✓ Reproduce with -count=40</div><div class="d">✓ Replace the sleep with a poll on the build hash</div><div class="d">✓ Add TestReloadSlowExec</div></div>
+     <div class="turnfoot"><span>3m 12s</span>·<span>$0.84</span>·<span>3 files ±21</span>·<span class="ck">◆ checkpoint</span><span style="margin-left:auto">⎘ Copy · ↶ Edit from here · ⑂ Fork from here</span></div>
+     <hr class="ck">
+    </div></div>
+    <div class="composer"><div class="cbox"><div class="txt ph">Ask Claude Code anything — / commands · $ skills · @ files and sessions · # pull requests</div>
+     <div class="cbar"><span class="cp">📎</span><span class="cp">Opus 5.5 ▾</span><span class="cp">effort high ▾</span><span class="cp">◇ Plan</span><span class="cp">🛡 Ask ▾</span><span class="send"><span class="small">42% of context</span><span class="ctx"></span><span class="sendb">↑</span></span></div></div>
+     <div class="hint"><span>⏎ send</span><span>⇧⏎ newline</span><span>⌘⇧J terminal</span><span style="margin-left:auto">claude 2.1.301 · session 7c1e…</span></div></div>
+   </div></div>
+  </div>
+ </div>
+ <div class="status"><span class="mode-b">CHAT</span><span><kbd>⏎</kbd> send</span><span><kbd>esc</kbd> stop</span><span><kbd>⌘⇧J</kbd> terminal</span><span><kbd>⌘D</kbd> split</span><span style="margin-left:auto">default · 5h ▰▱▱ 18% · 7d ▰▰▰ 87%</span><span class="pill p-blue">⚙ Settings</span><span>v0.2.4-dev</span></div>
+</div>
+</section>
+
+<!-- ======================================================= 3 WORKING -->
+<section class="board" id="b3">
+<h2>3 · While it works: steer, queue, stop</h2>
+<p class="note">Text <b>streams</b> in, and the running tool shows a spinner with its live output. A follow-up sent now is <b>queued</b> (⏎) or <b>steers</b> the running turn (⌘⏎); the default is set in Settings. The queue is kept by <b>the server</b>, so it survives the app closing and shows on every device. Each queued card can be edited, moved up or down, sent now or dropped. After <b>Stop</b> the queue pauses until you resume it. If the agent hasn't stopped within 10 s, Stop becomes <b>Force stop</b>.</p>
+<div class="win">
+ <div class="title"><div class="tl"><i></i><i></i><i></i></div><span class="wstab">1</span><span class="wsplus">+</span><div class="search">⌕ Search agents, branches, files, actions<kbd>⌘K</kbd></div><span class="pill p-out">⚑ 0 waiting</span><span class="pill p-blue">1 working</span></div>
+ <div class="body">
+  <div class="side"><h6>MACHINES</h6>
+   <div class="row"><span class="ic i-mac">▭</span><span class="n">local</span></div><div class="row ind1"><span class="ic i-ws">◈</span><span class="n">Workspace</span></div><div class="row ind2"><span class="ic i-fold">▤</span><span class="n">conch</span></div><div class="row ind3"><span class="ic i-agents">◉</span><span class="n">Agents</span></div>
+   <div class="row ind3" style="padding-left:78px"><span class="mark claude">✳</span><span class="n">Retry flaky pane test</span><span class="r"><span class="mode">💬</span><span class="pill p-green">done</span></span></div>
+   <div class="row ind3 sel" style="padding-left:78px"><span class="mark codex">⬡</span><span class="n">Review #424</span><span class="r"><span class="mode">💬</span><span class="pill p-blue">working · 2</span></span></div>
+  </div>
+  <div class="main"><div class="tabs"><div class="tab">✳ Retry flaky pane test</div><div class="tab on"><span class="mark codex">⬡</span>Review #424</div></div>
+   <div class="content"><div class="chat">
+    <div class="chead"><span class="mark codex">⬡</span><span class="t">Review #424</span><span class="small mono">conch/fix-token-limits</span><div class="r"><span class="pill p-blue"><span class="spin"></span> working 1m 04s</span><span class="btn ghost">▮ Terminal</span><span class="btn ghost">⋯</span></div></div>
+    <div class="scroll"><div class="col">
+     <div class="you">Review the token project limits in #424 and fix anything wrong.<div class="meta">14:20</div></div>
+     <div class="work"><div class="h">▾ <b>Working</b> · 1m 04s</div>
+      <div class="it"><span class="ok">✓</span>Read <span class="mono">internal/server/tokens.go</span></div>
+      <div class="it"><span class="ok">✓</span>Searched <span class="mono">tokenAllows</span> · 9 results</div>
+      <div class="it"><span class="spin"></span>Running <span class="mono">go test -race ./internal/server -run Token</span><span style="margin-left:auto" class="small">12s · output ▸</span></div>
+     </div>
+     <div class="ag"><p>One problem so far: a token limited to a project still reaches <code>pane.list</code> for every project, because <code>tokenReads</code> is checked before the project filter. Running the token tests before I change it, so</div>
+    </div></div>
+    <div class="queue">
+     <div class="small" style="color:var(--mute)">Queued · sent when this turn ends</div>
+     <div class="qi">1<span>Also check that <span class="mono">conch token -project</span> refuses a project that doesn't exist</span><span class="r">✎ ↑ ↓ ➤ now ✕</span></div>
+     <div class="qi">2<span>Then open the PR</span><span class="r">✎ ↑ ↓ ➤ now ✕</span></div>
+    </div>
+    <div class="composer"><div class="cbox"><div class="txt">and add a test for a revoked token too</div>
+     <div class="cbar"><span class="cp">📎</span><span class="cp">gpt-5.5-codex ▾</span><span class="cp">effort medium ▾</span><span class="cp">🛡 Auto ▾</span><span class="send"><span class="small">⏎ Queue · ⌘⏎ Steer</span><span class="ctx" style="background:conic-gradient(var(--blue) 0 23%,#e5e5ea 0)"></span><span class="stopb"><i></i></span></span></div></div>
+     <div class="hint"><span>esc stop</span><span>⌘⏎ steer: tell it now, inside this turn</span></div></div>
+   </div></div></div>
+ </div>
+ <div class="callout" style="left:1120px;top:520px;width:290px"><b>Stop → Force stop</b>Stop sends the agent's own interrupt (<span class="mono">turn/interrupt</span>, Claude Code's interrupt, ACP <span class="mono">session/cancel</span>). After 10 s with no answer the button says <b>Force stop</b>, which ends the agent's process. The conversation is kept and resumes on the next message.</div>
+ <div class="callout" style="left:340px;top:560px;width:280px"><b>Steer where the agent can't</b>An ACP agent with no steering only offers ⏎ Queue. Steering never silently turns into a stop and restart.</div>
+</div>
+</section>
+
+<!-- ======================================================= 4 NEEDS YOU -->
+<section class="board" id="b4">
+<h2>4 · Needs you: approvals and questions</h2>
+<p class="note">An <b>approval</b> is a card in the conversation and stays pinned above the composer until it is answered: Allow once, Always allow (the rule is shown, e.g. <span class="mono">Bash(go test:*)</span>), Deny, or <b>Deny and say why</b>, where typing in the composer sends your text back as the reason. A <b>question</b> (AskUserQuestion, Codex's request for input) opens a panel in place of the composer, with tabs for multi-question asks, options and free text. Answers are <b>first-wins across devices</b>: the card then says where it was answered. The tree, the ⚑ pill and notifications count it as waiting, as they do now.</p>
+<div class="win">
+ <div class="title"><div class="tl"><i></i><i></i><i></i></div><span class="wstab">1</span><span class="wsplus">+</span><div class="search">⌕ Search agents, branches, files, actions<kbd>⌘K</kbd></div><span class="pill p-amber">⚑ 2 need you</span></div>
+ <div class="body">
+  <div class="side"><h6>MACHINES</h6>
+   <div class="row"><span class="ic i-mac">▭</span><span class="n">local</span><span class="r"><span class="pill p-amber">2</span></span></div><div class="row ind1"><span class="ic i-ws">◈</span><span class="n">Workspace</span></div><div class="row ind2"><span class="ic i-fold">▤</span><span class="n">conch</span></div><div class="row ind3"><span class="ic i-agents">◉</span><span class="n">Agents</span></div>
+   <div class="row ind3 sel" style="padding-left:78px"><span class="mark claude">✳</span><span class="n">Retry flaky pane test</span><span class="r"><span class="mode">💬</span><span class="pill p-amb2">approve</span></span></div>
+   <div class="row ind3" style="padding-left:78px"><span class="mark codex">⬡</span><span class="n">Review #424</span><span class="r"><span class="mode">💬</span><span class="pill p-amb2">question</span></span></div>
+  </div>
+  <div class="main"><div class="tabs"><div class="tab on"><span class="mark claude">✳</span>Retry flaky pane test</div><div class="tab">⬡ Review #424</div></div>
+   <div class="content">
+   <div class="chat">
+    <div class="chead"><span class="mark claude">✳</span><span class="t">Retry flaky pane test</span><div class="r"><span class="pill p-amb2">⚑ waiting for approval</span></div></div>
+    <div class="scroll"><div class="col">
+     <div class="ag"><p>The fix passes once. Let me run it forty times under the race detector to be sure.</p></div>
+     <div class="card need"><div class="ttl">🛡 Run a command?</div>
+      <div class="mono" style="background:#f6f6f8;border-radius:6px;padding:7px 9px;margin-top:8px">go test -race -count=40 -run TestA5Reload ./internal/server/</div>
+      <div class="sub" style="margin-top:6px">Why it asks: <span class="mono">Bash</span> isn't in this project's allow list · Ask mode</div>
+      <div class="opts"><span class="btn pri">Allow once ⏎</span><span class="btn">Always allow <span class="mono">Bash(go test:*)</span></span><span class="btn">Deny</span><span class="btn ghost">Deny and say why…</span></div></div>
+     <div class="card" style="opacity:.75"><div class="ttl" style="font-weight:500">🛡 Edit <span class="mono">internal/server/reload_test.go</span><span class="pill p-green" style="margin-left:auto">Allowed · on iPhone · 14:05</span></div></div>
+    </div></div>
+    <div class="composer"><div class="cbox"><div class="txt ph">Type to deny with a reason, or answer the card above</div><div class="cbar"><span class="cp">📎</span><span class="cp">Opus 5.5 ▾</span><span class="cp">🛡 Ask ▾</span><span class="send"><span class="sendb">↑</span></span></div></div></div>
+   </div>
+   <div class="rp"><div class="rh"><span class="mark codex">⬡</span><b>Review #424</b><span class="pill p-amb2" style="margin-left:auto">question 1 of 2</span></div>
+    <div style="padding:16px;display:flex;flex-direction:column;gap:12px;flex:1">
+     <div class="seg" style="align-self:flex-start"><span class="on">Scope</span><span>Revoked tokens</span></div>
+     <div style="font-weight:600;font-size:14px">Should a project-limited token see panes that have no project (machine-level CLI panes)?</div>
+     <div class="radio on"><span class="o"></span><div><b>No — only its projects' panes</b><div class="small">Safer. A token for one project can't see your shells.</div></div></div>
+     <div class="radio"><span class="o"></span><div><b>Yes — read-only</b><div class="small">The phone's agent list would show them.</div></div></div>
+     <div class="radio"><span class="o"></span><div><b>Something else…</b><div class="small">type your own answer</div></div></div>
+     <div style="display:flex;gap:8px;margin-top:auto"><span class="btn ghost">Skip</span><span class="btn" style="margin-left:auto">Next ›</span><span class="btn pri">Answer all</span></div>
+     <div class="small">This split shows the question panel; in its own tab it sits in place of the composer.</div>
+    </div></div>
+   </div></div>
+ </div>
+</div>
+</section>
+
+<!-- ======================================================= 5 PLAN -->
+<section class="board" id="b5">
+<h2>5 · Plan mode</h2>
+<p class="note">With <b>◇ Plan</b> on, the agent only plans. Its plan arrives as a <b>proposed plan card</b> in markdown. <b>Build it</b> turns plan mode off and asks which permission level to build with. <b>Keep planning</b> leaves the card and focuses the composer for changes. Plan mode is offered only for agents whose protocol has a plan (Claude Code, Codex); others hide the pill instead of faking it. A plan's todo list becomes the live todo card once building starts.</p>
+<div class="win">
+ <div class="title"><div class="tl"><i></i><i></i><i></i></div><span class="wstab">1</span><span class="wsplus">+</span><div class="search">⌕ Search agents, branches, files, actions<kbd>⌘K</kbd></div></div>
+ <div class="body">
+  <div class="main"><div class="tabs"><div class="tab on"><span class="mark claude">✳</span>Chat attachments v2</div></div>
+   <div class="content"><div class="chat">
+    <div class="chead"><span class="mark claude">✳</span><span class="t">Chat attachments v2</span><span class="pill p-purple">◇ plan mode</span><div class="r"><span class="pill p-amb2">⚑ plan ready</span></div></div>
+    <div class="scroll"><div class="col">
+     <div class="you">Plan: pastes over 32 KB become an attachment instead of text in the prompt.</div>
+     <div class="work"><div class="h">▸ <b>Explored 41s</b> · read 5 files · searched 3</div></div>
+     <div class="card" style="border-color:#cdbdf3;padding:0;overflow:hidden">
+      <div style="background:#f6f2fe;padding:10px 14px;display:flex;gap:8px;align-items:center"><b>◇ Proposed plan</b><span class="small">4 steps · touches ConchKit and the server</span><span style="margin-left:auto" class="small">⎘ Copy · ↗ Open as file</span></div>
+      <div style="padding:10px 16px;line-height:1.55">
+       <b>1. ConchKit</b> — <code>ChatAttach.pasteLimit = 32 KiB</code>; over it, a paste becomes a <code>ChatAttachment(kind: .text)</code> named <code>paste-1.txt</code>.<br>
+       <b>2. Composer</b> — a chip shows "pasted 48 KB as paste-1.txt", with ⤺ to put it back as text.<br>
+       <b>3. Server</b> — nothing new: <code>agent.attach</code> already gives the folder.<br>
+       <b>4. Tests</b> — exactly 32 KiB stays text; 32 KiB + 1 becomes a file; an empty paste; a paste into a remote machine's chat.
+      </div>
+      <div style="border-top:1px solid var(--line);padding:10px 14px;display:flex;gap:8px;align-items:center">
+       <span class="btn pri">Build it ▾</span><span class="btn">Keep planning</span><span class="small" style="margin-left:auto">Build it asks: Ask · Accept edits · Auto</span></div>
+     </div>
+    </div></div>
+    <div class="composer"><div class="cbox"><div class="txt ph">Suggest changes to the plan…</div><div class="cbar"><span class="cp">📎</span><span class="cp">Opus 5.5 ▾</span><span class="cp">effort high ▾</span><span class="cp on">◇ Plan</span><span class="cp">🛡 Ask ▾</span><span class="send"><span class="sendb">↑</span></span></div></div></div>
+   </div>
+   <div class="menu" style="left:370px;top:462px;width:250px"><div class="lab">BUILD WITH</div><div class="mi">🛡 Ask for each change</div><div class="mi on">✎ Accept edits, ask for commands</div><div class="mi">⚡ Auto</div></div>
+   </div></div>
+ </div>
+</div>
+</section>
+
+<!-- ======================================================= 6 REVIEW REWIND -->
+<section class="board" id="b6">
+<h2>6 · Review, comment, rewind, fork</h2>
+<p class="note"><b>± Changes</b> opens the existing git tab as a split, showing this turn's changes, uncommitted work or the whole branch. Selecting lines and pressing <b>Comment</b> puts a chip in the composer, sent as context with the next message. Hovering any of your messages offers <b>Edit from here</b> (rewind the conversation, and choose whether to put the files back from that turn's checkpoint) and <b>Fork from here</b> (a new chat session on a new branch, starting from that point). Both are refused <b>before anything is touched</b> if the agent can't rewind its own conversation.</p>
+<div class="win">
+ <div class="title"><div class="tl"><i></i><i></i><i></i></div><span class="wstab">1</span><span class="wsplus">+</span><div class="search">⌕ Search agents, branches, files, actions<kbd>⌘K</kbd></div></div>
+ <div class="body">
+  <div class="main"><div class="tabs"><div class="tab on"><span class="mark claude">✳</span>Retry flaky pane test</div></div>
+   <div class="content"><div class="chat">
+    <div class="chead"><span class="mark claude">✳</span><span class="t">Retry flaky pane test</span><div class="r"><span class="btn ghost">⑂ Fork</span><span class="btn" style="background:#eef1f7">± Changes 3</span></div></div>
+    <div class="scroll"><div class="col">
+     <div class="you" style="position:relative;outline:2px solid #c9d8f6">TestA5ReloadExecFailureCarriesOn fails one run in twenty on macOS. Find why and fix it.<div class="meta">14:02</div>
+      </div>
+     <div style="align-self:flex-end;display:flex;gap:6px;margin-top:-8px"><span class="btn">↶ Edit from here</span><span class="btn">⑂ Fork from here</span><span class="btn ghost">⎘ Copy</span></div>
+     <div class="work"><div class="h">▸ <b>Worked 3m 12s</b> · read 6 files · ran 4 commands</div></div>
+     <div class="turnfoot"><span>3m 12s · $0.84 · 3 files ±21</span><span class="ck">◆ checkpoint 14:05</span></div>
+     <div class="you">Use the handshake's build, not the pid.<div class="meta">14:09</div></div>
+     <div class="turnfoot"><span>48s · $0.21 · 1 file ±4</span><span class="ck">◆ checkpoint 14:10</span></div>
+    </div></div>
+    <div class="composer"><div class="cbox"><div class="chips"><span class="chip">💬 reload_test.go:213–215 — "10 s is long; 5 s is enough here"</span><span class="chip">📄 paste-1.txt · 48 KB</span></div><div class="txt">Shorten the wait and keep the test under a second when it passes.</div><div class="cbar"><span class="cp">📎</span><span class="cp">Opus 5.5 ▾</span><span class="cp">🛡 Ask ▾</span><span class="send"><span class="sendb">↑</span></span></div></div></div>
+   </div>
+   <div class="rp" style="width:520px"><div class="rh"><b>Changes</b><span class="seg" style="margin-left:8px"><span class="on">This turn</span><span>Uncommitted</span><span>Branch</span></span><span class="small" style="margin-left:auto">3 files</span></div>
+    <div style="padding:10px;display:flex;flex-direction:column;gap:8px">
+     <div class="diff"><div class="h"><b>reload_test.go</b><span class="ok">+14</span><span class="bad">−3</span></div>
+      <div class="dl"><i>212</i>	srv.Reload()</div><div class="dl del"><i>213</i>-	time.Sleep(2 * time.Second)</div>
+      <div class="dl add hl"><i>213</i>+	waitFor(t, 10*time.Second, func() bool {</div><div class="dl add hl"><i>214</i>+		return c.Handshake().Build != oldBuild</div><div class="dl add hl"><i>215</i>+	})</div>
+      <div style="padding:8px 11px;background:#f6f9ff;border-top:1px solid #d9e4fa;font-family:-apple-system,sans-serif"><div class="small">Comment on 213–215</div><div style="border:1px solid var(--line);border-radius:6px;padding:5px 7px;margin:5px 0;background:#fff">10 s is long; 5 s is enough here</div><span class="btn pri">Add to message</span> <span class="btn ghost">Cancel</span></div></div>
+     <div class="diff"><div class="h"><b>reload.go</b><span class="ok">+3</span><span class="bad">−1</span></div></div>
+     <div class="diff"><div class="h"><b>helpers_test.go</b><span class="ok">+4</span></div></div>
+    </div></div>
+   </div></div>
+ </div>
+ <div class="dim" style="right:520px"></div>
+ <div class="sheet" style="left:470px;top:330px;width:500px"><div style="font-weight:700;font-size:15px">Edit from here?</div>
+  <div class="small" style="margin:4px 0 6px">The conversation goes back to before "TestA5ReloadExecFailureCarriesOn fails…" and your message is put back in the composer to change. 2 later turns are dropped from the agent's context (kept in this chat's history, dimmed).</div>
+  <div class="radio on"><span class="o"></span><div><b>Revert and keep my files</b><div class="small">Only the conversation goes back</div></div></div>
+  <div class="radio"><span class="o"></span><div><b>Revert files too</b><div class="small">Puts 4 files back to checkpoint 14:02. Uncommitted changes made since are saved first as <span class="mono">refs/conch/stash/…</span></div></div></div>
+  <div style="display:flex;gap:8px;margin-top:14px;justify-content:flex-end"><span class="btn">Cancel</span><span class="btn pri">Edit from here</span></div></div>
+</div>
+</section>
+
+<!-- ======================================================= 7 TERMINAL MODE -->
+<section class="board" id="b7">
+<h2>7 · A terminal session, with its chat beside it</h2>
+<p class="note">A Terminal session is the agent's own interface, as now. <b>⌘⇧J</b> flips the pane between the terminal and the <b>same chat view</b>, which reads the transcript: messages, tools and diffs render the same way. Sending types into the agent, and approvals and questions are answered with its own keys (arrows and Enter, <b>never</b> pasted text, and Stop never sends a second Esc to Claude Code or Codex). What only a protocol can do — steer, rewind, fork, plan pill — shows as unavailable with <b>Continue as Chat</b>, which resumes the same session in Chat. A Chat session's <b>▮ Terminal</b> shows its log pane, the way <span class="mono">conch acp</span> draws one today.</p>
+<div class="win">
+ <div class="title"><div class="tl"><i></i><i></i><i></i></div><span class="wstab">1</span><span class="wsplus">+</span><div class="search">⌕ Search agents, branches, files, actions<kbd>⌘K</kbd></div></div>
+ <div class="body">
+  <div class="main"><div class="tabs"><div class="tab on"><span class="mark gem">✦</span>docs pass</div></div>
+   <div class="content">
+    <div style="flex:1;display:flex;flex-direction:column;min-width:0">
+     <div class="chead"><span class="mark gem">✦</span><span class="t">docs pass</span><span class="mode">▮ terminal</span><div class="r"><span class="seg"><span class="on">Terminal</span><span>Chat ⌘⇧J</span></span><span class="btn">💬 Continue as Chat</span></div></div>
+     <div class="term">  ✦ Gemini CLI  v0.21.0
+
+ &gt; Tighten the Sessions page: one table per agent, no repeats.
+
+ ✦ Reading web/src/app/docs/sessions/page.mdx
+ ✦ I'll merge the two resume tables into one.
+
+ ╭──────────────────────────────────────────────────────╮
+ │ Apply this change?                                   │
+ │                                                      │
+ │ ● 1. Yes, allow once                                 │
+ │   2. Yes, allow always                               │
+ │   3. No, suggest changes (esc)                       │
+ ╰──────────────────────────────────────────────────────╯
+
+ ~/workspace/conch (master*)            gemini-3-pro  98% context left</div>
+    </div>
+    <div class="rp" style="width:470px"><div class="rh"><b>Chat</b><span class="small">from its transcript</span><span class="small" style="margin-left:auto">⌘⇧J to fill the pane</span></div>
+     <div style="padding:14px;display:flex;flex-direction:column;gap:10px;flex:1">
+      <div class="you" style="max-width:92%">Tighten the Sessions page: one table per agent, no repeats.</div>
+      <div class="work"><div class="h">▸ <b>Worked</b> · read 1 file</div></div>
+      <div class="ag">I'll merge the two resume tables into one.</div>
+      <div class="card need"><div class="ttl">🛡 Apply this change?</div><div class="sub mono">web/src/app/docs/sessions/page.mdx · +12 −30</div>
+       <div class="opts"><span class="btn pri">Yes, allow once</span><span class="btn">Allow always</span><span class="btn">No…</span></div><div class="small" style="margin-top:6px">answered with ↓ and ⏎ in its terminal</div></div>
+      <div class="card" style="background:#fafafa"><div class="small"><b style="color:var(--text)">Not in a terminal session:</b> steer · rewind · fork · plan · model switch mid-turn.<br><a style="color:var(--blue)">Continue as Chat</a> resumes this Gemini session over ACP.</div></div>
+      <div class="cbox" style="margin-top:auto;width:100%"><div class="txt ph">Typed into its terminal ⏎</div><div class="cbar"><span class="cp">📎</span><span class="send"><span class="stopb"><i></i></span></span></div></div>
+     </div></div>
+   </div></div>
+ </div>
+</div>
+</section>
+
+<!-- ======================================================= 8 MENUS + EDGES -->
+<section class="board" id="b8">
+<h2>8 · Composer menus, and when it can't</h2>
+<p class="note"><b>/</b> lists the agent's own commands and conch's (/compact, /clear, /model, /handoff). <b>$</b> lists skills, <b>@</b> files plus other sessions, whose summary is sent along, and <b>#</b> pull requests. A paste over 32 KB becomes a file chip. Every failure says what happened and what to do, and an older remote never gets a half-working chat.</p>
+<div class="win" style="height:760px">
+ <div class="title"><div class="tl"><i></i><i></i><i></i></div><span style="font-weight:600;margin-left:8px">Menus and edge states</span></div>
+ <div class="edge">
+  <div class="ebox" style="position:relative;height:300px"><h4>/ COMMANDS</h4>
+   <div class="menu" style="position:static;box-shadow:none;width:100%">
+    <div class="mi on"><span class="mono">/compact</span><span>summarise and free context</span><span class="k">conch</span></div>
+    <div class="mi"><span class="mono">/clear</span><span>new conversation, same tab</span><span class="k">conch</span></div>
+    <div class="mi"><span class="mono">/model</span><span>Opus 5.5 · Sonnet 5.5 · Haiku 5.5</span><span class="k">conch</span></div>
+    <div class="mi"><span class="mono">/handoff</span><span>continue with another agent</span><span class="k">conch</span></div>
+    <div class="sep"></div>
+    <div class="mi"><span class="mono">/review</span><span>review the branch</span><span class="k">Claude Code</span></div>
+    <div class="mi"><span class="mono">/conch-ship</span><span>test, push, PR, CI</span><span class="k">skill</span></div>
+   </div></div>
+  <div class="ebox" style="height:300px"><h4>@ FILES AND SESSIONS · # PULL REQUESTS</h4>
+   <div class="menu" style="position:static;box-shadow:none;width:100%">
+    <div class="lab">FILES</div><div class="mi on">📄 internal/server/tokens.go</div><div class="mi">📄 internal/server/tokens_test.go</div>
+    <div class="lab">SESSIONS</div><div class="mi"><span class="mark codex">⬡</span>Review #424 <span class="k">its summary is sent</span></div>
+    <div class="lab">PULL REQUESTS</div><div class="mi">#424 Token project limits <span class="k">open · CI ✓</span></div></div></div>
+  <div class="ebox"><h4>SIGN-IN NEEDED</h4><div class="card"><div class="ttl">✳ Claude Code isn't signed in on <b>local</b></div><div class="sub">The chat uses your own <span class="mono">claude</span> login, the same one the terminal uses.</div><div class="opts"><span class="btn pri">Sign in (opens its terminal)</span><span class="btn">Open in Terminal instead</span></div></div></div>
+  <div class="ebox"><h4>OLDER CONCH ON A MACHINE</h4><div class="card"><div class="ttl">busybox runs conch 0.2.2</div><div class="sub">Chat sessions need <span class="mono">chat.v1</span>. Terminal sessions work as before.</div><div class="opts"><span class="btn pri">Upgrade conch on busybox</span><span class="btn">Start in Terminal</span></div></div></div>
+  <div class="ebox"><h4>THE AGENT ENDED</h4><div class="card" style="border-color:#f1c3bf"><div class="ttl" style="color:var(--red)">⨯ Codex exited (status 1) during the turn</div><div class="mono small" style="margin-top:6px;background:#fbf6f6;padding:6px;border-radius:6px">error: rate limited — try again in 14m</div><div class="opts"><span class="btn pri">Resume</span><span class="btn">Switch account ▾</span><span class="btn ghost">Show its log</span></div><div class="small" style="margin-top:6px">Open tool calls are marked "ended with the agent", never left spinning.</div></div></div>
+  <div class="ebox"><h4>WHAT AN ACP AGENT LACKS</h4><div class="card"><div class="ttl">✦ Gemini CLI · Chat</div><div class="sub">Shown off, not hidden: <s>Steer</s> · <s>Edit from here</s> · <s>Fork from here</s> · <s>Plan</s>. Each says "Gemini CLI's protocol has no rewind".</div><div class="opts"><span class="cp">⏎ Queue</span><span class="cp">🛡 Ask ▾</span><span class="cp">gemini-3-pro ▾</span></div></div></div>
+ </div>
+</div>
+</section>
+
+</div><script>if(location.hash){document.querySelectorAll("section.board").forEach(s=>{if("#"+s.id!==location.hash)s.style.display="none"})}</script></body></html>

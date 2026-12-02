@@ -14,6 +14,27 @@ import (
 	"github.com/Amitgb14/conch/internal/proto"
 )
 
+// attachTo posts data to /api/attach with the query given: a project, a
+// machine, or neither (home), with no pane.
+func (p *fakePhone) attachTo(q url.Values, data []byte, out *AttachResponse) (int, *APIError) {
+	p.t.Helper()
+	req, err := http.NewRequest("POST", p.base+"/api/attach?"+q.Encode(), bytes.NewReader(data))
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	req.AddCookie(&http.Cookie{Name: CookieName, Value: p.token})
+	if p.csrf != "" {
+		req.Header.Set(CSRFHeader, p.csrf)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(res.Body)
+	return res.StatusCode, decodeResult(p.t, res.StatusCode, b, out)
+}
+
 // attachFile posts data to /api/attach as the app does: the file as the
 // body, the pane and its name in the query.
 func (p *fakePhone) attachFile(pane, name string, data []byte, out *AttachResponse) (int, *APIError) {
@@ -351,7 +372,6 @@ func TestAttachRefusals(t *testing.T) {
 		status     int
 		code       string
 	}{
-		{"", "a.txt", 400, CodeBadRequest},
 		{term, "", 400, CodeBadRequest},
 		{term, "   ", 400, CodeBadRequest},
 		{"local:", "a.txt", 400, CodeBadRequest},

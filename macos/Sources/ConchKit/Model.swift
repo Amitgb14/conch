@@ -684,7 +684,7 @@ extension Snapshot {
             let pk = key(machine, pr.id)
             let tui = "p:" + (machine == "local" ? pr.id : "\(machine)~\(pr.id)") // the TUI's projectNodeID
             let mine = shown.filter { $0.projectID == pr.id }
-            let agentPanes = mine.filter { $0.agent != nil }, terminalPanes = mine.filter { $0.agent == nil }
+            let agentPanes = mine.filter(\.isAgentPane), terminalPanes = mine.filter { !$0.isAgentPane }
             let agents = paneForest(agentPanes, machine)
             let terminals = paneForest(terminalPanes, machine)
             let all = allBranches.contains(pk)
@@ -860,9 +860,9 @@ extension Snapshot {
     /// with nothing in it, not even an empty folder, is left out.
     func cliSections(loose: [PaneInfo], idle: [SavedHost], saved: Set<String>, machine: String, ws: Workspace?, shown: [PaneInfo],
                      folders: [String: [Folder]], teams: [AgentTeam] = []) -> [TreeNode] {
-        let agents = loose.filter { $0.agent != nil }
-        let ssh = loose.filter { $0.agent == nil && $0.isSSH }
-        let terms = loose.filter { $0.agent == nil && !$0.isSSH }
+        let agents = loose.filter(\.isAgentPane)
+        let ssh = loose.filter { !$0.isAgentPane && $0.isSSH }
+        let terms = loose.filter { !$0.isAgentPane && !$0.isSSH }
         func listed(_ sec: FolderSection) -> [Folder] {
             let k = folderKey(machine: machine, section: sec)
             return (folders[k] ?? []).filter { ws?.shows(folder: $0, key: k, panes: shown) ?? true }
@@ -1013,7 +1013,7 @@ extension Snapshot {
 
     func paneNode(_ p: PaneInfo, _ machine: String) -> TreeNode {
         let k = key(machine, p.id)
-        let kind: NodeKind = p.agent == nil ? .terminal(k) : .agent(k)
+        let kind: NodeKind = p.isAgentPane ? .agent(k) : .terminal(k)
         var badge = ""
         switch p.agent?.state {
         case .working: badge = "working"

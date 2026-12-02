@@ -2,6 +2,7 @@ import AppKit
 import ConchKit
 import ImageIO
 import SwiftUI
+import WebKit
 import UniformTypeIdentifiers
 
 /// An agent's conversation, read from what it saves (agent.chat), kept up
@@ -379,7 +380,9 @@ final class ChatModel: ObservableObject {
         picker = p
     }
 
-    enum PickerKey { case up, down, choose, close }
+    /// left, right and submit are Agent Chat's (a question's tabs, ⌘⏎),
+    /// passed on only while the composer is empty.
+    enum PickerKey { case up, down, choose, close, left, right, submit, editLast }
 
     /// A key while the picker is open; false when it is not, for the
     /// text to take.
@@ -392,6 +395,7 @@ final class ChatModel: ObservableObject {
         case .choose:
             guard p.items.indices.contains(p.selected) else { picker = nil; return true }
             choose(p.items[p.selected])
+        case .left, .right, .submit, .editLast: return false
         }
         return true
     }
@@ -1296,12 +1300,40 @@ struct CodeBlock: View {
     let language: String
     let code: String
     @State private var copied = false
+    @State private var unfolded = false
+    /// A Mermaid block: drawn, or its code.
+    @State private var drawn = true
+    @State private var large = false
+    @Environment(\.colorScheme) private var scheme
+
+    /// The code coloured as the editor colours it, by the fence's language.
+    func coloured(_ s: String) -> AttributedString {
+        let lang = CodeLanguage(fence: language)
+        let ns = NSMutableAttributedString(string: s)
+        for (range, token) in highlight(s, lang) where NSMaxRange(range) <= ns.length {
+            let c: Color
+            switch token {
+            case .comment: c = Theme.muted
+            case .string: c = Theme.ok
+            case .number: c = Theme.warn
+            case .keyword: c = Theme.work
+            case .heading: c = Theme.accent
+            }
+            ns.addAttribute(.foregroundColor, value: NSColor(c), range: range)
+        }
+        return (try? AttributedString(ns, including: \.appKit)) ?? AttributedString(s)
+    }
 
     var body: some View {
         let _ = look
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(language.isEmpty ? "code" : language).font(.ui(size: 10.5, design: .monospaced)).foregroundStyle(Theme.muted)
+                if chatIsDiagram(language) {
+                    Picker("", selection: $drawn) { Text("Diagram").tag(true); Text("Code").tag(false) }
+                        .pickerStyle(.segmented).labelsHidden().fixedSize().controlSize(.mini)
+                    if drawn { Button("Larger") { large = true }.buttonStyle(.link).font(.ui(size: 10.5)) }
+                }
                 Spacer()
                 Button {
                     NSPasteboard.general.clearContents()
@@ -1315,10 +1347,34 @@ struct CodeBlock: View {
             }
             .padding(.horizontal, 10).padding(.vertical, 4)
             Rectangle().fill(Theme.line).frame(height: 1)
+            if chatIsDiagram(language) && drawn {
+                DiagramBox(html: chatDiagramHTML(code, dark: scheme == .dark)).frame(height: 320)
+            } else {
+            let fold = codeFold(code)
             ScrollView(.horizontal) {
-                Text(code).font(.ui(size: 12, design: .monospaced)).foregroundStyle(Theme.text)
+                Text(coloured(unfolded ? code : fold.shown)).font(.ui(size: 12, design: .monospaced)).foregroundStyle(Theme.text)
                     .textSelection(.enabled).padding(10)
             }
+            if fold.hidden > 0 {
+                Rectangle().fill(Theme.line).frame(height: 1)
+                Button(unfolded ? "Show Less" : "Show \(fold.hidden) More Line\(fold.hidden == 1 ? "" : "s")") { unfolded.toggle() }
+                    .buttonStyle(.plain).font(.ui(size: 11)).foregroundStyle(Theme.text2)
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+            }
+            }
+        }
+        .sheet(isPresented: $large) {
+            VStack(spacing: 0) {
+                HStack {
+                    Text("Diagram").font(.ui(size: 13)).foregroundStyle(Theme.text)
+                    Spacer()
+                    Button("Close") { large = false }.keyboardShortcut(.cancelAction)
+                }
+                .padding(12)
+                DiagramBox(html: chatDiagramHTML(code, dark: scheme == .dark))
+            }
+            .frame(minWidth: 900, idealWidth: 1100, minHeight: 600, idealHeight: 800)
+            .background(Theme.window).noFocusRings()
         }
         .background(RoundedRectangle(cornerRadius: Theme.style == .jetbrains ? 4 : 7).fill(Theme.well))
         .overlay(RoundedRectangle(cornerRadius: Theme.style == .jetbrains ? 4 : 7).stroke(Theme.line))
@@ -1428,6 +1484,9 @@ struct ChatInput: NSViewRepresentable {
     var onPicker: (ChatModel.PickerKey) -> Bool = { _ in false }
     var onPasteFiles: ([URL]) -> Void = { _ in }
     var onPasteImage: (Data) -> Void = { _ in }
+    /// Pasted text, before it goes in: true when it was taken some other
+    /// way (Agent Chat makes a long paste a file).
+    var onPasteText: (String) -> Bool = { _ in false }
     /// The text view, once made: for the @ button to put the keyboard in it.
     var onMake: (NSTextView) -> Void = { _ in }
 
@@ -1503,7 +1562,12 @@ struct ChatInput: NSViewRepresentable {
                 case #selector(NSResponder.moveDown(_:)): if parent.onPicker(.down) { return true }
                 case #selector(NSResponder.insertTab(_:)): if parent.onPicker(.choose) { return true }
                 case #selector(NSResponder.insertNewline(_:)):
+                    if NSEvent.modifierFlags.contains(.command), tv.string.isEmpty, parent.onPicker(.submit) { return true }
                     if !NSEvent.modifierFlags.contains(.shift), parent.onPicker(.choose) { return true }
+                case #selector(NSResponder.moveLeft(_:)): if tv.string.isEmpty, parent.onPicker(.left) { return true }
+                case #selector(NSResponder.moveRight(_:)): if tv.string.isEmpty, parent.onPicker(.right) { return true }
+                // ⌘↑ in an empty box: the last message, to edit.
+                case #selector(NSResponder.moveToBeginningOfDocument(_:)): if tv.string.isEmpty, parent.onPicker(.editLast) { return true }
                 default: break
                 }
             }
@@ -1534,6 +1598,7 @@ struct ChatInput: NSViewRepresentable {
                 parent.onPasteImage(png)
                 return true
             }
+            if let text = pb.string(forType: .string), parent.onPasteText(text) { return true }
             return false
         }
 
@@ -1560,4 +1625,17 @@ extension NSTextView {
         get { (value(forKey: "placeholderString") as? String) ?? "" }
         set { setValue(newValue, forKey: "placeholderString") }
     }
+}
+
+/// A diagram's page in a web view of its own, pinch to zoom.
+struct DiagramBox: NSViewRepresentable {
+    let html: String
+    func makeNSView(context: Context) -> WKWebView {
+        let w = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        w.setValue(false, forKey: "drawsBackground")
+        w.allowsMagnification = true
+        w.loadHTMLString(html, baseURL: URL(string: "https://localhost/"))
+        return w
+    }
+    func updateNSView(_ w: WKWebView, context: Context) {}
 }

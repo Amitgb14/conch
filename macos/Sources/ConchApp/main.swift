@@ -75,7 +75,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        var drafts = ChatDrafts()
+        drafts.prune() // chats' half-written messages, a month at most
         NSApp.setActivationPolicy(.regular)
+        #if DEBUG
+        ChatDrive.start(store)
+        #endif
         NSApp.appearance = NSAppearance(named: store.theme.light ? .aqua : .darkAqua)
         buildMenu()
 
@@ -416,6 +421,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item("Search…", "k", .command, "palette"),
             item("Go to File…", "p", .command, "goToFile"),
             item("Search in Files…", "f", [.command, .shift], "searchFiles"),
+            item("Find in Chats…", "f", [.command, .shift, .option], "findInChats"),
             item("Edit with Agent…", "i", .command, "editWithAgent"),
             item("Sidebar", "0", .command, "focusSidebar"),
             item("Next Agent Waiting", ".", .command, "nextWaiting"),
@@ -451,6 +457,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // layouts.
         let bench = NSMenu(title: "Workbench")
         bench.addItem(item("Open Workbench", "b", [.command, .option], "workbench"))
+        bench.addItem(item("Chat or Terminal", "j", [.command, .shift], "chatTerminal"))
         bench.addItem(.separator())
         for (n, l) in BenchLayout.allCases.enumerated() {
             let m = item(l.label + " Layout", "\(n + 1)", [.command, .option], "bench:" + l.rawValue)
@@ -631,6 +638,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case "cycleWindowsBack": cycleWindows(back: true)
         case "settings": self.store.command(cmd)
         case "palette": store.paletteOpen.toggle()
+        case "findInChats": store.chatSearchOpen.toggle()
         case let t where t.hasPrefix("tab"):
             if let n = Int(t.dropFirst(3)) {
                 store.layout.select(n - 1)
@@ -664,6 +672,11 @@ signal(SIGPIPE, SIG_IGN)
 forgetLaunchingPane()
 
 let app = NSApplication.shared
+#if DEBUG
+if let i = CommandLine.arguments.firstIndex(of: "--render-chat"), i + 1 < CommandLine.arguments.count {
+    MainActor.assumeIsolated { RenderChat.run(CommandLine.arguments[i + 1]) }
+}
+#endif
 let delegate = MainActor.assumeIsolated { AppDelegate() }
 app.delegate = delegate
 app.run()

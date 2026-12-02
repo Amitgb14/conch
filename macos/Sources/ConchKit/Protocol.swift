@@ -89,6 +89,14 @@ public struct AgentStatus: Decodable, Equatable, Sendable {
     /// an older server.
     public var background: Int?
     public var jobs: [BackgroundJob]?
+    /// The conversation it is in, once it has said: what Continue as Chat
+    /// and Continue in Terminal resume (#428).
+    public var sessionID: String?
+
+    enum CodingKeys: String, CodingKey {
+        case name, state, message, failed, since, tokens, subagents, background, jobs
+        case sessionID = "session_id"
+    }
 
     public init(name: String, state: AgentState, message: String? = nil, failed: Bool? = nil, since: Date? = nil,
                 tokens: Tokens? = nil) {
@@ -155,11 +163,23 @@ public struct PaneInfo: Decodable, Identifiable, Equatable, Sendable {
     /// The agent its conversation was switched from, and what crossed
     /// (agent.switch.v1), for the banner with Switch back.
     public var switchedFrom: SwitchOrigin?
+    /// The chat answering the same question as this one (chat.ask.v1):
+    /// the two shown side by side, one kept.
+    public var chatRace: ChatRace?
+    /// A Chat session (chat.v1): its program is `conch chat`, and the app
+    /// draws it as a chat, its terminal a key away.
+    public var chat: Bool?
+
+    /// An agent's pane: one detected, or a Chat session, which is an
+    /// agent's from its start — before its agent is seen, as when a new
+    /// one starts or a switch puts another in.
+    public var isAgentPane: Bool { agent != nil || chat == true }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, cwd, cols, rows, state, agent, title, branch, alert, pid, command, created, monitor, listening, team, account, replaces
+        case id, name, cwd, cols, rows, state, agent, title, branch, alert, pid, command, created, monitor, listening, team, account, replaces, chat
         case movedFrom = "moved_from"
         case switchedFrom = "switched_from"
+        case chatRace = "chat_race"
         case exitCode = "exit_code"
         case customName = "custom_name"
         case projectID = "project_id"
@@ -223,6 +243,10 @@ public struct WorktreeInfo: Decodable, Equatable, Sendable {
     /// The agent asked to resolve the branch's conflict, while it is
     /// there (branch.resolving.v1). nil from an older server.
     public var resolve: ResolveAsk?
+    /// Other checkouts of the project that changed files this one has
+    /// too: two agents heading for the same conflict. nil from an older
+    /// server.
+    public var overlaps: [WorktreeOverlap]?
 
     public init(path: String, branch: String?, main: Bool? = nil, port: Int? = nil) {
         self.path = path
@@ -234,6 +258,15 @@ public struct WorktreeInfo: Decodable, Equatable, Sendable {
 
 /// An agent asked to resolve a branch's conflict: its pane, who asked
 /// ("autopilot", or nil for the person), when, and the files then.
+public struct WorktreeOverlap: Decodable, Equatable, Sendable {
+    public var branch: String
+    public var files: [String]?
+    public init(branch: String, files: [String]? = nil) {
+        self.branch = branch
+        self.files = files
+    }
+}
+
 public struct ResolveAsk: Decodable, Equatable, Sendable {
     public var pane: String
     public var by: String?
@@ -612,4 +645,24 @@ public struct PaneMonitor: Codable, Equatable, Sendable {
 public func silenceAfter(toml: String) -> Int {
     guard let v = tomlSetting("notify", "silence", in: toml), let n = Int(v), n >= 1 else { return 30 }
     return n
+}
+
+/// Two chats answering one question (chat.ask): With is the other pane,
+/// Turn the asking chat's turn, Question what was asked.
+public struct ChatRace: Codable, Equatable, Sendable {
+    public var with: String
+    public var turn: Int
+    public var question: String?
+
+    public init(with: String, turn: Int, question: String? = nil) {
+        self.with = with
+        self.turn = turn
+        self.question = question
+    }
+}
+
+/// The agents a chat's question can be put to: installed, able to be a
+/// chat, and not the one answering it already.
+public func chatAskTargets(_ agents: [AgentAvailability], current: String?) -> [AgentAvailability] {
+    agents.filter { $0.installed && !($0.chat ?? "").isEmpty && $0.name != current }
 }

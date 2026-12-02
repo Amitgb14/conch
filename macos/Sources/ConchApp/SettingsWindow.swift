@@ -201,6 +201,9 @@ final class SettingsModel: ObservableObject {
                     if savedThemeChanged(f.payload.config, saved.config) { store.chooseTheme("") }
                     // The autopilot reads [verify]; the servers are told now.
                     if f.payload.config["verify"] != saved.config["verify"] { store.pushAutopilotAll() }
+                    // New sessions and tasks open as the agent's Opens as,
+                    // read from the server's agent list: asked again.
+                    if savedOpensAsChanged(f.payload.config, saved.config) { store.checkAgents(on: "local") }
                     form?.reset(saved)
                     saves += 1
                     status = themeSaveNote(f.payload.config, saved.config, dark: store.systemDark)
@@ -574,6 +577,7 @@ struct SectionForm: View {
                 if !pick(["background"]).isEmpty {
                     BackgroundCard(model: model, section: section, fields: pick(Array(BackgroundCard.keys.dropFirst())))
                 }
+                SwitchAnimationCard()
             case "trackers":
                 if !model.trackersFailure.isEmpty {
                     Text(model.trackersFailure).font(.ui(size: 12)).foregroundStyle(Theme.warn)
@@ -621,7 +625,10 @@ struct SectionForm: View {
                     }
                 }
             case "agents":
-                card(nil, fields)
+                card(nil, rest(["opens_as"]))
+                if let f = pick(["opens_as"]).first {
+                    OpensAsCard(model: model, section: section, field: f)
+                }
                 AgentAccountsCard(store: model.store)
                 InstalledAgentsCard(store: model.store)
                 ACPAgentsCard(store: model.store)
