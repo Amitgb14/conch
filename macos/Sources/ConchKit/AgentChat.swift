@@ -2011,3 +2011,13 @@ public func taskChat(_ agent: AgentAvailability?, capabilities: [String]?, machi
     }
     return TaskChat(chat: true, why: nil)
 }
+
+/// How much larger a chat's text is than the window's around it: a
+/// conversation is read rather than glanced at, so its 13-point body is
+/// 15. The window's own Text Size ([app] text_size) still scales both.
+public let chatTextScale = 15.0 / 13.0
+
+/// chatFontSize is size in a chat, to the half point.
+public func chatFontSize(_ size: Double) -> Double {
+    (size * chatTextScale * 2).rounded() / 2
+}

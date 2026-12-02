@@ -167,22 +167,22 @@ struct RaceStrip: View {
     func row(_ other: String, _ r: ChatRace, compact: Bool) -> some View {
         HStack(spacing: 10) {
             Image(systemName: "arrow.triangle.branch").foregroundStyle(Theme.accent)
-            Text(compact ? "vs \(label(other))" : "Two answers").font(.ui(size: 12.5, weight: .semibold)).foregroundStyle(Theme.text)
+            Text(compact ? "vs \(label(other))" : "Two answers").font(.chat(size: 12.5, weight: .semibold)).foregroundStyle(Theme.text)
                 .lineLimit(1).fixedSize()
                 .help(r.question.map { "“\($0)”, asked of \(label(other)) too" } ?? "")
             if !compact {
                 if let q = r.question {
-                    Text("“\(q)”").font(.ui(size: 12)).foregroundStyle(Theme.muted).lineLimit(1).truncationMode(.tail)
+                    Text("“\(q)”").font(.chat(size: 12)).foregroundStyle(Theme.muted).lineLimit(1).truncationMode(.tail)
                         .frame(maxWidth: 260, alignment: .leading)
                 }
-                Text("with \(label(other))").font(.ui(size: 11.5)).foregroundStyle(Theme.muted).lineLimit(1).fixedSize()
+                Text("with \(label(other))").font(.chat(size: 11.5)).foregroundStyle(Theme.muted).lineLimit(1).fixedSize()
             }
             Spacer(minLength: 8)
             if !store.raceSideBySide(pane, other) {
-                Button(compact ? "Beside" : "Side by Side") { store.showRace(pane) }.font(.ui(size: 12)).fixedSize()
+                Button(compact ? "Beside" : "Side by Side") { store.showRace(pane) }.font(.chat(size: 12)).fixedSize()
                     .help("The two chats beside each other again")
             }
-            Button(compact ? "Compare" : "Compare Answers") { comparing = true }.font(.ui(size: 12)).fixedSize()
+            Button(compact ? "Compare" : "Compare Answers") { comparing = true }.font(.chat(size: 12)).fixedSize()
                 .help("The two answers side by side: how each went, what it said, the files it changed")
                 .onReceive(NotificationCenter.default.publisher(for: .conchCompareRace)) { n in
                     if n.object as? String == pane { comparing = true }
@@ -190,9 +190,9 @@ struct RaceStrip: View {
                 .sheet(isPresented: $comparing) {
                     ChatCompareSheet(store: store, left: pane, right: other, race: r) { comparing = false }
                 }
-            Button(compact ? "Stop" : "Stop Both") { store.stopRace(pane) }.font(.ui(size: 12)).fixedSize()
+            Button(compact ? "Stop" : "Stop Both") { store.stopRace(pane) }.font(.chat(size: 12)).fixedSize()
                 .help("Stop both chats' turns")
-            Button(compact ? "Keep" : "Keep This One") { store.keepRace(pane) }.font(.ui(size: 12)).buttonStyle(.borderedProminent).fixedSize()
+            Button(compact ? "Keep" : "Keep This One") { store.keepRace(pane) }.font(.chat(size: 12)).buttonStyle(.borderedProminent).fixedSize()
                 .help("Keep this chat; the other closes, its branch kept")
         }
     }

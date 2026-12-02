@@ -802,13 +802,13 @@ struct AgentChatView: View {
         HStack(spacing: 10) {
             Text("⇄").foregroundStyle(Theme.spot)
             Text(chatSwitchWaiting(to: store.agentTitle(w.to), waits: w.waits ?? []))
-                .font(.ui(size: 12.5)).foregroundStyle(Theme.text)
+                .font(.chat(size: 12.5)).foregroundStyle(Theme.text)
             Spacer(minLength: 6)
             if model.state.busy {
-                Button("Now (Stop First)") { model.stop() }.buttonStyle(.link).font(.ui(size: 12))
+                Button("Now (Stop First)") { model.stop() }.buttonStyle(.link).font(.chat(size: 12))
                     .help("Stop this turn: the switch is made as it ends")
             }
-            Button("Cancel") { model.cancelMove() }.buttonStyle(.link).font(.ui(size: 12))
+            Button("Cancel") { model.cancelMove() }.buttonStyle(.link).font(.chat(size: 12))
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
         .background(RoundedRectangle(cornerRadius: 9).fill(Theme.spot.opacity(0.08)))
@@ -867,7 +867,7 @@ struct AgentChatView: View {
                             .background(RoundedRectangle(cornerRadius: 12).fill(Theme.accent.opacity(0.06)))
                             .overlay(Text(model.machine == "local" ? "Drop to attach \(dropping == 1 ? "it" : "\(dropping) files") to your next message"
                                 : "Attaching files reaches an agent on this Mac only, for now")
-                                .font(.ui(size: 14, weight: .medium)).foregroundStyle(Theme.text))
+                                .font(.chat(size: 14, weight: .medium)).foregroundStyle(Theme.text))
                             .padding(12).allowsHitTesting(false)
                     }
                 }
@@ -881,10 +881,10 @@ struct AgentChatView: View {
                 if !st.busy, let warn = chatContextWarning(st.context ?? model.t.list.last(where: { $0.kind == "turn" })?.end?.context) {
                     HStack(spacing: 10) {
                         Text("◔").foregroundStyle(Theme.warn)
-                        Text(warn).font(.ui(size: 12.5)).foregroundStyle(Theme.text).lineLimit(2)
+                        Text(warn).font(.chat(size: 12.5)).foregroundStyle(Theme.text).lineLimit(2)
                         Spacer(minLength: 6)
                         if st.caps?.commands?.contains("compact") == true {
-                            Button("Compact") { model.draft = "/compact"; model.send(command: false) }.buttonStyle(.link).font(.ui(size: 12))
+                            Button("Compact") { model.draft = "/compact"; model.send(command: false) }.buttonStyle(.link).font(.chat(size: 12))
                                 .help("/compact: the agent sums the conversation up so far to make room")
                         }
                     }
@@ -930,7 +930,7 @@ struct AgentChatView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14) {
                     if !model.error.isEmpty {
-                        Text(model.error).font(.ui(size: 12)).foregroundStyle(Theme.err).textSelection(.enabled)
+                        Text(model.error).font(.chat(size: 12)).foregroundStyle(Theme.err).textSelection(.enabled)
                     }
                     if model.rows.isEmpty && model.error.isEmpty {
                         VStack(spacing: 8) {
@@ -938,7 +938,7 @@ struct AgentChatView: View {
                             Text(!model.t.loaded ? "Reading the conversation…"
                                  : st.state == "starting" ? "Starting \(st.label ?? "the agent")…"
                                  : "Nothing said yet. Write below.")
-                                .font(.ui(size: 12)).foregroundStyle(Theme.muted)
+                                .font(.chat(size: 12)).foregroundStyle(Theme.muted)
                         }
                         .frame(maxWidth: .infinity).padding(.top, 60)
                     }
@@ -1014,7 +1014,7 @@ struct AgentChatView: View {
             if let who = marks[it.id] {
                 HStack(spacing: 6) {
                     Mark(agent: who)
-                    Text(store.agentTitle(who)).font(.ui(size: 12)).foregroundStyle(Theme.muted)
+                    Text(store.agentTitle(who)).font(.chat(size: 12)).foregroundStyle(Theme.muted)
                 }
                 .padding(.bottom, -8)
             }
@@ -1049,7 +1049,7 @@ struct AgentChatView: View {
                 Rectangle().fill(Theme.warn.opacity(0.5)).frame(height: 1)
                 HStack(spacing: 6) {
                     LucideIcon("eraser", color: Theme.warn, size: 11)
-                    Text(it.text ?? "Context cleared").font(.ui(size: 12)).foregroundStyle(Theme.text2).lineLimit(1)
+                    Text(it.text ?? "Context cleared").font(.chat(size: 12)).foregroundStyle(Theme.text2).lineLimit(1)
                 }
                 .padding(.horizontal, 10).padding(.vertical, 3)
                 .background(Capsule().fill(Theme.warn.opacity(0.08)))
@@ -1062,7 +1062,7 @@ struct AgentChatView: View {
         case .note(let it):
             HStack {
                 Spacer()
-                Text(it.text ?? "").font(.ui(size: 11)).foregroundStyle(Theme.muted)
+                Text(it.text ?? "").font(.chat(size: 11)).foregroundStyle(Theme.muted)
                     .padding(.horizontal, 9).padding(.vertical, 2).background(Capsule().fill(Theme.raise))
                     .textSelection(.enabled)
                 Spacer()
@@ -1172,14 +1172,14 @@ struct AgentChatView: View {
                     if folded { model.folded.remove(it.turn) } else { model.folded.insert(it.turn) }
                 } label: {
                     HStack(spacing: 4) {
-                        Text(chatTurnLine(e)).font(.ui(size: 12)).foregroundStyle(bad ? Theme.err : Theme.muted)
+                        Text(chatTurnLine(e)).font(.chat(size: 12)).foregroundStyle(bad ? Theme.err : Theme.muted)
                             .lineLimit(2).multilineTextAlignment(.leading)
                         if let c = chatContextLine(e.context, previous: model.t.context(before: it.turn)) {
-                            Text("· " + c).font(.ui(size: 12)).foregroundStyle(Theme.muted)
+                            Text("· " + c).font(.chat(size: 12)).foregroundStyle(Theme.muted)
                                 .help("How much of the model's context the conversation fills as this turn ended, and what the turn added")
                         }
                         if !(e.checkpoint ?? "").isEmpty {
-                            Text("· ◆ checkpoint").font(.ui(size: 12)).foregroundStyle(Theme.muted)
+                            Text("· ◆ checkpoint").font(.chat(size: 12)).foregroundStyle(Theme.muted)
                                 .help("The files before this turn are saved (\(e.checkpoint ?? "")): Edit from here on its message can put them back")
                         }
                         if hasWork { LucideIcon(folded ? "chevron-right" : "chevron-down", color: Theme.muted, size: 10) }
@@ -1194,7 +1194,7 @@ struct AgentChatView: View {
                     Button { model.retry(it.turn) } label: {
                         HStack(spacing: 3) {
                             LucideIcon("rotate-ccw", color: Theme.accent, size: 11)
-                            Text("Retry").font(.ui(size: 12)).foregroundStyle(Theme.accent)
+                            Text("Retry").font(.chat(size: 12)).foregroundStyle(Theme.accent)
                         }
                     }
                     .buttonStyle(.plain)
@@ -1202,7 +1202,7 @@ struct AgentChatView: View {
                 }
                 if !(e.checkpoint ?? "").isEmpty, !model.terminal {
                     Button { openInPanel(turn: it.turn, path: nil) } label: {
-                        Text("· Review Changes").font(.ui(size: 12)).foregroundStyle(Theme.text2).contentShape(Rectangle())
+                        Text("· Review Changes").font(.chat(size: 12)).foregroundStyle(Theme.text2).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).help("What this turn changed, file by file, beside the chat")
                 }
@@ -1212,7 +1212,7 @@ struct AgentChatView: View {
                         if model.opened.contains(key) { model.opened.remove(key) } else { model.opened.insert(key) }
                     } label: {
                         HStack(spacing: 4) {
-                            Text("· " + tasks.label).font(.ui(size: 12)).foregroundStyle(Theme.text2)
+                            Text("· " + tasks.label).font(.chat(size: 12)).foregroundStyle(Theme.text2)
                             LucideIcon(model.opened.contains(key) ? "chevron-down" : "chevron-right", color: Theme.muted, size: 10)
                         }
                         .contentShape(Rectangle())
@@ -1250,12 +1250,12 @@ struct AgentChatView: View {
             } label: {
                 HStack(spacing: 5) {
                     TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                        Text(w.summary(now: ctx.date)).font(.ui(size: 13)).foregroundStyle(w.running ? Theme.text2 : Theme.muted).lineLimit(1)
+                        Text(w.summary(now: ctx.date)).font(.chat(size: 13)).foregroundStyle(w.running ? Theme.text2 : Theme.muted).lineLimit(1)
                     }
                     .modifier(Pulse(on: w.running))
                     if !w.running {
                         if w.failed > 0 {
-                            Text("· \(w.failed) failed").font(.ui(size: 12)).foregroundStyle(Theme.err)
+                            Text("· \(w.failed) failed").font(.chat(size: 12)).foregroundStyle(Theme.err)
                         } else {
                             LucideIcon("check", color: Theme.muted, size: 11)
                         }
@@ -1289,7 +1289,7 @@ struct AgentChatView: View {
                 HStack(spacing: 8) {
                     LucideIcon("bot", color: Theme.muted, size: 13)
                     TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                        Text(g.summary(now: ctx.date)).font(.ui(size: 13, weight: g.running ? .medium : .regular))
+                        Text(g.summary(now: ctx.date)).font(.chat(size: 13, weight: g.running ? .medium : .regular))
                             .foregroundStyle(g.running ? Theme.text : Theme.muted).lineLimit(1)
                     }
                     Spacer(minLength: 0)
@@ -1328,9 +1328,9 @@ struct AgentChatView: View {
                         }
                     }
                     .frame(width: 14)
-                    Text(a.item.text ?? chatToolLine(a.item).target).font(.ui(size: 13, weight: .medium)).foregroundStyle(Theme.text)
+                    Text(a.item.text ?? chatToolLine(a.item).target).font(.chat(size: 13, weight: .medium)).foregroundStyle(Theme.text)
                         .lineLimit(1).frame(width: 230, alignment: .leading)
-                    Text(a.doing).font(.ui(size: 12.5)).foregroundStyle(a.running ? Theme.text2 : Theme.muted)
+                    Text(a.doing).font(.chat(size: 12.5)).foregroundStyle(a.running ? Theme.text2 : Theme.muted)
                         .lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 6)
                     TimelineView(.periodic(from: .now, by: 1)) { ctx in
@@ -1377,18 +1377,18 @@ struct AgentChatView: View {
                     } else {
                         LucideIcon(toolIcon(it), color: failed ? Theme.err.opacity(0.7) : Theme.muted, size: 13).frame(width: 14)
                     }
-                    Text(verb).font(.ui(size: 13)).foregroundStyle(Theme.muted)
+                    Text(verb).font(.chat(size: 13)).foregroundStyle(Theme.muted)
                     if !target.isEmpty {
-                        Text(target).font(.ui(size: 13)).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
+                        Text(target).font(.chat(size: 13)).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
                     }
                     if it.endedAs == "agent_ended" {
-                        Text("ended with the agent").font(.ui(size: 12)).foregroundStyle(Theme.muted)
+                        Text("ended with the agent").font(.chat(size: 12)).foregroundStyle(Theme.muted)
                     } else if failed {
-                        Text("failed").font(.ui(size: 12)).foregroundStyle(Theme.err)
+                        Text("failed").font(.chat(size: 12)).foregroundStyle(Theme.err)
                     }
                     Spacer(minLength: 6)
                     if let s = tool?.started, let e = tool?.ended, e > s {
-                        Text(chatDuration(e.timeIntervalSince(s))).font(.ui(size: 12).monospacedDigit()).foregroundStyle(Theme.muted)
+                        Text(chatDuration(e.timeIntervalSince(s))).font(.chat(size: 12).monospacedDigit()).foregroundStyle(Theme.muted)
                     }
                     if !out.isEmpty {
                         LucideIcon("chevron-right", color: Theme.muted, size: 10).rotationEffect(.degrees(open ? 90 : 0))
@@ -1402,7 +1402,7 @@ struct AgentChatView: View {
                 // Its output as it comes: the newest lines, folded away
                 // once it ends (a click shows all of it then).
                 Text(tail)
-                    .font(.ui(size: 11.5, design: .monospaced)).foregroundStyle(Theme.text2)
+                    .font(.chat(size: 11.5, design: .monospaced)).foregroundStyle(Theme.text2)
                     .lineLimit(6).truncationMode(.head)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 8).padding(.vertical, 5)
@@ -1413,7 +1413,7 @@ struct AgentChatView: View {
             if open, !out.isEmpty {
                 ScrollView {
                     Text(out.count > 20000 ? String(out.suffix(20000)) : out)
-                        .font(.ui(size: 12, design: .monospaced)).foregroundStyle(Theme.text2)
+                        .font(.chat(size: 12, design: .monospaced)).foregroundStyle(Theme.text2)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(8)
@@ -1424,7 +1424,7 @@ struct AgentChatView: View {
                 .padding(.leading, 22)
                 if tool?.more == true, model.outputs[it.id] == nil {
                     Button("Show all \(ByteCountFormatter.string(fromByteCount: tool?.outputSize ?? 0, countStyle: .file))") { model.fetchOutput(it) }
-                        .buttonStyle(.link).font(.ui(size: 12)).padding(.leading, 22)
+                        .buttonStyle(.link).font(.chat(size: 12)).padding(.leading, 22)
                 }
             }
         }
@@ -1448,9 +1448,9 @@ struct AgentChatView: View {
         HStack(spacing: 6) {
             LucideIcon(it.kind == "question" ? "message-circle-question" : "shield-check", color: Theme.muted, size: 11)
             Text(it.approval?.title ?? it.question?.questions.first?.question ?? "Asked")
-                .font(.ui(size: 12)).foregroundStyle(Theme.text2).lineLimit(1)
+                .font(.chat(size: 12)).foregroundStyle(Theme.text2).lineLimit(1)
             if let s = chatAnswered(it) {
-                Text("· " + s).font(.ui(size: 11.5)).foregroundStyle(Theme.muted)
+                Text("· " + s).font(.chat(size: 11.5)).foregroundStyle(Theme.muted)
             }
         }
     }
@@ -1459,12 +1459,12 @@ struct AgentChatView: View {
     func ended(_ st: ChatSessionState) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(st.stop == "too_old" ? "This agent cannot be spoken to as a chat here" : "The agent ended")
-                .font(.ui(size: 12.5, weight: .semibold)).foregroundStyle(Theme.err)
+                .font(.chat(size: 12.5, weight: .semibold)).foregroundStyle(Theme.err)
             if let e = st.error, !e.isEmpty {
-                Text(e).font(.ui(size: 11.5, design: .monospaced)).foregroundStyle(Theme.text2).textSelection(.enabled).lineLimit(8)
+                Text(e).font(.chat(size: 11.5, design: .monospaced)).foregroundStyle(Theme.text2).textSelection(.enabled).lineLimit(8)
             }
             if st.stop != "too_old" {
-                Text("The conversation is kept: the next message starts it again.").font(.ui(size: 11.5)).foregroundStyle(Theme.muted)
+                Text("The conversation is kept: the next message starts it again.").font(.chat(size: 11.5)).foregroundStyle(Theme.muted)
             }
             HStack {
                 if let a = st.agent {
@@ -1509,7 +1509,7 @@ struct AgentChatView: View {
                 HStack(spacing: 6) {
                     LucideIcon("pause", color: Theme.spot, size: 11)
                     Text("The queue is paused" + ((st.pausedWhy ?? "").isEmpty ? "" : ": " + (st.pausedWhy ?? "")))
-                        .font(.ui(size: 12)).foregroundStyle(Theme.text2)
+                        .font(.chat(size: 12)).foregroundStyle(Theme.text2)
                     Spacer()
                     Button("Resume") { model.queue("chat.queue.resume") }.controlSize(.small)
                 }
@@ -1517,18 +1517,18 @@ struct AgentChatView: View {
             }
             ForEach(Array(model.t.queue.enumerated()), id: \.element.id) { i, q in
                 HStack(spacing: 8) {
-                    Text("Queued").font(.ui(size: 10.5, weight: .semibold)).foregroundStyle(Theme.muted)
+                    Text("Queued").font(.chat(size: 10.5, weight: .semibold)).foregroundStyle(Theme.muted)
                         .padding(.horizontal, 6).padding(.vertical, 1).background(Capsule().fill(Theme.raise))
                     if model.editing == q.id {
-                        TextField("", text: $model.editText).textFieldStyle(.roundedBorder).font(.ui(size: 12.5))
+                        TextField("", text: $model.editText).textFieldStyle(.roundedBorder).font(.chat(size: 12.5))
                             .onSubmit {
                                 model.queue("chat.queue.edit", q.id, text: model.editText)
                                 model.editing = nil
                             }
                     } else {
-                        Text(q.text).font(.ui(size: 12.5)).foregroundStyle(Theme.text).lineLimit(2)
+                        Text(q.text).font(.chat(size: 12.5)).foregroundStyle(Theme.text).lineLimit(2)
                         if let by = q.by, !by.isEmpty, by != "Mac" {
-                            Text("· \(by)").font(.ui(size: 11.5)).foregroundStyle(Theme.muted)
+                            Text("· \(by)").font(.chat(size: 11.5)).foregroundStyle(Theme.muted)
                         }
                     }
                     Spacer(minLength: 4)
@@ -1572,11 +1572,11 @@ struct AgentChatView: View {
                                         Image(systemName: model.pastes[f] != nil ? "doc.plaintext" : "paperclip").font(.system(size: 10)).foregroundStyle(Theme.muted)
                                     }
                                     if let text = model.pastes[f] {
-                                        Text("Pasted text · \(chatSize(text.utf8.count))").font(.ui(size: 12)).foregroundStyle(Theme.text).lineLimit(1)
+                                        Text("Pasted text · \(chatSize(text.utf8.count))").font(.chat(size: 12)).foregroundStyle(Theme.text).lineLimit(1)
                                         Button("As Text") { model.unpaste(f) }
-                                            .buttonStyle(.link).font(.ui(size: 11)).help("Put it back in the box as text")
+                                            .buttonStyle(.link).font(.chat(size: 11)).help("Put it back in the box as text")
                                     } else {
-                                        Text((f as NSString).lastPathComponent).font(.ui(size: 12)).foregroundStyle(Theme.text).lineLimit(1)
+                                        Text((f as NSString).lastPathComponent).font(.chat(size: 12)).foregroundStyle(Theme.text).lineLimit(1)
                                     }
                                     Button { model.files.removeAll { $0 == f }; model.pastes.removeValue(forKey: f) } label: { LucideIcon("x", color: Theme.muted, size: 9) }
                                         .buttonStyle(.plain).help("Take it off")
@@ -1626,7 +1626,7 @@ struct AgentChatView: View {
             .shadow(color: .black.opacity(0.04), radius: 3, y: 1)
             HStack(spacing: 12) {
                 if !model.note.isEmpty {
-                    Text(model.note).font(.ui(size: 11)).foregroundStyle(Theme.text2).lineLimit(2)
+                    Text(model.note).font(.chat(size: 11)).foregroundStyle(Theme.text2).lineLimit(2)
                 } else {
                     keyHint("⏎", model.terminal ? (st.busy ? "send when it is free" : "send") : st.busy ? (store.chatFollowUp == "steer" && st.caps?.steer == true ? "steer" : "queue") : "send")
                     if st.busy, st.caps?.steer == true { keyHint("⌘⏎", store.chatFollowUp == "steer" ? "queue" : "steer") }
@@ -1635,7 +1635,7 @@ struct AgentChatView: View {
                     keyHint("⌘⇧J", model.terminal ? "its terminal" : "terminal")
                 }
                 Spacer(minLength: 6)
-                Text(versionLine(st)).font(.ui(size: 11)).foregroundStyle(Theme.muted).lineLimit(1).truncationMode(.tail)
+                Text(versionLine(st)).font(.chat(size: 11)).foregroundStyle(Theme.muted).lineLimit(1).truncationMode(.tail)
             }
             .padding(.horizontal, 4)
         }
@@ -1671,7 +1671,7 @@ struct AgentChatView: View {
             Button { model.stop() } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "square.fill").font(.system(size: 9)).foregroundStyle(Color.white)
-                    if force { Text("Force stop").font(.ui(size: 12, weight: .semibold)).foregroundStyle(Color.white) }
+                    if force { Text("Force stop").font(.chat(size: 12, weight: .semibold)).foregroundStyle(Color.white) }
                 }
                 .frame(minWidth: 26, minHeight: 26).padding(.horizontal, force ? 9 : 0)
                 .background(Capsule().fill(force ? Theme.err : Theme.text))
@@ -1692,8 +1692,8 @@ struct AgentChatView: View {
 
     func keyHint(_ key: String, _ what: String) -> some View {
         HStack(spacing: 4) {
-            Text(key).font(.ui(size: 10.5, design: .monospaced)).foregroundStyle(Theme.text2)
-            Text(what).font(.ui(size: 11)).foregroundStyle(Theme.muted)
+            Text(key).font(.chat(size: 10.5, design: .monospaced)).foregroundStyle(Theme.text2)
+            Text(what).font(.chat(size: 11)).foregroundStyle(Theme.muted)
         }
     }
 
@@ -1727,7 +1727,7 @@ struct AgentChatView: View {
                 .buttonStyle(.plain)
                 .help(why)
             } else {
-                Text("Typed into its terminal").font(.ui(size: 12)).foregroundStyle(Theme.muted)
+                Text("Typed into its terminal").font(.chat(size: 12)).foregroundStyle(Theme.muted)
             }
         } else if let perms = st.caps?.permissions, !perms.isEmpty {
             let current = st.permission ?? "ask"
@@ -1789,7 +1789,7 @@ struct AgentChatView: View {
     func pill(_ s: String, icon: String? = nil, tint: Color? = nil, filled: Bool = false, menu: Bool = false) -> some View {
         HStack(spacing: 4) {
             if let icon { LucideIcon(icon, color: tint ?? Theme.text2, size: 11) }
-            Text(s).font(.ui(size: 12, weight: tint != nil ? .medium : .regular)).foregroundStyle(tint ?? Theme.text)
+            Text(s).font(.chat(size: 12, weight: tint != nil ? .medium : .regular)).foregroundStyle(tint ?? Theme.text)
             if menu { LucideIcon("chevron-down", color: Theme.muted, size: 9) }
         }
         .padding(.horizontal, 8).padding(.vertical, 3)
@@ -1822,7 +1822,7 @@ struct AgentChatView: View {
         } label: {
             HStack(spacing: 5) {
                 Mark(agent: a)
-                Text(store.agentTitle(a)).font(.ui(size: 12, weight: .medium)).foregroundStyle(Theme.text)
+                Text(store.agentTitle(a)).font(.chat(size: 12, weight: .medium)).foregroundStyle(Theme.text)
                 LucideIcon("chevron-down", color: Theme.muted, size: 9)
             }
             .padding(.horizontal, 8).padding(.vertical, 3)
@@ -1883,7 +1883,7 @@ struct UserBubble: View {
         HStack {
             Spacer(minLength: 60)
             VStack(alignment: .trailing, spacing: 3) {
-                Text(item.text ?? "").font(.ui(size: 13)).foregroundStyle(Theme.text).textSelection(.enabled)
+                Text(item.text ?? "").font(.chat(size: 13)).foregroundStyle(Theme.text).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 14).padding(.vertical, 10)
                     .background(RoundedRectangle(cornerRadius: squared ? 6 : 12).fill(Theme.raise))
@@ -1912,7 +1912,7 @@ struct UserBubble: View {
                         HStack(spacing: 4) {
                             ForEach(named, id: \.self) { f in
                                 Label((f as NSString).lastPathComponent, systemImage: "paperclip")
-                                    .font(.ui(size: 11)).foregroundStyle(Theme.text2).lineLimit(1)
+                                    .font(.chat(size: 11)).foregroundStyle(Theme.text2).lineLimit(1)
                             }
                         }
                     }
@@ -1924,9 +1924,9 @@ struct UserBubble: View {
                 }
                 HStack(spacing: 8) {
                     if item.meta?["steer"] == "true" {
-                        Text("steered into the turn").font(.ui(size: 11)).foregroundStyle(Theme.muted)
+                        Text("steered into the turn").font(.chat(size: 11)).foregroundStyle(Theme.muted)
                     }
-                    if let t = item.time { Text(clock(t)).font(.ui(size: 11).monospacedDigit()).foregroundStyle(Theme.muted) }
+                    if let t = item.time { Text(clock(t)).font(.chat(size: 11).monospacedDigit()).foregroundStyle(Theme.muted) }
                     if let edit { HoverButton(icon: "pencil", label: "Edit from here", help: "Take it back to this message, and change it") { edit() } }
                     if !asks.isEmpty {
                         Menu {
@@ -1936,7 +1936,7 @@ struct UserBubble: View {
                         } label: {
                             HStack(spacing: 3) {
                                 Image(systemName: "arrow.triangle.branch").font(.system(size: 10))
-                                Text("Ask Another Agent").font(.ui(size: 11))
+                                Text("Ask Another Agent").font(.chat(size: 11))
                             }
                         }
                         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
@@ -2005,7 +2005,7 @@ struct HoverButton: View {
         Button(action: action) {
             HStack(spacing: 3) {
                 LucideIcon(icon, color: hover ? Theme.text : Theme.muted, size: 11)
-                if let label { Text(label).font(.ui(size: 12)).foregroundStyle(hover ? Theme.text : Theme.muted) }
+                if let label { Text(label).font(.chat(size: 12)).foregroundStyle(hover ? Theme.text : Theme.muted) }
             }
             .padding(.horizontal, 4).padding(.vertical, 2)
             .background(RoundedRectangle(cornerRadius: 5).fill(hover ? Theme.raise : .clear))
@@ -2056,16 +2056,16 @@ struct ChatMenuList: View {
         let _ = look
         VStack(alignment: .leading, spacing: 1) {
             Text(menuTitle)
-                .font(.ui(size: 10, weight: .semibold)).tracking(0.6).foregroundStyle(Theme.muted)
+                .font(.chat(size: 10, weight: .semibold)).tracking(0.6).foregroundStyle(Theme.muted)
                 .padding(.horizontal, 10).padding(.top, 7).padding(.bottom, 3)
             ForEach(Array(menu.items.enumerated()), id: \.element.id) { i, it in
                 Button { model.choose(it) } label: {
                     HStack(spacing: 9) {
                         LucideIcon(it.icon, color: Theme.muted, size: 13).frame(width: 16)
-                        Text(it.title).font(.ui(size: 13, weight: i == menu.selected ? .medium : .regular)).foregroundStyle(Theme.text).lineLimit(1)
-                        Text(it.detail).font(.ui(size: 12)).foregroundStyle(Theme.muted).lineLimit(1).truncationMode(.middle)
+                        Text(it.title).font(.chat(size: 13, weight: i == menu.selected ? .medium : .regular)).foregroundStyle(Theme.text).lineLimit(1)
+                        Text(it.detail).font(.chat(size: 12)).foregroundStyle(Theme.muted).lineLimit(1).truncationMode(.middle)
                         Spacer(minLength: 0)
-                        if i == menu.selected { Text("⏎").font(.ui(size: 11)).foregroundStyle(Theme.muted) }
+                        if i == menu.selected { Text("⏎").font(.chat(size: 11)).foregroundStyle(Theme.muted) }
                     }
                     .padding(.horizontal, 10).padding(.vertical, 5)
                     .background(RoundedRectangle(cornerRadius: 6).fill(i == menu.selected ? Theme.raise : .clear))
@@ -2074,9 +2074,9 @@ struct ChatMenuList: View {
                 .buttonStyle(.plain)
             }
             if let note = menu.note, menu.items.isEmpty {
-                Text(note).font(.ui(size: 12)).foregroundStyle(Theme.muted).padding(.horizontal, 10).padding(.vertical, 6)
+                Text(note).font(.chat(size: 12)).foregroundStyle(Theme.muted).padding(.horizontal, 10).padding(.vertical, 6)
             } else if menu.items.isEmpty {
-                Text("Looking…").font(.ui(size: 12)).foregroundStyle(Theme.muted).padding(.horizontal, 10).padding(.vertical, 6)
+                Text("Looking…").font(.chat(size: 12)).foregroundStyle(Theme.muted).padding(.horizontal, 10).padding(.vertical, 6)
             }
         }
         .padding(.bottom, 5)
@@ -2101,9 +2101,9 @@ struct BenchAgentChat: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 if let a = p?.agent { Mark(agent: a.name) }
-                Text(p?.agent.map { agentDisplayName($0.name) } ?? "Agent").font(.ui(size: 12, weight: .semibold)).foregroundStyle(Theme.text)
+                Text(p?.agent.map { agentDisplayName($0.name) } ?? "Agent").font(.chat(size: 12, weight: .semibold)).foregroundStyle(Theme.text)
                 if let b = p?.branch, !b.isEmpty {
-                    Text(b).font(.ui(size: 11, design: .monospaced)).foregroundStyle(Theme.text2).lineLimit(1)
+                    Text(b).font(.chat(size: 11, design: .monospaced)).foregroundStyle(Theme.text2).lineLimit(1)
                         .padding(.horizontal, 6).padding(.vertical, 1).background(RoundedRectangle(cornerRadius: 5).fill(Theme.raise))
                 }
                 Spacer(minLength: 4)
@@ -2117,7 +2117,7 @@ struct BenchAgentChat: View {
             .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
             if p == nil {
                 Text("This agent has ended. Its conversation is saved: open it from Sessions to resume.")
-                    .font(.ui(size: 12)).foregroundStyle(Theme.muted).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .font(.chat(size: 12)).foregroundStyle(Theme.muted).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 AgentChatView(store: store, model: store.agentChat(for: pane))
             }
@@ -2141,7 +2141,7 @@ struct ScreenQuestionCard: View {
         let _ = look
         VStack(alignment: .leading, spacing: 0) {
             Text(question.text.isEmpty ? "It asks" : question.text)
-                .font(.ui(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
+                .font(.chat(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 14).padding(.vertical, 11)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -2150,8 +2150,8 @@ struct ScreenQuestionCard: View {
                 ForEach(Array(question.choices.enumerated()), id: \.offset) { j, c in
                     Button { model.store.answer(model.key, question, c) } label: {
                         HStack(spacing: 9) {
-                            Text(c.choice).font(.ui(size: 12, design: .monospaced)).foregroundStyle(Theme.muted).frame(minWidth: 14)
-                            Text(c.label).font(.ui(size: 13, weight: c.default == true ? .medium : .regular)).foregroundStyle(Theme.text)
+                            Text(c.choice).font(.chat(size: 12, design: .monospaced)).foregroundStyle(Theme.muted).frame(minWidth: 14)
+                            Text(c.label).font(.chat(size: 13, weight: c.default == true ? .medium : .regular)).foregroundStyle(Theme.text)
                             Spacer(minLength: 0)
                         }
                         .padding(.horizontal, 8).padding(.vertical, 6)
@@ -2163,7 +2163,7 @@ struct ScreenQuestionCard: View {
             }
             .padding(8)
             Text("↑↓ choose · ⏎ pick — answered with its own keys, in its terminal")
-                .font(.ui(size: 11)).foregroundStyle(Theme.muted)
+                .font(.chat(size: 11)).foregroundStyle(Theme.muted)
                 .padding(.horizontal, 14).padding(.bottom, 10)
         }
     }
@@ -2178,7 +2178,7 @@ struct NewDivider: View {
     var body: some View {
         let _ = look
         HStack(spacing: 8) {
-            Text("NEW").font(.ui(size: 10, weight: .semibold)).tracking(0.6).foregroundStyle(Theme.accent)
+            Text("NEW").font(.chat(size: 10, weight: .semibold)).tracking(0.6).foregroundStyle(Theme.accent)
             Rectangle().fill(Theme.accent.opacity(0.5)).frame(height: 1)
         }
         .transition(.opacity)
@@ -2240,13 +2240,13 @@ struct ChatFindBar: View {
         HStack(spacing: 6) {
             LucideIcon("search", color: Theme.muted, size: 12)
             TextField("Find in chat", text: $model.findQuery)
-                .textFieldStyle(.plain).font(.ui(size: 12)).frame(width: 170)
+                .textFieldStyle(.plain).font(.chat(size: 12)).frame(width: 170)
                 .focused($typing)
                 .onSubmit { model.findNext(back: true); typing = true }
                 .onExitCommand { close() }
             if !model.findQuery.trimmingCharacters(in: .whitespaces).isEmpty {
                 Text(model.findHits.isEmpty ? "No results" : "\(model.findAt + 1) of \(model.findHits.count)")
-                    .font(.ui(size: 11).monospacedDigit()).foregroundStyle(model.findHits.isEmpty ? Theme.err : Theme.muted)
+                    .font(.chat(size: 11).monospacedDigit()).foregroundStyle(model.findHits.isEmpty ? Theme.err : Theme.muted)
             }
             Button { model.findNext(back: true) } label: { LucideIcon("chevron-up", size: 12) }
                 .buttonStyle(.plain).help("Older (⌘G)").disabled(model.findHits.isEmpty)
@@ -2296,21 +2296,21 @@ struct DiffCard: View {
         let hunks = diff.hunks ?? []
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                Text(chatRelativePath(diff.path, root: root)).font(.ui(size: 12.5, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.head)
+                Text(chatRelativePath(diff.path, root: root)).font(.chat(size: 12.5, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.head)
                     .help(diff.path)
-                if diff.created == true { Text("new").font(.ui(size: 11)).foregroundStyle(Theme.ok) }
-                Text("+\(diff.added)").font(.ui(size: 12)).foregroundStyle(Theme.ok)
-                Text("−\(diff.removed)").font(.ui(size: 12)).foregroundStyle(Theme.err)
+                if diff.created == true { Text("new").font(.chat(size: 11)).foregroundStyle(Theme.ok) }
+                Text("+\(diff.added)").font(.chat(size: 12)).foregroundStyle(Theme.ok)
+                Text("−\(diff.removed)").font(.chat(size: 12)).foregroundStyle(Theme.err)
                 Spacer()
                 if let open {
-                    Button("Open in Panel", action: open).buttonStyle(.plain).font(.ui(size: 11.5)).foregroundStyle(Theme.spot)
+                    Button("Open in Panel", action: open).buttonStyle(.plain).font(.chat(size: 11.5)).foregroundStyle(Theme.spot)
                         .help("This turn's changes beside the chat")
                 }
                 Button("Copy") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(hunks.joined(), forType: .string)
                 }
-                .buttonStyle(.plain).font(.ui(size: 11.5)).foregroundStyle(Theme.text2)
+                .buttonStyle(.plain).font(.chat(size: 11.5)).foregroundStyle(Theme.text2)
             }
             .padding(.horizontal, 12).padding(.vertical, 8)
             Rectangle().fill(Theme.line).frame(height: 1)
@@ -2324,7 +2324,7 @@ struct DiffCard: View {
                             Text(l.text.isEmpty ? " " : l.text).foregroundStyle(Theme.text).lineLimit(1)
                             Spacer(minLength: 0)
                         }
-                        .font(.ui(size: 11.5, design: .monospaced))
+                        .font(.chat(size: 11.5, design: .monospaced))
                         .padding(.vertical, 1)
                         .background(l.mark == "+" ? Theme.ok.opacity(0.1) : l.mark == "-" ? Theme.err.opacity(0.1) : .clear)
                     }
@@ -2333,7 +2333,7 @@ struct DiffCard: View {
             }
             if hunks.count > 1, !all {
                 Button("⋯ \(hunks.count - 1) more hunk\(hunks.count == 2 ? "" : "s")") { all = true }
-                    .buttonStyle(.plain).font(.ui(size: 11.5, design: .monospaced)).foregroundStyle(Theme.muted)
+                    .buttonStyle(.plain).font(.chat(size: 11.5, design: .monospaced)).foregroundStyle(Theme.muted)
                     .padding(.leading, 62).padding(.bottom, 8)
             }
         }
@@ -2395,7 +2395,7 @@ struct TaskList: View {
                         .fontWeight(t.status == "in_progress" ? .medium : .regular)
                         .lineLimit(2)
                 }
-                .font(.ui(size: 12.5))
+                .font(.chat(size: 12.5))
             }
         }
         .padding(.leading, 6)
@@ -2434,10 +2434,10 @@ struct LiveLine: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 9) {
                 Spinner(color: color, still: waiting)
-                Text(live.doing).font(.ui(size: 13.5, weight: .medium)).foregroundStyle(Theme.text)
+                Text(live.doing).font(.chat(size: 13.5, weight: .medium)).foregroundStyle(Theme.text)
                     .lineLimit(1).truncationMode(.middle)
                 TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                    Text(tail(ctx.date)).font(.ui(size: 12.5)).foregroundStyle(Theme.muted).lineLimit(1)
+                    Text(tail(ctx.date)).font(.chat(size: 12.5)).foregroundStyle(Theme.muted).lineLimit(1)
                 }
                 Spacer(minLength: 0)
             }
@@ -2472,14 +2472,14 @@ struct ApprovalCard: View {
             HStack(alignment: .top, spacing: 8) {
                 LucideIcon("shield-alert", color: Theme.warn, size: 15).padding(.top, 1)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.ui(size: 13, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(2)
+                    Text(title).font(.chat(size: 13, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(2)
                     if let w = ask.why, !w.isEmpty {
-                        Text(w).font(.ui(size: 12)).foregroundStyle(Theme.muted)
+                        Text(w).font(.chat(size: 12)).foregroundStyle(Theme.muted)
                     }
                 }
             }
             if let d = ask.detail, !d.isEmpty {
-                Text(d).font(.ui(size: 12, design: .monospaced)).foregroundStyle(Theme.text)
+                Text(d).font(.chat(size: 12, design: .monospaced)).foregroundStyle(Theme.text)
                     .padding(.horizontal, 10).padding(.vertical, 7).frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 7).fill(Theme.raise))
                     .textSelection(.enabled).lineLimit(6)
@@ -2493,9 +2493,9 @@ struct ApprovalCard: View {
                     } label: {
                         HStack(spacing: 5) {
                             Text(label(o, reason: reason))
-                            if i == 0 { Text("⏎").font(.ui(size: 11)).opacity(0.7) }
+                            if i == 0 { Text("⏎").font(.chat(size: 11)).opacity(0.7) }
                         }
-                        .font(.ui(size: 12, weight: i == 0 ? .semibold : .regular))
+                        .font(.chat(size: 12, weight: i == 0 ? .semibold : .regular))
                         .foregroundStyle(i == 0 ? Color.white : Theme.text)
                         .padding(.horizontal, 10).padding(.vertical, 5)
                         .background(RoundedRectangle(cornerRadius: 7).fill(i == 0 ? Theme.accent : Theme.window))
@@ -2506,14 +2506,14 @@ struct ApprovalCard: View {
                 }
                 Spacer(minLength: 6)
                 Button { model.stop() } label: {
-                    Text("Stop").font(.ui(size: 12)).foregroundStyle(Theme.text2)
+                    Text("Stop").font(.chat(size: 12)).foregroundStyle(Theme.text2)
                         .padding(.horizontal, 10).padding(.vertical, 5)
                         .overlay(RoundedRectangle(cornerRadius: 7).stroke(Theme.line))
                 }
                 .buttonStyle(.plain).help("Stop the turn")
             }
             Text("↑↓ choose · ⏎ pick" + (reason.isEmpty ? " · text in the box below goes with Deny as the reason" : ""))
-                .font(.ui(size: 11)).foregroundStyle(Theme.muted)
+                .font(.chat(size: 11)).foregroundStyle(Theme.muted)
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
     }
@@ -2554,18 +2554,18 @@ struct QuestionPanel: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     if let h = qs[safe: i]?.header, !h.isEmpty {
-                        Text(h.uppercased()).font(.ui(size: 10, weight: .semibold)).tracking(0.5).foregroundStyle(Theme.muted)
+                        Text(h.uppercased()).font(.chat(size: 10, weight: .semibold)).tracking(0.5).foregroundStyle(Theme.muted)
                     }
-                    Text(qs[safe: i]?.question ?? "").font(.ui(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
+                    Text(qs[safe: i]?.question ?? "").font(.chat(size: 15, weight: .semibold)).foregroundStyle(Theme.text)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 8)
                 if qs.count > 1 {
                     if model.answered(i) {
                         HStack(spacing: 3) { LucideIcon("check", color: Theme.ok, size: 11); Text("Answered") }
-                            .font(.ui(size: 11)).foregroundStyle(Theme.ok)
+                            .font(.chat(size: 11)).foregroundStyle(Theme.ok)
                     }
-                    Text("\(i + 1) of \(qs.count)").font(.ui(size: 12).monospacedDigit()).foregroundStyle(Theme.muted)
+                    Text("\(i + 1) of \(qs.count)").font(.chat(size: 12).monospacedDigit()).foregroundStyle(Theme.muted)
                     Button { model.tab = max(i - 1, 0); model.cursor = 0 } label: { LucideIcon("chevron-left", color: Theme.text2, size: 12) }
                         .buttonStyle(.plain).disabled(i == 0).help("Previous question (←)")
                     Button { model.tab = min(i + 1, qs.count - 1); model.cursor = 0 } label: { LucideIcon("chevron-right", color: Theme.text2, size: 12) }
@@ -2593,8 +2593,8 @@ struct QuestionPanel: View {
                                 LucideIcon(q.multi == true ? (picked ? "square-check" : "square") : (picked ? "circle-dot" : "circle"),
                                            color: picked ? Theme.accent : Theme.muted, size: 14).padding(.top, 1)
                                 VStack(alignment: .leading, spacing: 1) {
-                                    Text(o.label).font(.ui(size: 13, weight: picked ? .medium : .regular)).foregroundStyle(Theme.text)
-                                    if let d = o.description, !d.isEmpty { Text(d).font(.ui(size: 12)).foregroundStyle(Theme.muted) }
+                                    Text(o.label).font(.chat(size: 13, weight: picked ? .medium : .regular)).foregroundStyle(Theme.text)
+                                    if let d = o.description, !d.isEmpty { Text(d).font(.chat(size: 12)).foregroundStyle(Theme.muted) }
                                 }
                                 Spacer(minLength: 0)
                             }
@@ -2605,7 +2605,7 @@ struct QuestionPanel: View {
                         .buttonStyle(.plain)
                     }
                     TextField("Type your answer", text: Binding(get: { model.other[i] ?? "" }, set: { model.other[i] = $0 }))
-                        .textFieldStyle(.roundedBorder).font(.ui(size: 13))
+                        .textFieldStyle(.roundedBorder).font(.chat(size: 13))
                         .padding(.horizontal, 6).padding(.top, 6)
                         .onSubmit { model.pick(question: i, of: qs) }
                 }
@@ -2616,7 +2616,7 @@ struct QuestionPanel: View {
                     Button("Back") { model.tab = i - 1; model.cursor = 0 }.controlSize(.small)
                 }
                 Text("↑↓ choose · ⏎ pick" + (qs.count > 1 ? " · ←→ questions · ⌘⏎ submit all" : ""))
-                    .font(.ui(size: 11)).foregroundStyle(Theme.muted).lineLimit(1)
+                    .font(.chat(size: 11)).foregroundStyle(Theme.muted).lineLimit(1)
                 Spacer(minLength: 6)
                 Button(qs.count > 1 ? "Skip and Submit" : "Skip") {
                     if qs.count > 1 { model.submit(item, qs) } else { model.answer(item, ChatAnswer(skipped: true)) }
@@ -2624,7 +2624,7 @@ struct QuestionPanel: View {
                 .controlSize(.small)
                 Button {
                     if last { model.submit(item, qs) } else { model.tab = i + 1; model.cursor = 0 }
-                } label: { Text(last ? "Submit ↵" : "Next ↵").font(.ui(size: 12, weight: .semibold)) }
+                } label: { Text(last ? "Submit ↵" : "Next ↵").font(.chat(size: 12, weight: .semibold)) }
                     .buttonStyle(.borderedProminent).controlSize(.small)
             }
             .padding(.horizontal, 14).padding(.bottom, 11)
@@ -2648,13 +2648,13 @@ struct PlanCard: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
                 LucideIcon("map", color: Theme.spot, size: 12)
-                Text("Proposed plan").font(.ui(size: 12, weight: .semibold)).foregroundStyle(Theme.text)
+                Text("Proposed plan").font(.chat(size: 12, weight: .semibold)).foregroundStyle(Theme.text)
                 Spacer()
                 Button("Copy") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(item.text ?? "", forType: .string)
                 }
-                .buttonStyle(.link).font(.ui(size: 11))
+                .buttonStyle(.link).font(.chat(size: 11))
             }
             MarkdownView(text: item.text ?? "")
             if item.waiting {
@@ -2674,7 +2674,7 @@ struct PlanCard: View {
                 }
                 .controlSize(.small)
             } else if let s = chatAnswered(item) {
-                Text(s).font(.ui(size: 11)).foregroundStyle(Theme.muted)
+                Text(s).font(.chat(size: 11)).foregroundStyle(Theme.muted)
             }
         }
         .padding(10)
@@ -2795,7 +2795,7 @@ struct OpensAsCard: View {
         let set = Dictionary(uniqueKeysWithValues: (model.form?.mapEntries(section, field) ?? []).map { ($0.key, $0.value) })
         SettingsCard(title: "Open new sessions as") {
             if agents.isEmpty {
-                Text("Asking this Mac which agents it has…").font(.ui(size: 12)).foregroundStyle(Theme.muted)
+                Text("Asking this Mac which agents it has…").font(.chat(size: 12)).foregroundStyle(Theme.muted)
                     .padding(.horizontal, 16).padding(.vertical, 12)
             }
             ForEach(Array(agents.enumerated()), id: \.element.name) { i, a in
@@ -2805,9 +2805,9 @@ struct OpensAsCard: View {
                 HStack(spacing: 10) {
                     Mark(agent: a.name).frame(width: 16)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(a.title).font(.ui(size: 13)).foregroundStyle(Theme.text)
+                        Text(a.title).font(.chat(size: 13)).foregroundStyle(Theme.text)
                         if !can {
-                            Text(a.noChat ?? "No protocol conch speaks: it opens in its terminal").font(.ui(size: 11)).foregroundStyle(Theme.muted)
+                            Text(a.noChat ?? "No protocol conch speaks: it opens in its terminal").font(.chat(size: 11)).foregroundStyle(Theme.muted)
                         }
                     }
                     Spacer()
@@ -2825,7 +2825,7 @@ struct OpensAsCard: View {
             }
             Divider()
             Text("For Conch.app on this Mac; the TUI and the phone open terminals either way. Hold ⌥ when choosing an agent from a menu to open the other kind.")
-                .font(.ui(size: 12)).foregroundStyle(Theme.muted)
+                .font(.chat(size: 12)).foregroundStyle(Theme.muted)
                 .padding(.horizontal, 16).padding(.vertical, 10)
         }
         .onAppear { if store.agentStatus["local"] == nil { store.checkAgents(on: "local") } }
@@ -2845,10 +2845,10 @@ struct BaseMovedLine: View {
             HStack(spacing: 9) {
                 Text("⚠").foregroundStyle(Theme.warn)
                 Text("\(git.base) moved: this branch would now conflict in \(git.conflicts.count) file\(git.conflicts.count == 1 ? "" : "s").")
-                    .font(.ui(size: 12.5)).foregroundStyle(Theme.text)
+                    .font(.chat(size: 12.5)).foregroundStyle(Theme.text)
                 Spacer(minLength: 6)
-                Button("Resolve with \(git.chat?.state.label ?? "the Agent")") { git.resolveWithAgent() }.buttonStyle(.link).font(.ui(size: 12))
-                Button("Show", action: show).buttonStyle(.link).font(.ui(size: 12))
+                Button("Resolve with \(git.chat?.state.label ?? "the Agent")") { git.resolveWithAgent() }.buttonStyle(.link).font(.chat(size: 12))
+                Button("Show", action: show).buttonStyle(.link).font(.chat(size: 12))
                 Button { git.baseMoved = false } label: { LucideIcon("x", color: Theme.muted, size: 9) }.buttonStyle(.plain).help("Dismiss")
             }
             .padding(.horizontal, 12).padding(.vertical, 8)
@@ -2871,7 +2871,7 @@ struct ChatGitHeader: View {
                 Button { git.fixChecks() } label: {
                     HStack(spacing: 4) {
                         LucideIcon("x", color: Theme.err, size: 9)
-                        Text("Fix Checks").font(.ui(size: 11.5, weight: .medium)).foregroundStyle(Theme.err)
+                        Text("Fix Checks").font(.chat(size: 11.5, weight: .medium)).foregroundStyle(Theme.err)
                     }
                     .padding(.horizontal, 7).padding(.vertical, 3)
                     .background(RoundedRectangle(cornerRadius: 6).fill(Theme.err.opacity(0.1)))
@@ -2926,7 +2926,7 @@ struct SwitchDivider: View {
             }
             if let back { Button("Switch Back", action: back).buttonStyle(.link) }
         }
-        .font(.ui(size: 12)).lineLimit(1)
+        .font(.chat(size: 12)).lineLimit(1)
         .padding(.horizontal, 12).padding(.vertical, 4)
         .background(Capsule().fill(Theme.spot.opacity(0.08)))
         .overlay(Capsule().stroke(Theme.spot.opacity(0.45)))

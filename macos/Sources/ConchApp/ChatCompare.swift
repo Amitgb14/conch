@@ -24,9 +24,9 @@ struct ChatCompareSheet: View {
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Image(systemName: "arrow.triangle.branch").foregroundStyle(Theme.accent)
-                Text("Compare the answers").font(.ui(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
+                Text("Compare the answers").font(.chat(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
                 if let q = race.question {
-                    Text("“\(q)”").font(.ui(size: 13)).foregroundStyle(Theme.muted).lineLimit(1).truncationMode(.tail)
+                    Text("“\(q)”").font(.chat(size: 13)).foregroundStyle(Theme.muted).lineLimit(1).truncationMode(.tail)
                 }
                 Spacer(minLength: 8)
                 Picker("", selection: $focus) {
@@ -64,9 +64,9 @@ struct ChatCompareSheet: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Mark(agent: agent).frame(width: 16)
-                Text(store.agentTitle(agent)).font(.ui(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
+                Text(store.agentTitle(agent)).font(.chat(size: 14, weight: .semibold)).foregroundStyle(Theme.text)
                 if let b = store.pane(k)?.branch {
-                    Text(b).font(.ui(size: 11, design: .monospaced)).foregroundStyle(Theme.muted)
+                    Text(b).font(.chat(size: 11, design: .monospaced)).foregroundStyle(Theme.muted)
                         .padding(.horizontal, 6).padding(.vertical, 2).background(RoundedRectangle(cornerRadius: 4).fill(Theme.raise))
                 }
                 Spacer()
@@ -79,22 +79,22 @@ struct ChatCompareSheet: View {
                 VStack(alignment: .leading, spacing: 10) {
                     if let s, !s.answer.isEmpty {
                         Text((try? AttributedString(markdown: s.answer, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s.answer))
-                            .font(.ui(size: 13.5)).foregroundStyle(Theme.text).textSelection(.enabled)
+                            .font(.chat(size: 13.5)).foregroundStyle(Theme.text).textSelection(.enabled)
                             .lineLimit(focus == .changes ? 3 : nil)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(12)
                             .background(RoundedRectangle(cornerRadius: 9).fill(Theme.raise.opacity(0.6)))
                             .overlay(RoundedRectangle(cornerRadius: 9).stroke(Theme.line))
                     } else if let e = s?.error {
-                        Text(e).font(.ui(size: 13)).foregroundStyle(Theme.err)
+                        Text(e).font(.chat(size: 13)).foregroundStyle(Theme.err)
                     } else {
-                        Text(t == nil ? "It has not taken the question yet" : "No answer yet").font(.ui(size: 13)).foregroundStyle(Theme.muted)
+                        Text(t == nil ? "It has not taken the question yet" : "No answer yet").font(.chat(size: 13)).foregroundStyle(Theme.muted)
                     }
                     if !mine.isEmpty {
-                        Text("FILES IT CHANGED").font(.ui(size: 11, weight: .semibold)).foregroundStyle(Theme.muted).padding(.top, 4)
+                        Text("FILES IT CHANGED").font(.chat(size: 11, weight: .semibold)).foregroundStyle(Theme.muted).padding(.top, 4)
                         ForEach(mine, id: \.path) { f in fileCard(k, f, side: side) }
                     } else if t != nil, files[k] != nil {
-                        Text("It changed no files").font(.ui(size: 12)).foregroundStyle(Theme.muted)
+                        Text("It changed no files").font(.chat(size: 12)).foregroundStyle(Theme.muted)
                     }
                 }
             }
@@ -120,7 +120,7 @@ struct ChatCompareSheet: View {
             case .waiting: return ("waiting", Theme.muted)
             }
         }()
-        return Text(text).font(.ui(size: 12)).foregroundStyle(color)
+        return Text(text).font(.chat(size: 12)).foregroundStyle(color)
     }
 
     func stats(_ s: ChatRaceSummary, files: [FileChange]) -> some View {
@@ -136,15 +136,15 @@ struct ChatCompareSheet: View {
                     Text("−\(deleted)").foregroundStyle(Theme.err)
                 }
             }
-            .font(.ui(size: 12))
+            .font(.chat(size: 12))
             if let c = s.context, c > 0 { stat("\(Int((c * 100).rounded()))%", "of context") }
         }
     }
 
     func stat(_ n: String, _ what: String) -> some View {
         HStack(spacing: 3) {
-            Text(n).font(.ui(size: 12, weight: .medium)).foregroundStyle(Theme.text)
-            if !what.isEmpty { Text(what).font(.ui(size: 12)).foregroundStyle(Theme.muted) }
+            Text(n).font(.chat(size: 12, weight: .medium)).foregroundStyle(Theme.text)
+            if !what.isEmpty { Text(what).font(.chat(size: 12)).foregroundStyle(Theme.muted) }
         }
     }
 
@@ -156,28 +156,28 @@ struct ChatCompareSheet: View {
         let od = diffs[other + "#" + f.path]
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                Text(f.path).font(.ui(size: 12, design: .monospaced)).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
+                Text(f.path).font(.chat(size: 12, design: .monospaced)).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
                 if f.who == .both {
                     if let d, let od {
                         Text(chatRaceSame(left: d, right: od) ? "● both changed it, the same way" : "● both changed it, differently")
-                            .font(.ui(size: 11.5)).foregroundStyle(chatRaceSame(left: d, right: od) ? Theme.ok : Theme.warn)
+                            .font(.chat(size: 11.5)).foregroundStyle(chatRaceSame(left: d, right: od) ? Theme.ok : Theme.warn)
                     } else {
-                        Text("● both changed it").font(.ui(size: 11.5)).foregroundStyle(Theme.warn)
+                        Text("● both changed it").font(.chat(size: 11.5)).foregroundStyle(Theme.warn)
                     }
                 } else {
-                    Text("only this one changed it").font(.ui(size: 11.5)).foregroundStyle(Theme.muted)
+                    Text("only this one changed it").font(.chat(size: 11.5)).foregroundStyle(Theme.muted)
                 }
                 Spacer(minLength: 6)
                 if let m = mine {
-                    Text("+\(m.added)").font(.ui(size: 11.5)).foregroundStyle(Theme.ok)
-                    Text("−\(m.deleted)").font(.ui(size: 11.5)).foregroundStyle(Theme.err)
+                    Text("+\(m.added)").font(.chat(size: 11.5)).foregroundStyle(Theme.ok)
+                    Text("−\(m.deleted)").font(.chat(size: 11.5)).foregroundStyle(Theme.err)
                 }
             }
             .padding(.horizontal, 12).padding(.vertical, 8)
             if focus == .changes, let d {
                 Divider()
                 ForEach(parseDiff(d).filter { $0.kind != .meta }.prefix(400)) { l in
-                    Text(l.text.isEmpty ? " " : l.text).font(.ui(size: 11.5, design: .monospaced))
+                    Text(l.text.isEmpty ? " " : l.text).font(.chat(size: 11.5, design: .monospaced))
                         .foregroundStyle(l.kind == .added ? Theme.ok : l.kind == .removed ? Theme.err : l.kind == .hunk ? Theme.muted : Theme.text2)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 10).padding(.vertical, 0.5)
