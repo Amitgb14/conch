@@ -678,3 +678,32 @@ func TestClaudeIdleCompactionRoundTrips(t *testing.T) {
 		t.Fatalf("a missing file is the defaults: %v", err)
 	}
 }
+
+// Parking is off unless asked for, and then waits ParkAfterDefault
+// minutes unless told another number; a config.toml that says so loads.
+func TestParkMinutes(t *testing.T) {
+	for _, c := range []struct {
+		cfg  AgentsCfg
+		want int
+	}{
+		{AgentsCfg{}, 0},
+		{AgentsCfg{ParkAfter: 5}, 0}, // a time alone does not turn it on
+		{AgentsCfg{Park: true}, ParkAfterDefault},
+		{AgentsCfg{Park: true, ParkAfter: 0}, ParkAfterDefault},
+		{AgentsCfg{Park: true, ParkAfter: -3}, ParkAfterDefault},
+		{AgentsCfg{Park: true, ParkAfter: 1}, 1},
+		{AgentsCfg{Park: true, ParkAfter: 90}, 90},
+	} {
+		if got := c.cfg.ParkMinutes(); got != c.want {
+			t.Errorf("%+v: %d minutes, want %d", c.cfg, got, c.want)
+		}
+	}
+	if ParkAfterDefault != 30 {
+		t.Errorf("the default is %d minutes, not the 30 asked for", ParkAfterDefault)
+	}
+	_, conchHome := a3Isolate(t)
+	a3WriteConfig(t, conchHome, "[agents]\npark = true\npark_after = 45\n")
+	if cfg, err := Load(); err != nil || cfg.Agents.ParkMinutes() != 45 {
+		t.Fatalf("loaded %+v %v", cfg.Agents, err)
+	}
+}

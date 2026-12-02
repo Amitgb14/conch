@@ -659,6 +659,32 @@ type AgentsCfg struct {
 	// your login shell fills in, and switches agy's modelProvider for
 	// that launch alone. Empty leaves agy signed in as it is.
 	AntigravityAPIKeyEnv string `toml:"antigravity_api_key_env,omitempty"`
+	// Park ends the program of an agent left idle for ParkAfter minutes,
+	// to give back the memory it holds, and keeps its pane to resume the
+	// conversation in when the pane is opened or anything is sent to it
+	// (internal/server/park.go). Off unless asked for.
+	Park bool `toml:"park,omitempty"`
+	// ParkAfter is how many idle minutes park waits; 0 or unset is
+	// ParkAfterDefault.
+	ParkAfter int `toml:"park_after,omitempty"`
+}
+
+// ParkAfterDefault is how long an agent sits idle before it is parked
+// when nothing says otherwise: long enough that an agent between two
+// messages is left alone, short enough that the agents of a morning give
+// their memory back by the afternoon.
+const ParkAfterDefault = 30
+
+// ParkMinutes is how many idle minutes an agent is parked after, or 0
+// when parking is off.
+func (a AgentsCfg) ParkMinutes() int {
+	if !a.Park {
+		return 0
+	}
+	if a.ParkAfter <= 0 {
+		return ParkAfterDefault
+	}
+	return a.ParkAfter
 }
 
 // ShellCfg holds settings for terminal panes.
