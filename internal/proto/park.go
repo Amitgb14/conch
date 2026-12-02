@@ -25,4 +25,7 @@ type ParkedAgent struct {
 	Since time.Time `json:"since"`
 	// Title is the title its agent gave the pane, kept while it is parked.
 	Title string `json:"title,omitempty"`
+	// Args are the model and effort flags it was started with, given
+	// again when it is woken so it comes back on the same model.
+	Args string `json:"args,omitempty"`
 }

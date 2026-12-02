@@ -160,6 +160,10 @@ func (s *Server) unparkable(e *entry, now time.Time, idle time.Duration) string 
 	switch {
 	case info.Parked != nil:
 		return "parked already"
+	case info.Chat:
+		// Its program is conch chat, which a plain resume would not
+		// bring back.
+		return "a chat session"
 	case info.State != proto.PaneRunning || a == nil:
 		return "no agent running"
 	case a.State != proto.AgentIdle && a.State != proto.AgentDone:
@@ -211,7 +215,8 @@ func (s *Server) park(e *entry) *proto.Error {
 		return proto.Errorf(proto.ErrBadRequest, "%s is not running an agent", info.ID)
 	}
 	e.mu.Lock()
-	rec := &proto.ParkedAgent{Agent: a.Name, Session: a.SessionID, Account: e.account, State: a.State, Since: time.Now(), Title: info.Title}
+	rec := &proto.ParkedAgent{Agent: a.Name, Session: a.SessionID, Account: e.account, State: a.State, Since: time.Now(), Title: info.Title,
+		Args: adapter.ModelArgs(e.agentArgs)}
 	movedFrom, switchedFrom := e.movedFrom, e.switchedFrom
 	e.mu.Unlock()
 	_, perr := s.start(proto.PaneCreateParams{Command: parkedCommand(),
@@ -316,7 +321,7 @@ func (s *Server) wake(e *entry) *proto.Error {
 	e.mu.Lock()
 	movedFrom, switchedFrom := e.movedFrom, e.switchedFrom
 	e.mu.Unlock()
-	_, perr := s.start(proto.PaneCreateParams{Agent: pk.Agent, Account: accounts.Label(pk.Account), AgentArgs: ad.ResumeArgs(pk.Session),
+	_, perr := s.start(proto.PaneCreateParams{Agent: pk.Agent, Account: accounts.Label(pk.Account), AgentArgs: strings.TrimSpace(pk.Args + " " + ad.ResumeArgs(pk.Session)),
 		Cwd: e.dir, Name: info.Name, Cols: info.Cols, Rows: info.Rows, NoProject: info.ProjectID == ""}, e,
 		func(ne *entry) {
 			ne.movedFrom, ne.switchedFrom = movedFrom, switchedFrom

@@ -98,3 +98,27 @@ func TestParkedScreen(t *testing.T) {
 		t.Errorf("placeholder: %q", c)
 	}
 }
+
+// A Chat session is never parked: its program is conch chat, and waking
+// would bring its agent back as a terminal instead.
+func TestAChatIsNotParked(t *testing.T) {
+	a5IsolateEnv(t)
+	s, dir := a5Server(t)
+	fd, pid := a5PtyProgram(t, "exec sleep 30")
+	s.adopt(&reloadState{NextID: 2, Panes: []reloadPane{
+		{Snapshot: pane.Snapshot{ID: "p1", Command: []string{"sleep"}, Cwd: dir, PID: pid, Cols: 40, Rows: 6}, FD: fd, Dir: dir, Loose: true},
+	}})
+	e, perr := s.get("p1")
+	if perr != nil {
+		t.Fatal(perr)
+	}
+	if why := s.unparkable(e, time.Now(), 0); why == "a chat session" {
+		t.Fatalf("a plain pane called a chat")
+	}
+	e.mu.Lock()
+	e.chat = true
+	e.mu.Unlock()
+	if why := s.unparkable(e, time.Now(), 0); why != "a chat session" {
+		t.Fatalf("a chat: %q", why)
+	}
+}

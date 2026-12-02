@@ -68,8 +68,14 @@ func isParked(p proto.PaneInfo) bool { return p.Parked != nil }
 // its turn and named its session: what parking waits for.
 func startIdleClaude(t *testing.T, c *client.Client, home, dir, name string) (proto.PaneInfo, string) {
 	t.Helper()
+	return startIdleClaudeWith(t, c, home, dir, name, "")
+}
+
+// startIdleClaudeWith is startIdleClaude started with args.
+func startIdleClaudeWith(t *testing.T, c *client.Client, home, dir, name, args string) (proto.PaneInfo, string) {
+	t.Helper()
 	var p proto.PaneInfo
-	if err := c.Call(t.Context(), proto.MethodPaneCreate, proto.PaneCreateParams{Agent: "claude", Cwd: dir, Cols: 80, Rows: 20, Name: name}, &p); err != nil {
+	if err := c.Call(t.Context(), proto.MethodPaneCreate, proto.PaneCreateParams{Agent: "claude", Cwd: dir, Cols: 80, Rows: 20, Name: name, AgentArgs: args}, &p); err != nil {
 		t.Fatal(err)
 	}
 	waitPane(t, c, p.ID, "an agent", func(p proto.PaneInfo) bool { return p.Agent != nil })
@@ -294,5 +300,32 @@ func TestParkedAgentComesBackParked(t *testing.T) {
 	}
 	if first := launches(t, log, 1)[0]; !strings.HasPrefix(first, "claude|") || !strings.Contains(first, sid) {
 		t.Fatalf("woken as %q", first)
+	}
+}
+
+// An agent started on a model wakes on that model: the flags it was
+// started with are given again beside the resume, and a second park keeps
+// them still.
+func TestParkedAgentWakesOnItsModel(t *testing.T) {
+	t.Cleanup(server.SetParkTiming(50*time.Millisecond, 20*time.Millisecond, 300*time.Millisecond, 10*time.Second))
+	home, log := switchHome(t)
+	c, dir := startServer(t)
+	parkOn(t, dir, 1)
+	p, sid := startIdleClaudeWith(t, c, home, dir, "", "--model opus --verbose")
+	parked := waitPane(t, c, p.ID, "parked", isParked)
+	if parked.Parked.Args != "--model opus" {
+		t.Fatalf("parked with args %q", parked.Parked.Args)
+	}
+	if err := c.Call(t.Context(), proto.MethodPaneSendText, proto.PaneSendTextParams{ID: p.ID, Text: "x"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	second := launches(t, log, 2)[1]
+	if !strings.Contains(second, "--model opus") || !strings.Contains(second, sid) {
+		t.Fatalf("woken as %q", second)
+	}
+	waitPane(t, c, p.ID, "awake", func(p proto.PaneInfo) bool { return p.Parked == nil && p.Agent != nil })
+	report(t, c, proto.AgentReportParams{ID: p.ID, Agent: "claude", Event: "Stop", SessionID: sid})
+	if again := waitPane(t, c, p.ID, "parked again", isParked); again.Parked.Args != "--model opus" {
+		t.Fatalf("parked again with args %q", again.Parked.Args)
 	}
 }
