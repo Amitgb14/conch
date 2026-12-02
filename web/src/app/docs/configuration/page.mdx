@@ -277,6 +277,12 @@ Slack, Discord and ntfy also come as [notify integrations](/docs/integrations#no
 
 `antigravity_api_key_env = "NAME"` starts Antigravity CLI with the Gemini API key in the variable `NAME` instead of your Google sign-in. conch keeps no key: it starts `agy` with `GEMINI_API_KEY="$NAME"`, which your login shell fills in from your profile, and with `--settings '{"modelProvider":"gemini"}'`, which lasts for that launch and is never written to agy's `settings.json`. If `NAME` is empty when an agent starts, the pane says so and stops. It is **Antigravity CLI: variable holding a Gemini API key** under Agents in Settings.
 
+`park = true` parks an agent left idle for `park_after` minutes (30 unless set): its program ends, giving back the memory it held — often 150 to 300 MB — and its pane stays where it was, with the same ID, name, team and tab, showing its last screen. The tree marks it `◌ parked`. They are **Park idle agents** and **Park after (idle minutes)** under Agents in Settings. Off unless set.
+
+It resumes its own conversation in the same pane when you open the pane, type in it or click it, or when anything is sent to it: `conch send`, another agent, the autopilot. What was sent while it woke is delivered once it is ready. A pane only passed over in the tree, open for under a second, stays parked.
+
+An agent waiting on a question, running background commands or subagents, listening on a port, or whose session conch has not seen is never parked. After a reboot or a crash a parked agent comes back parked. What lived only in the agent's process — scrollback past its last screen, a model or mode chosen inside it — is not carried over: it resumes as `--resume` would.
+
 ### brain
 
 The model behind `:` and agent summaries. `[brain]` also takes `base_url`, `api_key_env`, `command` and `no_fast_path` (send every request to the model, even [those conch plans alone](/docs/brain#without-the-model)); see [Brain](/docs/brain#configuration).
