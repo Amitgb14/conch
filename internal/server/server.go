@@ -158,8 +158,24 @@ type client struct {
 	grant     *tokenRec
 	paneToken bool
 
+	// pid is the process at the other end, as the kernel says (0 when it
+	// cannot): only for the log, to say who holds a pane's size.
+	pid int
+
 	mu   sync.Mutex
 	subs map[string]*subscription // by pane ID
+}
+
+// who names a client in the log: its process, and the pane it is in.
+func (c *client) who() string {
+	if c == nil {
+		return "nobody"
+	}
+	s := fmt.Sprintf("pid %d", c.pid)
+	if c.pane != "" {
+		s += " in " + c.pane
+	}
+	return s
 }
 
 // New creates a server that will listen on sockPath and keep integration
@@ -453,7 +469,7 @@ func (s *Server) shutdown() {
 func (s *Server) serve(nc net.Conn) {
 	pid := peerPID(nc)
 	s.noteCaller(pid) // CONCH_LOG_CALLER=1; see scope.go
-	c := &client{conn: proto.NewConn(nc), subs: map[string]*subscription{}, pane: s.callerPane(pid), root: peerUID(nc) == 0}
+	c := &client{conn: proto.NewConn(nc), subs: map[string]*subscription{}, pane: s.callerPane(pid), root: peerUID(nc) == 0, pid: pid}
 	c.startOutbox(nc)
 	s.mu.Lock()
 	s.clients[c] = struct{}{}
@@ -746,7 +762,16 @@ func (s *Server) dispatch(c *client, msg proto.Message) (any, *proto.Error) {
 		}
 		// Kept either way; applied unless another client has the pane's
 		// attention (size.go). Not an error: the client's size is waiting.
-		if s.sizes.ask(c, e.p.ID(), rp.Cols, rp.Rows) {
+		// Logged when it waits, and when it changes the pane: which client
+		// holds a pane's size is otherwise invisible, and a pane drawn at
+		// one size while the program writes for another is garbled.
+		applied, holder := s.sizes.askedBy(c, e.p.ID(), rp.Cols, rp.Rows)
+		if info := e.p.Info(); !applied {
+			log.Printf("pane %s: %s asks %dx%d, waits: %s holds it at %dx%d", e.p.ID(), c.who(), rp.Cols, rp.Rows, holder.who(), info.Cols, info.Rows)
+		} else if info.Cols != rp.Cols || info.Rows != rp.Rows {
+			log.Printf("pane %s: %dx%d -> %dx%d for %s", e.p.ID(), info.Cols, info.Rows, rp.Cols, rp.Rows, c.who())
+		}
+		if applied {
 			if err := e.p.Resize(rp.Cols, rp.Rows); err != nil {
 				return nil, proto.Errorf(proto.ErrBadRequest, "%v", err)
 			}
@@ -826,6 +851,24 @@ func (s *Server) dispatch(c *client, msg proto.Message) (any, *proto.Error) {
 			return nil, err
 		}
 		return start, nil
+
+	case proto.MethodPaneRawResync:
+		ref, perr := decode[proto.PaneRef](msg)
+		if perr != nil {
+			return nil, perr
+		}
+		c.mu.Lock()
+		sub := c.subs[ref.ID]
+		c.mu.Unlock()
+		if sub == nil || !sub.raw {
+			return nil, proto.Errorf(proto.ErrBadRequest, "pane %s is not streamed raw on this connection", ref.ID)
+		}
+		sub.resync.Store(true)
+		select {
+		case sub.kick <- struct{}{}:
+		default:
+		}
+		return nil, nil
 
 	case proto.MethodPaneUnsubscribe:
 		ref, perr := decode[proto.PaneRef](msg)
@@ -2343,6 +2386,7 @@ func (s *Server) close(id string) *proto.Error {
 func (s *Server) typedBy(c *client, e *entry) {
 	if size, ok := s.sizes.input(c, e.p.ID()); ok {
 		if cols, rows := e.p.Info().Cols, e.p.Info().Rows; cols != size[0] || rows != size[1] {
+			log.Printf("pane %s: %dx%d -> %dx%d, typed into through %s", e.p.ID(), cols, rows, size[0], size[1], c.who())
 			_ = e.p.Resize(size[0], size[1])
 			s.reshown(e)
 		}
@@ -2435,6 +2479,8 @@ type subscription struct {
 	stop chan struct{}
 	kick chan struct{} // re-render now
 	raw  bool          // the program's own output (pane.raw), not frames
+	// resync asks a raw stream for a fresh replay (pane.raw.resync).
+	resync atomic.Bool
 
 	mu      sync.Mutex
 	offset  int // lines scrolled back into history
@@ -2509,6 +2555,7 @@ func (s *Server) handBack(back []handBack) {
 		if info := e.p.Info(); info.Cols == hb.size[0] && info.Rows == hb.size[1] {
 			continue
 		}
+		log.Printf("pane %s: %dx%d -> %dx%d, handed back", hb.pane, e.p.Info().Cols, e.p.Info().Rows, hb.size[0], hb.size[1])
 		if err := e.p.Resize(hb.size[0], hb.size[1]); err == nil {
 			s.reshown(e)
 		}

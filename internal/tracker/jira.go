@@ -25,7 +25,48 @@ type jira struct {
 // NewJira is the Jira Cloud site (https://acme.atlassian.net), reached as
 // email with the token.
 func NewJira(site, email, token string) Tracker {
-	return &jira{site: strings.TrimRight(site, "/"), email: email, token: token}
+	return &jira{site: JiraSite(site), email: email, token: token}
+}
+
+// JiraSite is the address to call for what somebody typed as their site.
+// People paste what their browser shows — a board, an issue, no scheme —
+// and every call then went to a page of Jira's web app, or nowhere, and
+// came back as an error about that page (#447). A Cloud site's API is at
+// the root of its host, so anything after an atlassian.net host is
+// dropped; a server of one's own may live under a path (/jira), so there
+// only what is plainly not the site is: the API's own path, an issue.
+func JiraSite(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	if !strings.Contains(s, "://") {
+		s = "https://" + s
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.Host == "" {
+		return strings.TrimRight(s, "/")
+	}
+	u.RawQuery, u.Fragment, u.User = "", "", nil
+	if strings.HasSuffix(strings.ToLower(u.Hostname()), ".atlassian.net") {
+		u.Path = ""
+	} else {
+		for _, cut := range []string{"/rest/", "/browse/", "/secure/", "/projects/"} {
+			if i := strings.Index(u.Path, cut); i >= 0 {
+				u.Path = u.Path[:i]
+			}
+		}
+	}
+	u.RawPath = ""
+	u.Path = strings.TrimRight(u.Path, "/")
+	return u.String()
+}
+
+// notJira is what to say when the site answered, but not as Jira Cloud's
+// API: the address is the likely fault, so it is named, with the shape it
+// should have.
+func (j *jira) notJira(err error) error {
+	return fmt.Errorf("%w — %s did not answer as Jira Cloud: the address should be your site, like https://acme.atlassian.net, with nothing after it", err, j.site)
 }
 
 func (j *jira) Name() string { return Jira }

@@ -7,7 +7,7 @@ import Testing
 // forty-five lines, and the question's buttons went off the screen.
 @Test func theInstallQuestionIsALinePerFolder() {
     let home = "/Users/me"
-    let skills = ["conch", "conch-autopilot", "conch-cicd", "conch-factory", "conch-qa", "conch-review", "conch-setup", "conch-status", "conch-team"]
+    let skills = ["conch", "conch-autopilot", "conch-cicd", "conch-factory", "conch-manage", "conch-qa", "conch-review", "conch-setup", "conch-status", "conch-team"]
     var writes: [SkillChange] = []
     let folders: [(String, [String])] = [
         ("/Users/me/.claude/skills", ["claude"]),
@@ -24,9 +24,9 @@ import Testing
     let text = skillWritesSummary(writes, home: home)
     let lines = text.components(separatedBy: "\n")
     #expect(lines.count == 5, "\(lines.count) lines")
-    #expect(lines[0] == "~/.claude/skills — 9 skills for claude")
-    #expect(lines[1] == "~/.agents/skills — 9 skills for codex, gemini, opencode, copilot, cline, qwen, goose")
-    #expect(lines[4] == "/opt/shared/skills — 9 skills for kiro") // outside home: as it is
+    #expect(lines[0] == "~/.claude/skills — 10 skills for claude")
+    #expect(lines[1] == "~/.agents/skills — 10 skills for codex, gemini, opencode, copilot, cline, qwen, goose")
+    #expect(lines[4] == "/opt/shared/skills — 10 skills for kiro") // outside home: as it is
 
     // One skill, one folder: named.
     let one = skillWritesSummary([SkillChange(skill: "conch-qa", path: "/Users/me/.claude/skills/conch-qa/SKILL.md", agents: ["claude"], action: "remove")], home: home)
