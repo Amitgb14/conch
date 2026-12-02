@@ -25,6 +25,9 @@ final class AgentChatSession: ObservableObject {
     /// change rather than at each row.
     private(set) var marks: [String: String] = [:]
     @Published var draft = "" { didSet { keepDraft() } }
+    /// Counts messages sent from here: the view takes each one as the
+    /// person asking to follow the chat again (AgentChatView.messages).
+    @Published private(set) var sends = 0
     @Published var error = ""
     /// Said under the composer: why a message was queued, a refusal.
     @Published var note = ""
@@ -314,6 +317,7 @@ final class AgentChatSession: ObservableObject {
         let d = chatDispatch(followUp: store.chatFollowUp, command: command, state: state)
         draft = ""
         files = []
+        sends += 1
         note = d.note ?? ""
         struct P: Encodable { var id: String; var text: String; var files: [String]?; var dispatch: String; var by: String }
         guard let c = conn else { return }
@@ -963,6 +967,15 @@ struct AgentChatView: View {
                 if model.findOpen { ChatFindBar(model: model).padding(10) }
             }
             .onChange(of: model.t.seq) { _ in if follow.atBottom { proxy.scrollTo("end", anchor: .bottom) } }
+            // Sending is reading the end: back to it, and followed from
+            // there, so the message and the agent's answer are on screen.
+            // Whether the end was "seen" is the lazy stack's guess (its
+            // last row appearing), and after a send it was often wrong —
+            // the reply streamed in below the fold, to be scrolled to.
+            .onChange(of: model.sends) { _ in
+                follow.set(true)
+                proxy.scrollTo("end", anchor: .bottom)
+            }
             .onChange(of: model.rows.count) { _ in
                 if follow.atBottom {
                     proxy.scrollTo("end", anchor: .bottom)
