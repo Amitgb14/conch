@@ -364,7 +364,7 @@ func Schema(c Choices) []Section {
 					{Key: "api_url", Label: "API address", Kind: KindString, Placeholder: "https://api.linear.app/graphql"},
 				}},
 				{Key: "jira", Label: "Jira Cloud", Kind: KindTable, Help: "Your Atlassian account's email and an API token, from id.atlassian.com → Security → API tokens.", Fields: []Field{
-					{Key: "url", Label: "Site", Kind: KindString, Placeholder: "https://acme.atlassian.net"},
+					{Key: "url", Label: "Site", Kind: KindString, Placeholder: "https://acme.atlassian.net", Help: "Your site's address; a link copied from Jira in your browser works too."},
 					{Key: "email", Label: "Email", Kind: KindString, Placeholder: "you@example.com"},
 					{Key: "api_token", Label: "API token", Kind: KindSecret, Help: "Kept in this file as it is. Leave it empty to read the variable below, or the Keychain's conch-mcp item of that name."},
 					{Key: "api_token_env", Label: "Token's variable", Kind: KindString, Placeholder: "JIRA_API_TOKEN"},
