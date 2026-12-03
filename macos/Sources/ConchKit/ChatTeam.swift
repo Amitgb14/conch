@@ -76,16 +76,22 @@ public struct ChatArtifactCard: Equatable, Sendable {
     public var turn: Int
     /// The title it was published under, when the call said one.
     public var title: String?
+    /// "Doc" for one the Docs connector made, else "Page".
+    public var kind = "Page"
     /// Newest first.
     public var publishes: [ChatArtifactPublish]
     public var items: [ChatItem]
     public var id: String { "artifact:\(turn):\(url)" }
 }
 
-/// A string field of a call's JSON input.
-func chatInputField(_ input: String?, _ key: String) -> String? {
-    guard let d = input?.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
-          let v = o[key] as? String else { return nil }
+/// A string field of a call's JSON input, by its path ("container.create.name").
+func chatInputField(_ input: String?, _ path: String) -> String? {
+    guard let d = input?.data(using: .utf8), var o: Any = try? JSONSerialization.jsonObject(with: d) else { return nil }
+    for k in path.split(separator: ".") {
+        guard let m = o as? [String: Any], let next = m[String(k)] else { return nil }
+        o = next
+    }
+    guard let v = o as? String else { return nil }
     let s = v.trimmingCharacters(in: .whitespacesAndNewlines)
     return s.isEmpty ? nil : s
 }
@@ -95,7 +101,9 @@ extension ChatArtifactCard {
         let label = chatInputField(it.tool?.input, "label") ?? "published"
         publishes.insert(ChatArtifactPublish(item: it.id, label: label, at: it.tool?.ended ?? it.tool?.started ?? it.time), at: 0)
         items.append(it)
-        if let t = chatInputField(it.tool?.input, "title") ?? chatInputField(it.tool?.input, "name") { title = t }
+        let input = it.tool?.input
+        if let t = chatInputField(input, "title") ?? chatInputField(input, "name") ?? chatInputField(input, "container.create.name") { title = t }
+        if (it.tool?.name ?? "").hasPrefix("mcp__claude_ai_Claude_Docs__") { kind = "Doc" }
     }
 }
 

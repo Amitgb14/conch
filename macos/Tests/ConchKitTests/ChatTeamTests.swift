@@ -152,3 +152,19 @@ private func call(_ id: String, name: String, kind: String = "other", title: Str
     #expect(ChatAgent(item: ChatItem(id: "x", turn: 1, kind: "subagent"), steps: []).took(now: t0) == "")
     #expect(ChatAgent(item: ChatItem(id: "x", turn: 1, kind: "subagent"), steps: [step]).took(now: t0) == "1 steps")
 }
+
+@Test func aDocIsCalledADocAndKeepsItsName() {
+    // A doc is born through the Docs connector's batch, its name inside the
+    // container it creates (seen live: the card read "Artifact", "Page").
+    let doc = call("d", name: "mcp__claude_ai_Claude_Docs__batch",
+                   input: #"{"container":{"kind":"project","create":{"name":"Board 19 test","doc":{"markdown":"Hello"}}},"batch":[]}"#,
+                   output: #"{"verdict":"allow","url":"https://claude.ai/artifact/JtniohAhtvuFQHHD3j1D5K"}"#)
+    guard case .artifact(let card) = chatRows([doc]).last else { Issue.record("no card"); return }
+    #expect(card.title == "Board 19 test")
+    #expect(card.kind == "Doc")
+    // A page from the artifacts server or Claude Code's own tool is a page.
+    let page = call("p", name: "Artifact", input: #"{"title":"Retry audit"}"#,
+                    output: "Created a new Artifact at https://claude.ai/artifact/4yy56qtp4NedVHwPuVzqis (version 1)")
+    guard case .artifact(let pc) = chatRows([page]).last else { Issue.record("no card"); return }
+    #expect(pc.title == "Retry audit" && pc.kind == "Page")
+}

@@ -21,13 +21,13 @@ struct ArtifactCard: View {
     var body: some View {
         let _ = look
         let known = store.artifactShelf.find(card.url)?.artifact
-        let kind = (known?.kind ?? "").isEmpty ? (card.url.contains("Docs") ? "Doc" : "Page") : (known?.kind ?? "")
+        let kind = (known?.kind ?? "").isEmpty ? card.kind : (known?.kind ?? "")
         let versions = max(known?.versions ?? 0, card.publishes.count)
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 14) {
                 RoundedRectangle(cornerRadius: 8).fill(Theme.raise)
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line))
-                    .overlay(LucideIcon(kind.lowercased().contains("doc") ? "file-text" : "layout-panel-top", color: Theme.muted, size: 22))
+                    .overlay(LucideIcon(kind.lowercased().contains("doc") ? "file-text" : "layers", color: Theme.muted, size: 22))
                     .frame(width: 92, height: 68)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(known?.title ?? card.title ?? "Artifact").font(.chat(size: 12.5, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(2)
