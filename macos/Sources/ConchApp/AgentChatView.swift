@@ -1028,6 +1028,13 @@ struct AgentChatView: View {
                     Text(store.agentTitle(who)).font(.chat(size: 12)).foregroundStyle(Theme.muted)
                 }
                 .padding(.bottom, -8)
+            } else if let who = model.state.agent, chatTeamHeads(model.rows).contains(it.id) {
+                // A chat that wrote to other agents: who said this (19C).
+                HStack(spacing: 7) {
+                    Mark(agent: who)
+                    Text(store.agentTitle(who)).font(.chatMeta(size: 12.5, weight: .semibold)).foregroundStyle(Theme.text)
+                }
+                .padding(.bottom, -8)
             }
             ReplyText(item: it, latest: latest, copy: copy(_:),
                       fork: model.terminal || it.turn < 1 ? nil : { forkFromHere(it.turn) },

@@ -184,3 +184,41 @@ extension ChatAgent {
         return n == 0 ? took : "\(took) · \(n) step\(n == 1 ? "" : "s")"
     }
 }
+
+/// What an agent written to is doing while the message is open, as board
+/// 19C says it under its mark: "On fix-retry-tests · writing the test",
+/// from its branch and what it last reported, else its state.
+public func chatMailProgress(name: String, branch: String?, state: AgentState?, message: String?) -> String {
+    var doing = (message ?? "").split(whereSeparator: \.isNewline).first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+    if doing.isEmpty {
+        switch state {
+        case .working: doing = "working"
+        case .blocked: doing = "waiting on you"
+        case .done, .idle: doing = "has not answered yet"
+        default: doing = "is on it"
+        }
+    }
+    if let b = branch, !b.isEmpty { return "On \(b) · \(doing)" }
+    return "\(name) · \(doing)"
+}
+
+/// The answers to head with the chat's own mark and name: in a chat that
+/// has written to other agents, each answer that follows something else,
+/// so a conversation of several reads as who said what (board 19C). A
+/// chat that wrote to nobody heads nothing.
+public func chatTeamHeads(_ rows: [ChatRow]) -> Set<String> {
+    guard rows.contains(where: { if case .mail = $0 { return true } else { return false } }) else { return [] }
+    var out = Set<String>()
+    var after = false
+    for r in rows {
+        if case .assistant(let it) = r {
+            if !after { out.insert(it.id) }
+            after = true
+        } else if case .end = r {
+            continue
+        } else {
+            after = false
+        }
+    }
+    return out
+}

@@ -249,3 +249,26 @@ private func call(_ id: String, name: String, kind: String = "other", title: Str
     #expect(ChatWork(id: "w", items: [call("1", name: "mcp__claude-artifacts__read_artifact", output: #"{"url":"\#(a)"}"#)]).summary()
             == "1 other call")
 }
+
+@Test func anOpenMailSaysWhereItsAgentIs() {
+    #expect(chatMailProgress(name: "Codex", branch: "fix-retry-tests", state: .working, message: "writing retry_fake_test.go\nmore")
+            == "On fix-retry-tests · writing retry_fake_test.go")
+    #expect(chatMailProgress(name: "Codex", branch: "fix", state: .working, message: nil) == "On fix · working")
+    #expect(chatMailProgress(name: "Codex", branch: nil, state: .blocked, message: "") == "Codex · waiting on you")
+    #expect(chatMailProgress(name: "Codex", branch: "", state: .idle, message: nil) == "Codex · has not answered yet")
+    #expect(chatMailProgress(name: "Codex", branch: nil, state: nil, message: nil) == "Codex · is on it")
+}
+
+@Test func aTeamChatsAnswersAreHeadedWithWhoSaidThem() {
+    func a(_ id: String) -> ChatRow { .assistant(ChatItem(id: id, turn: 1, kind: "assistant", text: id)) }
+    let mail = ChatRow.mail(ChatItem(id: "m", turn: 1, kind: "tool"), "m1")
+    let user = ChatRow.user(ChatItem(id: "u", turn: 1, kind: "user", text: "go"))
+    let end = ChatRow.end(ChatItem(id: "e", turn: 1, kind: "end"))
+    // Board 19C: the answer before the mail and the one after it.
+    #expect(chatTeamHeads([user, a("a1"), mail, a("a2"), a("a3"), end]) == ["a1", "a2"])
+    // The turn's end between two answers does not start a new speaker.
+    #expect(chatTeamHeads([user, a("a1"), end, a("a2"), mail]) == ["a1"])
+    // A chat that wrote to nobody is one voice: nothing headed.
+    #expect(chatTeamHeads([user, a("a1"), user, a("a2")]).isEmpty)
+    #expect(chatTeamHeads([]).isEmpty)
+}

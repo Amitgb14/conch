@@ -166,7 +166,7 @@ struct MailCard: View {
                 HStack(spacing: 7) {
                     Mark(agent: to?.agent)
                     Text(m.isHeld ? "Waiting to reach \(to?.name ?? m.to)" + ((m.why ?? "").isEmpty ? "" : ": " + (m.why ?? ""))
-                         : "\(to?.name ?? m.to) is on it" + (to?.branch.map { " · on \($0)" } ?? ""))
+                         : chatMailProgress(name: to?.name ?? m.to, branch: to?.branch, state: to?.state, message: to?.message))
                         .font(.chatMeta(size: 12.5)).foregroundStyle(Theme.text2).lineLimit(1)
                 }
                 .padding(.horizontal, 14).padding(.vertical, 8)
@@ -183,14 +183,14 @@ struct MailCard: View {
         .onAppear { if m == nil { store.loadMail(machine) } }
     }
 
-    struct Who { var name: String; var agent: String?; var branch: String? }
+    struct Who { var name: String; var agent: String?; var branch: String?; var state: AgentState?; var message: String? }
 
     func recipient(_ m: Mail) -> Who? {
         guard let p = m.pane, !p.isEmpty, let pane = store.pane(key(machine, p)) else { return nil }
         let agent = pane.agent?.name
         var name = agent.map { store.agentTitle($0) } ?? pane.displayName
         if agent != nil, agent == selfAgent { name += " · \(p)" }
-        return Who(name: name, agent: agent, branch: pane.branch)
+        return Who(name: name, agent: agent, branch: pane.branch, state: pane.agent?.state, message: pane.agent?.message)
     }
 
     func firstLine(_ s: String) -> String {
