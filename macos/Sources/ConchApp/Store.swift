@@ -282,6 +282,8 @@ final class Store: ObservableObject {
     var updater: AppUpdater { AppUpdater.shared }
     var conns: [String: Connection] = [:]
     private(set) var terminals: [String: PaneTerminal] = [:]
+    /// The terminal views made so far, for the debug drive.
+    var terminalsByKey: [String: PaneTerminal] { terminals }
     private(set) var changeViews: [String: ChangesModel] = [:]
     private(set) var sessionViews: [String: SessionsModel] = [:]
     private(set) var commitViews: [String: CommitsModel] = [:]
@@ -2510,6 +2512,8 @@ final class Store: ObservableObject {
     var agentChats: [String: AgentChatSession] = [:]
     /// The Chat sessions showing their terminal instead (⌘⇧J).
     @Published var chatTerminals: Set<String> = []
+    /// Chat sessions to go on in their agent's terminal when their turn ends (⌘⇧J mid-turn).
+    @Published var terminalAfterTurn: Set<String> = []
     /// The Terminal sessions showing their chat instead (⌘⇧J).
     @Published var chatsShown: Set<String> = []
     /// The next agent started from a menu opens as the other kind than
