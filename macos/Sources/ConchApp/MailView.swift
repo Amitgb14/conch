@@ -6,7 +6,9 @@ import SwiftUI
 // agents sent each other and what the person sent them, each saying what
 // it waits for. A held message can be typed in now or cancelled; any open
 // one answered; and the person sends their own, held until the agent is
-// free. As drawn in the mock (artboard 1, the Mail panel).
+// free. The list and the message share the tab (mailLayout): side by side
+// when it is wide, else the list above taking what its rows need, so the
+// message — what is being read — always has the room.
 
 struct MailView: View {
     @Environment(\.conchTheme) private var look
@@ -34,19 +36,23 @@ struct MailView: View {
             } else if list.isEmpty {
                 note("mail", "No mail in this project yet. Agents mail each other with conch mail send; you can send one below.", tone: Theme.muted)
             } else {
-                ScrollView {
-                    LazyVStack(spacing: 2) {
-                        ForEach(list) { row($0, on: $0.id == sel?.id) }
+                GeometryReader { geo in
+                    let l = mailLayout(width: geo.size.width, height: geo.size.height, rows: list.count)
+                    if l.sideBySide {
+                        HStack(spacing: 0) {
+                            rows(list, sel: sel).frame(width: l.list)
+                            Rectangle().fill(Theme.line).frame(width: 1)
+                            message(sel, machine: m)
+                        }
+                    } else {
+                        VStack(spacing: 0) {
+                            rows(list, sel: sel).frame(height: l.list)
+                            Rectangle().fill(Theme.line).frame(height: 1)
+                            message(sel, machine: m)
+                        }
                     }
-                    .padding(6)
-                }
-                .frame(maxHeight: 260)
-                if let sel {
-                    Rectangle().fill(Theme.line).frame(height: 1).padding(.horizontal, 12)
-                    ScrollView { detail(sel, machine: m) }
                 }
             }
-            Spacer(minLength: 0)
             composer(m, recipients: mailRecipients(panes))
         }
         .background(Theme.window)
@@ -79,7 +85,7 @@ struct MailView: View {
             Text(text).font(.ui(size: 12.5)).foregroundStyle(Theme.text2).multilineTextAlignment(.center)
             Spacer()
         }
-        .padding(24).frame(maxWidth: .infinity)
+        .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     func chipColors(_ t: MailChip.Tone) -> (Color, Color) {
@@ -96,28 +102,40 @@ struct MailView: View {
         let c = mailChip(m)
         let (bg, fg) = chipColors(c.tone)
         return Text(c.text).font(.ui(size: 11, weight: .semibold)).foregroundStyle(fg)
-            .padding(.horizontal, 7).padding(.vertical, 1)
+            .padding(.horizontal, 7).padding(.vertical, 2)
             .background(Capsule().fill(bg))
             .fixedSize()
     }
 
+    func rows(_ list: [Mail], sel: Mail?) -> some View {
+        ScrollView {
+            LazyVStack(spacing: 2) {
+                ForEach(list) { row($0, on: $0.id == sel?.id) }
+            }
+            .padding(6)
+        }
+    }
+
     func row(_ m: Mail, on: Bool) -> some View {
         Button { picked = m.id } label: {
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Text(m.id).font(.ui(size: 11, design: .monospaced)).foregroundStyle(Theme.muted)
-                    Text(shortLabel(m.fromLabel)).font(.ui(size: 12, weight: .semibold)).lineLimit(1)
-                    Text("→").foregroundStyle(Theme.muted)
-                    Text(m.to).font(.ui(size: 12, weight: .semibold)).lineLimit(1)
+                    Text(shortLabel(m.fromLabel)).font(.ui(size: 12.5, weight: .semibold)).lineLimit(1)
+                    Text("→").font(.ui(size: 12)).foregroundStyle(Theme.muted)
+                    Text(m.to).font(.ui(size: 12.5, weight: .semibold)).lineLimit(1)
                     Spacer(minLength: 6)
+                    Text(mailAgo(m.sent)).font(.ui(size: 11)).foregroundStyle(Theme.muted).fixedSize()
                     chip(m)
                 }
                 Text(m.text.split(whereSeparator: \.isNewline).joined(separator: " "))
-                    .font(.ui(size: 12)).foregroundStyle(Theme.text2).lineLimit(1).truncationMode(.tail)
+                    .font(.ui(size: 12)).foregroundStyle(Theme.text2)
+                    .lineLimit(2).truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, 8).padding(.vertical, 7)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 6).fill(on ? Theme.accentDeep.opacity(0.35) : .clear))
+            .padding(.horizontal, 10).padding(.vertical, 8)
+            .frame(maxWidth: .infinity, minHeight: MailLayout.rowHeight - 4, alignment: .topLeading)
+            .background(RoundedRectangle(cornerRadius: 7).fill(on ? Theme.accentDeep.opacity(0.35) : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -130,60 +148,110 @@ struct MailView: View {
         return String(s[..<i])
     }
 
-    func detail(_ m: Mail, machine: String) -> some View {
-        let acts = mailActions(m)
-        return VStack(alignment: .leading, spacing: 10) {
+    /// The message picked, as a thread: what was sent, then each answer,
+    /// its story in small type, then what the person can do with it.
+    @ViewBuilder func message(_ sel: Mail?, machine: String) -> some View {
+        if let m = sel {
+            VStack(spacing: 0) {
+                ScrollView { thread(m) }
+                actions(m, machine: machine)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            Color.clear
+        }
+    }
+
+    func thread(_ m: Mail) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 6) {
                 Text(m.id).font(.ui(size: 11.5, design: .monospaced)).foregroundStyle(Theme.muted)
-                Text("\(m.fromLabel) → \(m.to)").font(.ui(size: 12.5, weight: .semibold)).lineLimit(2)
+                Text("\(m.fromLabel) → \(m.to)").font(.ui(size: 13, weight: .semibold)).lineLimit(2)
+                Spacer(minLength: 6)
+                chip(m)
             }
-            Text(m.text).font(.ui(size: 12.5)).textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 10).padding(.vertical, 8)
-                .background(RoundedRectangle(cornerRadius: 6).fill(Theme.well))
-                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Theme.line2))
-            ForEach(Array(mailSteps(m).enumerated()), id: \.offset) { _, s in
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Circle().fill(stepColor(s.tone)).frame(width: 7, height: 7)
-                    Text(s.at.map { $0.formatted(date: .omitted, time: .standard) } ?? "")
-                        .font(.ui(size: 11, design: .monospaced)).foregroundStyle(Theme.muted)
-                        .lineLimit(1).fixedSize().frame(minWidth: 84, alignment: .leading)
-                    Text(s.text).font(.ui(size: 12)).foregroundStyle(Theme.text2).fixedSize(horizontal: false, vertical: true)
-                }
-            }
+            bubble(title: "From \(m.fromLabel)", text: m.text, fill: Theme.well, stroke: Theme.line2, titleColor: Theme.text2)
             ForEach(Array((m.replies ?? []).enumerated()), id: \.offset) { _, r in
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(r.heading).font(.ui(size: 11.5, weight: .semibold)).foregroundStyle(Theme.ok)
-                    Text(r.text).font(r.screen == true ? .ui(size: 11.5, design: .monospaced) : .ui(size: 12.5)).textSelection(.enabled)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 10).padding(.vertical, 8)
-                .background(RoundedRectangle(cornerRadius: 6).fill(Theme.ok.opacity(0.1)))
+                bubble(title: r.heading, text: r.text, fill: Theme.ok.opacity(0.1), stroke: Theme.ok.opacity(0.25),
+                       titleColor: Theme.ok, mono: r.screen == true)
             }
-            if acts.deliverNow || acts.cancel {
-                HStack(spacing: 8) {
-                    if acts.deliverNow {
-                        Button("Deliver Now") { act { await store.deliverMailNow(machine, m.id) } }
-                            .buttonStyle(.borderedProminent).controlSize(.small)
-                            .help("Type it in while the agent works, as you would. Never over a question it is asking.")
-                    }
-                    if acts.cancel {
-                        Button("Cancel") { act { await store.cancelMail(machine, m.id) } }.controlSize(.small)
+            VStack(alignment: .leading, spacing: 5) {
+                ForEach(Array(mailSteps(m).enumerated()), id: \.offset) { _, s in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Circle().fill(stepColor(s.tone)).frame(width: 6, height: 6)
+                        Text(s.at.map { $0.formatted(date: .omitted, time: .standard) } ?? "")
+                            .font(.ui(size: 11, design: .monospaced)).foregroundStyle(Theme.muted)
+                            .lineLimit(1).fixedSize().frame(minWidth: 84, alignment: .leading)
+                        Text(s.text).font(.ui(size: 11.5)).foregroundStyle(Theme.text2).fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .disabled(busy)
             }
-            if acts.reply {
-                HStack(spacing: 6) {
-                    TextField(m.toPerson ? "Reply" : "Reply as you", text: $reply)
-                        .textFieldStyle(.roundedBorder).font(.ui(size: 12.5))
-                        .onSubmit { sendReply(machine, m.id) }
-                    Button("Reply") { sendReply(machine, m.id) }.controlSize(.small)
-                        .disabled(busy || reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-            }
+            .padding(.top, 2)
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    func bubble(title: String, text: String, fill: Color, stroke: Color, titleColor: Color, mono: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(.ui(size: 11.5, weight: .semibold)).foregroundStyle(titleColor)
+            Text(text).font(mono ? .ui(size: 12, design: .monospaced) : .ui(size: 13)).textSelection(.enabled)
+                .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .background(RoundedRectangle(cornerRadius: 8).fill(fill))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(stroke))
+    }
+
+    /// Deliver Now and Cancel for a held message, and a reply box that
+    /// grows with what is written, pinned under the thread.
+    @ViewBuilder func actions(_ m: Mail, machine: String) -> some View {
+        let acts = mailActions(m)
+        if acts.deliverNow || acts.cancel || acts.reply {
+            VStack(alignment: .leading, spacing: 8) {
+                if acts.deliverNow || acts.cancel {
+                    HStack(spacing: 8) {
+                        if acts.deliverNow {
+                            Button("Deliver Now") { act { await store.deliverMailNow(machine, m.id) } }
+                                .buttonStyle(.borderedProminent).controlSize(.small)
+                                .help("Type it in while the agent works, as you would. Never over a question it is asking.")
+                        }
+                        if acts.cancel {
+                            Button("Cancel") { act { await store.cancelMail(machine, m.id) } }.controlSize(.small)
+                        }
+                        Spacer()
+                    }
+                    .disabled(busy)
+                }
+                if acts.reply {
+                    writer(m.toPerson ? "Reply" : "Reply as you", text: $reply, send: "Reply",
+                           disabled: busy) { sendReply(machine, m.id) }
+                }
+            }
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .background(Theme.paneHeader.opacity(0.5))
+            .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
+        }
+    }
+
+    /// A box to write in: two lines tall to start, up to six as it fills;
+    /// ⌘↩ sends, ↩ starts a new line.
+    func writer(_ prompt: String, text: Binding<String>, send: String, disabled: Bool, go: @escaping () -> Void) -> some View {
+        let empty = text.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return HStack(alignment: .bottom, spacing: 8) {
+            TextField(prompt, text: text, axis: .vertical)
+                .textFieldStyle(.plain).font(.ui(size: 13))
+                .lineLimit(2...6)
+                .padding(.horizontal, 10).padding(.vertical, 8)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Theme.window))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line2))
+                .disabled(disabled)
+            Button(send, action: go)
+                .buttonStyle(.borderedProminent).controlSize(.regular)
+                .keyboardShortcut(.return, modifiers: .command)
+                .disabled(disabled || empty)
+        }
     }
 
     func stepColor(_ t: MailStep.Tone) -> Color {
@@ -198,22 +266,22 @@ struct MailView: View {
 
     func composer(_ machine: String, recipients: [MailRecipient]) -> some View {
         let target = recipients.first { $0.id == to }?.id ?? recipients.first?.id ?? ""
-        return VStack(alignment: .leading, spacing: 6) {
-            Rectangle().fill(Theme.line).frame(height: 1)
+        return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
+                Text("New message to").font(.ui(size: 11.5)).foregroundStyle(Theme.muted)
                 Picker("To", selection: Binding(get: { target }, set: { to = $0 })) {
                     ForEach(recipients) { Text($0.label).tag($0.id) }
                 }
-                .labelsHidden().frame(maxWidth: 170).disabled(recipients.isEmpty)
-                TextField(recipients.isEmpty ? "No agent running in this project" : "Message, sent when it is free", text: $draft)
-                    .textFieldStyle(.roundedBorder).font(.ui(size: 12.5))
-                    .onSubmit { send(machine, to: target) }
-                    .disabled(recipients.isEmpty)
-                Button("Send") { send(machine, to: target) }.controlSize(.small)
-                    .disabled(busy || target.isEmpty || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .labelsHidden().fixedSize().disabled(recipients.isEmpty)
+                Spacer()
+                Text("goes in when it is free").font(.ui(size: 11)).foregroundStyle(Theme.muted)
             }
-            .padding(.horizontal, 10).padding(.bottom, 8)
+            writer(recipients.isEmpty ? "No agent running in this project" : "Message", text: $draft, send: "Send",
+                   disabled: busy || target.isEmpty) { send(machine, to: target) }
         }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .background(Theme.paneHeader)
+        .overlay(alignment: .top) { Rectangle().fill(Theme.line).frame(height: 1) }
     }
 
     func act(_ f: @escaping () async -> Void) {
