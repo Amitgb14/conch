@@ -80,7 +80,7 @@ func (p *Pane) Detach() (Snapshot, *os.File, error) {
 
 	p.emuMu.RLock()
 	snap.Cols, snap.Rows = p.emu.Width(), p.emu.Height()
-	snap.Replay = p.replayLocked(modes, cursorVisible)
+	snap.Replay = p.replayLocked(modes, cursorVisible, true)
 	if p.emu.IsAltScreen() {
 		snap.AltHistory = slices.Clone(p.alt.lines)
 	}
@@ -120,9 +120,9 @@ func (p *Pane) Resume() {
 	}()
 }
 
-// replayLocked renders history and screen as terminal output. The caller
-// holds emuMu.
-func (p *Pane) replayLocked(modes []ansi.Mode, cursorVisible bool) string {
+// replayLocked renders history (unless history is false: the screen
+// alone) and screen as terminal output. The caller holds emuMu.
+func (p *Pane) replayLocked(modes []ansi.Mode, cursorVisible, history bool) string {
 	var b strings.Builder
 	cols, rows := p.emu.Width(), p.emu.Height()
 	line := func(get func(x int) *uv.Cell) string {
@@ -139,6 +139,9 @@ func (p *Pane) replayLocked(modes []ansi.Mode, cursorVisible bool) string {
 	alt := p.emu.IsAltScreen()
 	var lines []string
 	for _, l := range p.hist {
+		if !history {
+			break
+		}
 		// Cut to the width, or a line kept while the pane was wider
 		// would wrap in the new emulator and push the rest down.
 		lines = append(lines, fitWidth(l, cols))

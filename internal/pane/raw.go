@@ -51,7 +51,62 @@ func (p *Pane) SubscribeRaw() (replay string, cols, rows int, sub *RawSub) {
 	sub = newRawSub(rawBacklog)
 	p.emuMu.Lock()
 	defer p.emuMu.Unlock()
-	replay, cols, rows = p.rawReplayLocked()
+	replay, cols, rows = p.rawReplayLocked(true)
+	p.addRawLocked(sub)
+	return replay, cols, rows, sub
+}
+
+// SubscribeRawScreenFirst is SubscribeRaw with the screen alone as well:
+// both replays of the same moment, so the full one, drawn after the
+// screen, picks up exactly where the screen left off. Only the screen is
+// rendered under emuMu; the history — text already, often a megabyte — is
+// copied there and rendered after, so the program's output is not held up
+// while it is.
+func (p *Pane) SubscribeRawScreenFirst() (screen, full string, cols, rows int, sub *RawSub) {
+	sub = newRawSub(rawBacklog)
+	p.emuMu.Lock()
+	screen, cols, rows = p.rawReplayLocked(false)
+	alt := p.emu.IsAltScreen()
+	hist := slices.Clone(p.hist) // keepLast clears what it drops, in place
+	var altLines []string
+	if alt {
+		altLines = slices.Clone(p.alt.lines)
+	}
+	p.addRawLocked(sub)
+	p.emuMu.Unlock()
+	return screen, historyPrefix(altLines, hist, alt, cols, rows) + screen, cols, rows, sub
+}
+
+// historyPrefix is what rawReplayLocked(true) writes before the screen
+// that rawReplayLocked(false) does not: the alternate screen's kept lines
+// and the main history, each pushed off into scrollback on the alternate
+// screen, or leading straight into the screen's own rows on the main one.
+func historyPrefix(altLines, hist []string, alt bool, cols, rows int) string {
+	var b strings.Builder
+	block := func(lines []string, after string) {
+		fitted := make([]string, len(lines))
+		for i, l := range lines {
+			fitted[i] = fitWidth(l, cols)
+		}
+		b.WriteString(ansi.ResetStyle)
+		b.WriteString(strings.Join(fitted, "\r\n"+ansi.ResetStyle))
+		b.WriteString(after)
+	}
+	if alt && len(altLines) > 0 {
+		block(altLines, strings.Repeat("\r\n", rows))
+	}
+	if len(hist) > 0 {
+		if alt {
+			block(hist, strings.Repeat("\r\n", rows))
+		} else {
+			block(hist, "\r\n")
+		}
+	}
+	return b.String()
+}
+
+// addRawLocked adds a subscriber. The caller holds emuMu.
+func (p *Pane) addRawLocked(sub *RawSub) {
 	if p.raws == nil {
 		p.raws = map[*RawSub]struct{}{}
 	}
@@ -59,7 +114,6 @@ func (p *Pane) SubscribeRaw() (replay string, cols, rows int, sub *RawSub) {
 		p.rawq = queryFilter{} // nobody was reading: what it held is stale
 	}
 	p.raws[sub] = struct{}{}
-	return replay, cols, rows, sub
 }
 
 // UnsubscribeRaw ends a subscription. Its channel is not closed: the
@@ -121,7 +175,7 @@ func (p *Pane) sendRaw(b []byte) {
 // scrolled off the alternate screen put into the main history ahead of
 // it, so a terminal that keeps scrollback has it once the program leaves
 // the alternate screen. Called with emuMu held.
-func (p *Pane) rawReplayLocked() (string, int, int) {
+func (p *Pane) rawReplayLocked(history bool) (string, int, int) {
 	p.mu.Lock()
 	modes := make([]ansi.Mode, 0, len(p.modes))
 	for m := range p.modes {
@@ -132,7 +186,7 @@ func (p *Pane) rawReplayLocked() (string, int, int) {
 	p.mu.Unlock()
 	cols, rows := p.emu.Width(), p.emu.Height()
 	var b strings.Builder
-	if p.emu.IsAltScreen() && len(p.alt.lines) > 0 {
+	if history && p.emu.IsAltScreen() && len(p.alt.lines) > 0 {
 		// Into the main history first: printed and pushed off by blank
 		// rows, before the replay draws everything else.
 		lines := make([]string, 0, len(p.alt.lines))
@@ -143,7 +197,7 @@ func (p *Pane) rawReplayLocked() (string, int, int) {
 		b.WriteString(strings.Join(lines, "\r\n"+ansi.ResetStyle))
 		b.WriteString(strings.Repeat("\r\n", rows))
 	}
-	b.WriteString(p.replayLocked(modes, cursorVisible))
+	b.WriteString(p.replayLocked(modes, cursorVisible, history))
 	if title != "" {
 		// The program's own title, written back inside a sequence of
 		// conch's: an escape in it would end that one and start its own.

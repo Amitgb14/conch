@@ -390,3 +390,53 @@ func TestPaneRawResync(t *testing.T) {
 		t.Fatalf("%d replays for one resync", n)
 	}
 }
+
+// Screen first: the answer is the screen alone, and the whole replay comes
+// as the first output, a Reset, before anything the program writes after.
+func TestPaneRawScreenFirst(t *testing.T) {
+	a5Env(t)
+	c, _ := startServer(t)
+	col := a5Collect(c)
+	ctx := a5Ctx(t)
+	if !hasCap(c, proto.CapPaneRawScreenFirst) {
+		t.Fatal("the server does not offer pane.raw.screenfirst.v1")
+	}
+	var info proto.PaneInfo
+	if err := c.Call(ctx, proto.MethodPaneCreate, proto.PaneCreateParams{
+		Command: []string{"/bin/sh", "-c", `i=0; while [ $i -lt 30 ]; do echo hist-$i; i=$((i+1)); done; echo ready-$((1+1)); read x; echo after-$x; sleep 30`},
+		Cols:    40, Rows: 6,
+	}, &info); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	var read proto.PaneReadResult
+	for time.Now().Before(deadline) {
+		_ = c.Call(ctx, proto.MethodPaneRead, proto.PaneRef{ID: info.ID}, &read)
+		if strings.Contains(strings.Join(read.Lines, "\n"), "ready-2") {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	var start proto.PaneRawStart
+	if err := c.Call(ctx, proto.MethodPaneRaw, proto.PaneRawParams{ID: info.ID, ScreenFirst: true}, &start); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(start.Replay), "hist-0") || !strings.Contains(string(start.Replay), "ready-2") {
+		t.Fatalf("the answer is not the screen alone: %q", start.Replay)
+	}
+	first := col.wait(t, "the full replay", func(m proto.Message) bool { return m.Event == proto.EventPaneOutput })
+	var out proto.PaneOutput
+	if err := json.Unmarshal(first.Data, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !out.Reset || out.Cols != 40 || out.Rows != 6 || !strings.Contains(string(out.Data), "hist-0") || !strings.Contains(string(out.Data), "ready-2") {
+		t.Fatalf("first output = reset %v %dx%d %q", out.Reset, out.Cols, out.Rows, out.Data)
+	}
+	if err := c.Call(ctx, proto.MethodPaneSendText, proto.PaneSendTextParams{ID: info.ID, Text: "zz\n"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	got := waitRaw(t, col, info.ID, "after-zz")
+	if strings.Index(got, "hist-0") > strings.Index(got, "after-zz") {
+		t.Fatalf("live output came before the full replay: %q", got)
+	}
+}

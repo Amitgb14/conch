@@ -887,11 +887,11 @@ func (s *Server) dispatch(c *client, msg proto.Message) (any, *proto.Error) {
 		return nil, nil
 
 	case proto.MethodPaneRaw:
-		_, e, perr := withPane(s, msg, func(p proto.PaneRef) string { return p.ID })
+		rp, e, perr := withPane(s, msg, func(p proto.PaneRawParams) string { return p.ID })
 		if perr != nil {
 			return nil, perr
 		}
-		start, err := s.subscribeRaw(c, e)
+		start, err := s.subscribeRaw(c, e, rp.ScreenFirst)
 		if err != nil {
 			return nil, err
 		}
