@@ -553,3 +553,24 @@ func TestClaudeCannotRewindAndForksOnlyByCopy(t *testing.T) {
 		t.Fatal("the backend forked Claude")
 	}
 }
+
+func TestClaudeSubagentTokens(t *testing.T) {
+	s, _ := startClaudeFake(t, Options{})
+	s.Send("agents", nil)
+	evs := collect(t, s, ended)
+	// Each update of the subagent's item, in order: begun with none, its
+	// message's usage added up (2+9000+900+98), then Claude Code's total.
+	var seen []int64
+	for _, e := range evs {
+		if e.Item != nil && e.Item.Kind == proto.ChatKindSubagent && e.Item.Tool != nil {
+			seen = append(seen, e.Item.Tool.Tokens)
+		}
+	}
+	if len(seen) != 3 || seen[0] != 0 || seen[1] != 10000 || seen[2] != 23126 {
+		t.Fatalf("tokens %v\n%s", seen, dump(evs))
+	}
+	all := finalItems(evs, proto.ChatKindSubagent)
+	if last := all[len(all)-1]; last.Tool.Status != "completed" || last.Tool.Output != "Found time.Sleep in retry.go:41" {
+		t.Fatalf("%s", dump(evs))
+	}
+}
