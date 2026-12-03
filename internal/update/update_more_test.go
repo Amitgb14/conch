@@ -638,3 +638,24 @@ func TestA3MachineInstallFails(t *testing.T) {
 		t.Fatal("reloaded after a failed install")
 	}
 }
+
+// A fix release on a release's own branch takes a fourth number (0.2.3.1):
+// newer than the release it fixes, older than the next one master makes,
+// so `conch update` and Conch.app offer it to 0.2.3 and not to 0.2.4.
+func TestCompareFourthNumber(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want int
+	}{
+		{"0.2.3.1", "0.2.3", 1},
+		{"v0.2.3.1", "0.2.3.1", 0},
+		{"0.2.3.1", "0.2.3.2", -1},
+		{"0.2.3.1", "0.2.4", -1},
+		{"0.2.3.1", "0.2.4-dev", -1},
+		{"0.2.3.1", "0.2.3-dev", 1},
+	} {
+		if got := Compare(c.a, c.b); got != c.want {
+			t.Errorf("Compare(%q, %q) = %d, want %d", c.a, c.b, got, c.want)
+		}
+	}
+}
