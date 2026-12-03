@@ -216,12 +216,15 @@ func (p *Pane) startIO() {
 	}()
 	go func() {
 		for b := range input {
+			// Marked as it is handed over, not after: the read loop can
+			// take the echo before Write returns, and a mark after it came
+			// later than the echo's own (seen on macOS CI).
+			p.trace.Mark("pane.write", b)
 			if _, err := ptmx.Write(b); err != nil {
 				for range input { // drain so the reader never blocks
 				}
 				return
 			}
-			p.trace.Mark("pane.write", b)
 		}
 	}()
 }
