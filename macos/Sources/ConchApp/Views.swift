@@ -2111,6 +2111,12 @@ extension Font {
         .ui(size: CGFloat(chatFontSize(Double(size))), weight: weight, design: design)
     }
 
+    /// A chat's lines about its work — what it ran, a turn's line, what was
+    /// allowed, a reply's actions — at the window's size, under the body.
+    @MainActor static func chatMeta(size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
+        .ui(size: CGFloat(chatFontSize(Double(size), .meta)), weight: weight, design: design)
+    }
+
     /// The face at its full size even in monospace: the tree's names and
     /// labels, which the sidebar widens for (AppStyle.sidebarWidth) — set a
     /// size smaller they read as too small, an agent's name at 12 points

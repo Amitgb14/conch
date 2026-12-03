@@ -2017,7 +2017,13 @@ public func taskChat(_ agent: AgentAvailability?, capabilities: [String]?, machi
 /// 15. The window's own Text Size ([app] text_size) still scales both.
 public let chatTextScale = 15.0 / 13.0
 
-/// chatFontSize is size in a chat, to the half point.
-public func chatFontSize(_ size: Double) -> Double {
-    (size * chatTextScale * 2).rounded() / 2
+/// What a piece of a chat's text is: what it says (a message, an answer,
+/// a question) or what it says about itself (what it ran, how long a turn
+/// took, what was allowed), which sits under the body at the window's size.
+public enum ChatTextRole: Sendable { case body, meta }
+
+/// chatFontSize is size in a chat, to the half point: the body larger
+/// than the window's text, the lines about the work as the window's.
+public func chatFontSize(_ size: Double, _ role: ChatTextRole = .body) -> Double {
+    role == .meta ? size : (size * chatTextScale * 2).rounded() / 2
 }
