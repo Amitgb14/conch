@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Amitgb14/conch/internal/client"
+	"github.com/Amitgb14/conch/internal/latency"
 	"github.com/Amitgb14/conch/internal/proto"
 )
 
@@ -71,6 +72,10 @@ type rawSession struct {
 	pending            []byte
 	pendCols, pendRows int
 	pendBy             time.Time
+	// trace writes down when typing and output pass through here, for the
+	// app's typing measurement (internal/latency); nil unless the app
+	// gave this attach latency.Env.
+	trace *latency.Tracer
 	// paneCols×paneRows is the pane's size, from the last replay; skewed
 	// says output was drawn while this terminal was another size, so
 	// what it shows was reflowed by it and is wrong until a fresh replay
@@ -114,7 +119,8 @@ func attachRawLoopAs(c *client.Client, id string, in io.Reader, out io.Writer, s
 	if !serverCan(c, proto.CapPaneRaw) {
 		return "", false, nil
 	}
-	s := &rawSession{c: c, id: id, out: out, control: os.Getenv(attachControlEnv), hold: hold, view: view, logf: rawLogger(id)}
+	s := &rawSession{c: c, id: id, out: out, control: os.Getenv(attachControlEnv), hold: hold, view: view, logf: rawLogger(id), trace: latency.FromEnv()}
+	defer s.trace.Close()
 	s.resize(size)
 	var start proto.PaneRawStart
 	if err := call(c, proto.MethodPaneRaw, proto.PaneRef{ID: id}, &start); err != nil {
@@ -141,6 +147,7 @@ func attachRawLoopAs(c *client.Client, id string, in io.Reader, out io.Writer, s
 		for {
 			n, err := in.Read(buf)
 			if n > 0 {
+				s.trace.Mark("attach.in", buf[:n])
 				input <- bytes.Clone(buf[:n])
 			}
 			if err != nil {
@@ -370,6 +377,7 @@ func (s *rawSession) event(msg proto.Message) string {
 		if json.Unmarshal(msg.Data, &o) != nil || o.ID != s.id || s.over != "" {
 			return ""
 		}
+		s.trace.Mark("attach.out", o.Data)
 		switch {
 		case o.Reset:
 			// A fresh replay: the connection fell behind, or the pane
@@ -383,6 +391,7 @@ func (s *rawSession) event(msg proto.Message) string {
 			s.pending = append(s.pending, o.Data...) // after the replay, in order
 		default:
 			s.out.Write(o.Data) //nolint:errcheck
+			s.trace.Mark("attach.wrote", o.Data)
 			if !s.skewed {
 				s.drew("output", s.size)
 			}
@@ -443,6 +452,7 @@ func (s *rawSession) input(b []byte, final bool, size func() (int, int, bool)) [
 	send := func() {
 		if len(typed) > 0 {
 			call(s.c, proto.MethodPaneSendText, proto.PaneSendTextParams{ID: s.id, Text: string(typed)}, nil) //nolint:errcheck
+			s.trace.Mark("attach.sent", typed)
 			typed = typed[:0]
 		}
 		if len(reply) > 0 {

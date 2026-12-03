@@ -895,6 +895,8 @@ final class Store: ObservableObject {
     @Published var systemPaused = false
     var systemPoll: Task<Void, Never>?
     var onOpenSystemMonitor: (() -> Void)?
+    /// The Typing Latency window (TypingLatencyWindow.swift).
+    var onOpenTypingLatency: (() -> Void)?
     /// The Tickets window (TicketsWindow.swift).
     var onOpenTickets: (() -> Void)?
     func openTickets() { onOpenTickets?() }
@@ -3035,6 +3037,7 @@ final class Store: ObservableObject {
         case "focusSidebar": focusSidebar()
         case "settings": openSettings()
         case "systemMonitor": openSystemMonitor()
+        case "typingLatency": onOpenTypingLatency?()
         case "tickets": openTickets()
         case "integrations": openIntegrations()
         case "addProject": addProject()
