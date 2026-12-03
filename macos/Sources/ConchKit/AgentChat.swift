@@ -677,6 +677,10 @@ public enum ChatRow: Equatable, Sendable, Identifiable {
     case work(ChatWork)
     /// A command it ran, as a card of its own (board 18).
     case command(ChatItem)
+    /// A message it sent another agent through conch mail, and its id (board 19).
+    case mail(ChatItem, String)
+    /// An artifact it published, once a turn (board 19).
+    case artifact(ChatArtifactCard)
     case agents(ChatAgents)
     case diff(ChatItem)
     /// An approval, a question or a proposed plan.
@@ -693,6 +697,10 @@ public enum ChatRow: Equatable, Sendable, Identifiable {
             return "work:" + w.id
         case .agents(let a):
             return "agents:" + a.id
+        case .mail(let i, _):
+            return "mail:" + i.id
+        case .artifact(let c):
+            return c.id
         }
     }
 }
@@ -731,6 +739,28 @@ public func chatRows(_ items: [ChatItem]) -> [ChatRow] {
                 flush()
                 agentsAt[it.turn] = rows.count
                 rows.append(.agents(ChatAgents(id: it.id, agents: [a])))
+            }
+            continue
+        }
+        if let id = chatMailID(it) {
+            flush()
+            rows.append(.mail(it, id))
+            continue
+        }
+        let links = chatArtifactLinks(it)
+        if !links.isEmpty {
+            // The call stays in the work; its artifact is a card after it,
+            // one a turn, moved down to follow the turn's last publish.
+            work.append(it)
+            flush()
+            for u in links {
+                var card = ChatArtifactCard(url: u, turn: it.turn, title: nil, publishes: [], items: [])
+                if let at = rows.lastIndex(where: { if case .artifact(let c) = $0 { return c.url == u && c.turn == it.turn }; return false }),
+                   case .artifact(let c) = rows.remove(at: at) {
+                    card = c
+                }
+                card.add(it)
+                rows.append(.artifact(card))
             }
             continue
         }
@@ -972,8 +1002,10 @@ public func chatFind(_ rows: [ChatRow], _ query: String) -> [String] {
             return g.agents.flatMap { a in [a.item.text] + a.steps.flatMap { [$0.tool?.title, $0.tool?.output] } }
         case .work(let w):
             return w.items.flatMap { [$0.tool?.title, $0.tool?.output, $0.text] }
-        case .command(let i):
+        case .command(let i), .mail(let i, _):
             return [i.tool?.title, i.tool?.output]
+        case .artifact(let c):
+            return [c.title, c.url] + c.publishes.map(\.label)
         case .end:
             return []
         }
@@ -1033,6 +1065,8 @@ public func chatRowRewound(_ r: ChatRow) -> Bool {
     switch r {
     case .work(let w): return !w.items.isEmpty && w.items.allSatisfy { $0.meta?["rewound"] == "true" }
     case .agents(let g): return g.agents.allSatisfy { $0.item.meta?["rewound"] == "true" }
+    case .artifact(let c): return !c.items.isEmpty && c.items.allSatisfy { $0.meta?["rewound"] == "true" }
+    case .mail(let i, _): return i.meta?["rewound"] == "true"
     case .user(let i), .assistant(let i), .command(let i), .diff(let i), .ask(let i), .plan(let i), .end(let i), .note(let i):
         return i.meta?["rewound"] == "true"
     }

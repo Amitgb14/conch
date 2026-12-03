@@ -898,6 +898,14 @@ struct AgentChatView: View {
                 }
                 pinned(st)
                 if !model.t.queue.isEmpty || st.paused == true { queue(st) }
+                // The agents this chat has asked, and what each is doing (board 19).
+                let mails = model.rows.compactMap { r -> (item: ChatItem, id: String)? in
+                    if case .mail(let it, let id) = r { return (it, id) }
+                    return nil
+                }
+                if !mails.isEmpty {
+                    TeamStrip(mails: mails, machine: unkey(model.key).machine, selfAgent: st.agent, selfBusy: st.busy, store: store)
+                }
                 composer(st)
             }
             .frame(maxWidth: Self.column)
@@ -918,7 +926,8 @@ struct AgentChatView: View {
         return model.rows.filter { r in
             switch r {
             case .work(let w): return !model.folded.contains(w.items.first?.turn ?? -1)
-            case .diff(let it), .ask(let it), .command(let it): return !model.folded.contains(it.turn)
+            case .diff(let it), .ask(let it), .command(let it), .mail(let it, _): return !model.folded.contains(it.turn)
+            case .artifact(let c): return !model.folded.contains(c.turn)
             case .agents(let g): return !model.folded.contains(g.agents.first?.item.turn ?? -1)
             default: return true
             }
@@ -1029,6 +1038,10 @@ struct AgentChatView: View {
             work(w)
         case .command(let it):
             CommandCard(item: it, model: model)
+        case .mail(let it, let id):
+            MailCard(item: it, id: id, machine: unkey(model.key).machine, selfAgent: model.state.agent, store: store)
+        case .artifact(let c):
+            ArtifactCard(card: c, pane: model.key, store: store)
         case .diff(let it):
             if let d = it.diff {
                 let root = store.pane(model.key)?.cwd
@@ -1288,12 +1301,24 @@ struct AgentChatView: View {
                 if model.opened.contains(id) { model.opened.remove(id) } else { model.opened.insert(id) }
             } label: {
                 HStack(spacing: 8) {
-                    LucideIcon("bot", color: Theme.muted, size: 13)
-                    TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                        Text(g.summary(now: ctx.date)).font(.chatMeta(size: 13, weight: g.running ? .medium : .regular))
-                            .foregroundStyle(g.running ? Theme.text : Theme.muted).lineLimit(1)
+                    // As board 19: turning while any works, the count, and
+                    // how long they have taken altogether at the right.
+                    if g.running {
+                        Spinner(color: agentColor(model.state.agent).map(Theme.color) ?? Theme.spot, size: 13)
+                    } else {
+                        LucideIcon("bot", color: Theme.muted, size: 13)
                     }
-                    Spacer(minLength: 0)
+                    TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                        HStack(spacing: 8) {
+                            Text(g.summary(now: ctx.date)).font(.chatMeta(size: 13, weight: g.running ? .semibold : .regular))
+                                .foregroundStyle(g.running ? Theme.text : Theme.muted).lineLimit(1)
+                            Spacer(minLength: 0)
+                            // Once done the summary says it ("done in 11s").
+                            if g.running, let took = g.took(now: ctx.date) {
+                                Text(took).font(.chatCode(size: 11)).foregroundStyle(Theme.muted)
+                            }
+                        }
+                    }
                     if !g.running { LucideIcon("chevron-right", color: Theme.muted, size: 10).rotationEffect(.degrees(open ? 90 : 0)) }
                 }
                 .padding(.horizontal, 12).padding(.vertical, 9)
@@ -1307,8 +1332,16 @@ struct AgentChatView: View {
                 }
             }
         }
-        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.window))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line))
+        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.window))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line))
+        .overlay(alignment: .bottomLeading) {
+            if g.running {
+                Text("Each runs in its own context; click one for its steps. esc stops them all.")
+                    .font(.chatMeta(size: 12)).foregroundStyle(Theme.muted)
+                    .offset(y: 22)
+            }
+        }
+        .padding(.bottom, g.running ? 22 : 0)
     }
 
     func agentRow(_ a: ChatAgent) -> some View {
@@ -1318,7 +1351,7 @@ struct AgentChatView: View {
             Button {
                 if open { model.opened.remove(id) } else { model.opened.insert(id) }
             } label: {
-                HStack(spacing: 10) {
+                HStack(alignment: .top, spacing: 10) {
                     Group {
                         if a.running {
                             Spinner(color: agentColor(model.state.agent).map(Theme.color) ?? Theme.spot, size: 12)
@@ -1328,15 +1361,19 @@ struct AgentChatView: View {
                             LucideIcon("check", color: Theme.ok, size: 11)
                         }
                     }
-                    .frame(width: 14)
-                    Text(a.item.text ?? chatToolLine(a.item).target).font(.chatMeta(size: 13, weight: .medium)).foregroundStyle(Theme.text)
-                        .lineLimit(1).frame(width: 230, alignment: .leading)
-                    Text(a.doing).font(.chatMeta(size: 12.5)).foregroundStyle(a.running ? Theme.text2 : Theme.muted)
-                        .lineLimit(1).truncationMode(.middle)
+                    .frame(width: 14).padding(.top, 2)
+                    // Its name, and under it what it is doing (board 19).
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(a.item.text ?? chatToolLine(a.item).target).font(.chatMeta(size: 13, weight: .semibold)).foregroundStyle(Theme.text)
+                            .lineLimit(1)
+                        Text(a.doing).font(.chatMeta(size: 12.5)).foregroundStyle(a.running ? Theme.text2 : Theme.muted)
+                            .lineLimit(1).truncationMode(.middle)
+                    }
                     Spacer(minLength: 6)
                     TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                        Text(agentTook(a, now: ctx.date)).font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.muted)
+                        Text(agentTook(a, now: ctx.date)).font(.chatCode(size: 11)).foregroundStyle(Theme.muted)
                     }
+                    .padding(.top, 2)
                 }
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .contentShape(Rectangle())
@@ -1345,19 +1382,38 @@ struct AgentChatView: View {
             .help(a.steps.isEmpty ? "" : (open ? "Hide its steps" : "Show its steps"))
             if open {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(a.steps.filter { $0.kind == "tool" || $0.kind == "reasoning" }) { callRow($0) }
+                    ForEach(a.steps.filter { $0.kind == "tool" || $0.kind == "reasoning" }) { st in
+                        if st.tool?.kind == "execute" { stepCommand(st) } else { callRow(st) }
+                    }
                 }
                 .padding(.leading, 36).padding(.trailing, 12).padding(.bottom, 6)
             }
         }
     }
 
-    func agentTook(_ a: ChatAgent, now: Date) -> String {
-        guard let s = a.item.tool?.started else { return a.steps.isEmpty ? "" : "\(a.steps.count) steps" }
-        let took = chatDuration((a.item.tool?.ended ?? now).timeIntervalSince(s))
-        let n = a.steps.filter { $0.kind == "tool" }.count
-        return n == 0 ? took : "\(took) · \(n) step\(n == 1 ? "" : "s")"
+    /// A subagent's command among its steps: its badge and the command,
+    /// and the newest lines of its output while it runs.
+    func stepCommand(_ it: ChatItem) -> some View {
+        let tool = it.tool ?? ChatToolCall()
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 7) {
+                Text((tool.name ?? "run").uppercased()).font(.chatCode(size: 10, weight: .semibold))
+                    .foregroundStyle(Theme.window)
+                    .padding(.horizontal, 5).padding(.vertical, 1)
+                    .background(RoundedRectangle(cornerRadius: 4).fill(it.running ? Theme.work : Theme.text2))
+                Text(chatToolLine(it).target).font(.chatCode(size: 12)).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 6)
+                let st = chatCommandStatus(tool)
+                if !it.running { Text(st.text).font(.chatCode(size: 11)).foregroundStyle(st.tone == .fail ? Theme.err : Theme.muted) }
+            }
+            if it.running, case let tail = chatOutputTail(tool.output ?? "", lines: 2), !tail.isEmpty {
+                Text(tail).font(.chatCode(size: 11.5)).foregroundStyle(Theme.text2).lineLimit(2).padding(.leading, 4)
+            }
+        }
+        .frame(minHeight: 24)
     }
+
+    func agentTook(_ a: ChatAgent, now: Date) -> String { a.took(now: now) }
 
     /// One call on one line: its icon, a faint verb, what it acted on,
     /// and at the right how long it took; its output a click away.

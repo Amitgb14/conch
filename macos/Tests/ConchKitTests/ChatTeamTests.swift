@@ -1,0 +1,154 @@
+import Foundation
+import Testing
+@testable import ConchKit
+
+// Board 19: subagents, artifacts and several agents in a chat.
+
+private let t0 = Date(timeIntervalSince1970: 1000)
+
+private func call(_ id: String, name: String, kind: String = "other", title: String? = nil, input: String? = nil,
+                  output: String? = nil, turn: Int = 1, parent: String? = nil, at: Date = t0) -> ChatItem {
+    var tc = ChatToolCall(name: name, title: title ?? name, kind: kind, output: output, status: "completed", started: at, ended: at + 1)
+    tc.input = input
+    var it = ChatItem(id: id, turn: turn, kind: "tool", tool: tc)
+    it.parent = parent
+    return it
+}
+
+@Test func mailSentFromAChatIsFoundByItsID() {
+    // The MCP tool, sent and not waited for, waited for and answered, or not in time.
+    #expect(chatMailID(call("a", name: "mcp__conch__mail_send", output: "m3 delivered")) == "m3")
+    #expect(chatMailID(call("a", name: "mcp__conch__mail_send", output: "m12 held: codex is working")) == "m12")
+    #expect(chatMailID(call("a", name: "mcp__conch__mail_send", output: "the reply to m4: looks good")) == "m4")
+    #expect(chatMailID(call("a", name: "mcp__conch__mail_send", output: "no reply to m5 in 2m0s; it stays open")) == "m5")
+    // The command, as an agent without the MCP server sends it.
+    #expect(chatMailID(call("a", name: "Bash", kind: "execute", title: "Bash conch mail send codex review it", output: "m6 delivered")) == "m6")
+    #expect(chatMailID(call("a", name: "Bash", kind: "execute", title: "Bash ~/.local/bin/conch mail send -wait 5m codex hi", output: "m7 held")) == "m7")
+    // Anything else is not mail, whatever its output says.
+    #expect(chatMailID(call("a", name: "Bash", kind: "execute", title: "Bash echo m8 delivered", output: "m8 delivered")) == nil)
+    #expect(chatMailID(call("a", name: "mcp__conch__mail_inbox", output: "m9 from codex")) == nil)
+    #expect(chatMailID(call("a", name: "Bash", kind: "execute", title: "Bash conch mail ls", output: "m1 replied")) == nil)
+    // Sent but refused (no id), or not yet answered by the tool.
+    #expect(chatMailID(call("a", name: "mcp__conch__mail_send", output: "no such pane: nobody")) == nil)
+    #expect(chatMailID(call("a", name: "mcp__conch__mail_send", output: nil)) == nil)
+    // A subagent's mail is one of its steps, on its card, never a card of the chat's.
+    let sub = ChatItem(id: "s", turn: 1, kind: "subagent", tool: ChatToolCall(kind: "subagent", status: "running", started: t0))
+    #expect(chatRows([sub, call("a", name: "mcp__conch__mail_send", output: "m3 delivered", parent: "s")]).map(\.id) == ["agents:s"])
+}
+
+@Test func mailAndArtifactCardsAreRowsOfTheirOwn() {
+    let items = [
+        ChatItem(id: "u", turn: 1, kind: "user", text: "team"),
+        call("r", name: "Read", kind: "read"),
+        call("m", name: "mcp__conch__mail_send", output: "m3 delivered"),
+        call("p", name: "mcp__claude-artifacts__publish_files", output: #"{"url":"https://claude.ai/artifact/AbCdEfGh123","version":"v1"}"#),
+        ChatItem(id: "a", turn: 1, kind: "assistant", text: "done"),
+    ]
+    let rows = chatRows(items)
+    #expect(rows.map(\.id) == ["u", "work:r", "mail:m", "work:p", "artifact:1:https://claude.ai/artifact/AbCdEfGh123", "a"])
+    guard case .mail(let it, let id) = rows[2] else { Issue.record("no mail card"); return }
+    #expect(it.id == "m" && id == "m3")
+}
+
+@Test func artifactLinksFromAPublish() {
+    let url = "https://claude.ai/artifact/1X9KJMc4EHwMmfJfsphfCQ"
+    let pub = call("p", name: "mcp__claude-artifacts__publish_files", output: #"{"slug":"x","url":"\#(url)","version":"1796"}"#)
+    #expect(chatArtifactLinks(pub) == [url])
+    // A doc born through batch carries its link in its frame.
+    let doc = call("d", name: "mcp__claude_ai_Claude_Docs__batch", output: #"{"frame":{"url":"https://claude.ai/artifact/5SdmAvWWajdpo6sRQxmKyS","artifactUrl":"https://claude.ai/artifact/5SdmAvWWajdpo6sRQxmKyS"}}"#)
+    #expect(chatArtifactLinks(doc) == ["https://claude.ai/artifact/5SdmAvWWajdpo6sRQxmKyS"])
+    // A query and a fragment are not part of which artifact it is.
+    let q = call("p", name: "mcp__claude-artifacts__publish_version", output: "live at \(url)?v=2#top")
+    #expect(chatArtifactLinks(q) == [url])
+    // Reading one is not publishing it.
+    #expect(chatArtifactLinks(call("r", name: "mcp__claude-artifacts__read_artifact", output: url)).isEmpty)
+    #expect(chatArtifactLinks(call("r", name: "mcp__claude-artifacts__get_artifact", output: url)).isEmpty)
+    // Nor is printing a link in a shell.
+    #expect(chatArtifactLinks(call("e", name: "Bash", kind: "execute", output: url)).isEmpty)
+    // A publish that failed has none.
+    #expect(chatArtifactLinks(call("p", name: "mcp__claude-artifacts__publish_files", output: "refused: owner-only")).isEmpty)
+    // Claude Code's own Artifact tool says it in a sentence, naming the type it
+    // was made from as well: only the artifact it made or updated counts.
+    let made = call("b", name: "Artifact", output: "Created a new Artifact at https://claude.ai/artifact/4yy56qtp4NedVHwPuVzqis (version 1795909818-2cef) from the Artifact type https://claude.ai/artifact/QKN21svewxgyPb6SYRqWnd (release 1).")
+    #expect(chatArtifactLinks(made) == ["https://claude.ai/artifact/4yy56qtp4NedVHwPuVzqis"])
+    let upd = call("b", name: "Artifact", output: "Updated the Artifact at https://claude.ai/artifact/4yy56qtp4NedVHwPuVzqis (Version 2, version id 1795909871-0a80) with /tmp/x.html")
+    #expect(chatArtifactLinks(upd) == ["https://claude.ai/artifact/4yy56qtp4NedVHwPuVzqis"])
+    // Its lists, reads and refusals name artifacts it did not publish.
+    #expect(chatArtifactLinks(call("b", name: "Artifact", output: "Quickstart for a design. https://claude.ai/artifact/PLsEyfjXbDUM1iasW7rjLR")).isEmpty)
+    #expect(chatArtifactLinks(call("b", name: "Artifact", output: "Published files of https://claude.ai/artifact/4yy56qtp4NedVHwPuVzqis (version 1)")).isEmpty)
+    // An MCP result names its artifact in "url", and the type it came from elsewhere.
+    let fromType = call("c", name: "mcp__claude-artifacts__create_from_type",
+                        output: #"{"type":"https://claude.ai/artifact/QKN21svewxgyPb6SYRqWnd","url":"https://claude.ai/artifact/5SdmAvWWajdpo6sRQxmKyS"}"#)
+    #expect(chatArtifactLinks(fromType) == ["https://claude.ai/artifact/5SdmAvWWajdpo6sRQxmKyS"])
+    // A short id is not one.
+    #expect(chatArtifactLinks(call("p", name: "mcp__claude-artifacts__publish_files", output: "https://claude.ai/artifact/abc")).isEmpty)
+}
+
+@Test func anArtifactCardPerTurnWithItsVersions() {
+    let url = "https://claude.ai/artifact/AbCdEfGh123"
+    func pub(_ id: String, _ label: String?, turn: Int, at: Date) -> ChatItem {
+        call(id, name: "mcp__claude-artifacts__publish_files",
+             input: label.map { #"{"label":"\#($0)","title":"Retry audit"}"# } ?? #"{"title":"Retry audit"}"#,
+             output: #"{"url":"\#(url)"}"#, turn: turn, at: at)
+    }
+    let items = [pub("p1", "first draft", turn: 1, at: t0), pub("p2", "table of each service", turn: 1, at: t0 + 180),
+                 pub("p3", nil, turn: 2, at: t0 + 300)]
+    let rows = chatRows(items)
+    // Each turn's publishes of one artifact are one card, where the last one was.
+    let cards: [ChatArtifactCard] = rows.compactMap { if case .artifact(let c) = $0 { return c }; return nil }
+    #expect(cards.count == 2)
+    #expect(cards[0].url == url && cards[0].turn == 1)
+    #expect(cards[0].title == "Retry audit")
+    #expect(cards[0].publishes.map(\.label) == ["table of each service", "first draft"], "newest first")
+    #expect(cards[0].publishes.first?.at == t0 + 181)
+    #expect(cards[1].publishes.map(\.label) == ["published"])
+    // The card follows the last publish, not the first.
+    #expect(rows.map(\.id) == ["work:p1", "work:p2", "artifact:1:\(url)", "work:p3", "artifact:2:\(url)"])
+}
+
+@Test func mailTagSaysWhereAnAskIs() {
+    var m = Mail(id: "m1", fromLabel: "lead", to: "codex", text: "review", sent: t0, state: "delivered")
+    #expect(chatMailTag(m) == ChatMailTag(text: "working", tone: .working))
+    m.state = "held"
+    m.why = "codex is working"
+    #expect(chatMailTag(m) == ChatMailTag(text: "waiting · codex is working", tone: .plain))
+    m.why = nil
+    #expect(chatMailTag(m) == ChatMailTag(text: "waiting", tone: .plain))
+    m.state = "replied"
+    m.replies = [Mail.Reply(fromLabel: "codex", text: "two notes", at: t0 + 72)]
+    #expect(chatMailTag(m) == ChatMailTag(text: "answered · 1m 12s", tone: .done))
+    m.replies = [Mail.Reply(fromLabel: "codex", text: "x")]
+    #expect(chatMailTag(m) == ChatMailTag(text: "answered", tone: .done))
+    m.state = "cancelled"
+    #expect(chatMailTag(m) == ChatMailTag(text: "cancelled", tone: .plain))
+    m.state = "undeliverable"
+    m.why = "codex ended"
+    #expect(chatMailTag(m) == ChatMailTag(text: "undeliverable · codex ended", tone: .failed))
+    m.state = "something new"
+    #expect(chatMailTag(m) == ChatMailTag(text: "something new", tone: .plain))
+}
+
+@Test func agentsCardSaysHowLongAltogether() {
+    func sub(_ id: String, _ s: Double, _ e: Double?) -> ChatAgent {
+        ChatAgent(item: ChatItem(id: id, turn: 1, kind: "subagent",
+                                 tool: ChatToolCall(kind: "subagent", status: e == nil ? "running" : "completed", started: t0 + s, ended: e.map { t0 + $0 })),
+                  steps: [])
+    }
+    #expect(ChatAgents(id: "a", agents: [sub("a", 0, 22), sub("b", 2, nil)]).took(now: t0 + 64) == "1m 4s")
+    #expect(ChatAgents(id: "a", agents: [sub("a", 0, 22), sub("b", 2, 31)]).took(now: t0 + 999) == "31s")
+    #expect(ChatAgents(id: "a", agents: [ChatAgent(item: ChatItem(id: "x", turn: 1, kind: "subagent"), steps: [])]).took(now: t0) == nil)
+}
+
+@Test func aRunningAgentCountsToNowWhateverItsCallSays() {
+    // Claude Code's Task call can end before the agent does; while it runs
+    // the row counts on.
+    var it = ChatItem(id: "a", turn: 1, kind: "subagent",
+                      tool: ChatToolCall(kind: "subagent", status: "running", started: t0, ended: t0))
+    let step = ChatItem(id: "s", turn: 1, kind: "tool", tool: ChatToolCall(kind: "execute", status: "running", started: t0))
+    #expect(ChatAgent(item: it, steps: [step]).took(now: t0 + 9) == "9s · 1 step")
+    it.tool?.status = "completed"
+    it.tool?.ended = t0 + 14
+    #expect(ChatAgent(item: it, steps: [step, step]).took(now: t0 + 99) == "14s · 2 steps")
+    #expect(ChatAgent(item: ChatItem(id: "x", turn: 1, kind: "subagent"), steps: []).took(now: t0) == "")
+    #expect(ChatAgent(item: ChatItem(id: "x", turn: 1, kind: "subagent"), steps: [step]).took(now: t0) == "1 steps")
+}

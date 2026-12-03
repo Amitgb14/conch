@@ -16,7 +16,13 @@ In Conch.app an agent opens as a **Terminal**, its own interface, or a **Chat**:
 
 ## A turn
 
-Your message, the streaming answer, a line per tool, a diff card per edit, the to-dos, then **Worked for 1m 12s**. ⌘F finds, ⌥⇧⌘F across every chat; a **New** line marks what came while you were away. A failed turn offers **Retry**; **⋯ → Copy as Markdown** exports it.
+Your message, the streaming answer, a line per tool, a card per command (its `$` line, ✓ or the exit code and how long it took; a failure opens with its output) and per edit, the to-dos, then **Worked for 1m 12s**. Prose is set in Geist and code in Geist Mono, both bundled with Conch.app. ⌘F finds, ⌥⇧⌘F across every chat; a **New** line marks what came while you were away. A failed turn offers **Retry**; **⋯ → Copy as Markdown** exports it.
+
+**Subagents:** one card for the agents a turn started, turning while they work with how long altogether, each on two lines — its name and what it is doing — and a click for its steps.
+
+**Artifacts:** an artifact or doc the agent published on claude.ai is a card with each version the turn made: **Open beside** puts it in the agent's Artifacts tab, or **In browser**, **Copy link**.
+
+**Other agents:** a message it sent through `conch mail` is a card — to whom, where it is (waiting, working, answered) and the answer inside — and a strip above the box shows each agent it has written to and what that one is doing; click one to show it.
 
 **Approvals:** **Allow**, **Always** or **Deny** on the card. The first answer wins, from the app, the phone or the TUI.
 
