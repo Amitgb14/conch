@@ -1011,3 +1011,41 @@ func TestChatFirstMessageQueuedBeforeTheHost(t *testing.T) {
 		t.Errorf("paused: %s", st.PausedWhy)
 	}
 }
+
+// A full queue takes no more: the next message is refused, saying so, and
+// is taken again once one has gone — [chat] queue_max, ten by default.
+func TestChatQueueHasALimit(t *testing.T) {
+	c, dir, cwd := chatServer(t)
+	if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte("[chat]\nqueue_max = 2\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var info proto.PaneInfo
+	if err := chatCall(t, c, proto.MethodPaneCreate, proto.PaneCreateParams{Agent: "fake", Chat: true, Cwd: cwd, Cols: 100, Rows: 30}, &info); err != nil {
+		t.Fatal(err)
+	}
+	v := subscribeChat(t, c, info.ID)
+	waitChat(t, "the host to attach", func() bool { st := v.st(); return st.Attached && st.State == proto.ChatIdle })
+	var sent proto.ChatSendResult
+	if err := chatCall(t, c, proto.MethodChatSend, proto.ChatSendParams{ID: info.ID, Text: "slow"}, &sent); err != nil || sent.Done != "sent" {
+		t.Fatal(sent, err)
+	}
+	for _, text := range []string{"one", "two"} {
+		if err := chatCall(t, c, proto.MethodChatSend, proto.ChatSendParams{ID: info.ID, Text: text}, &sent); err != nil || sent.Done != "queued" {
+			t.Fatal(text, sent, err)
+		}
+	}
+	err := chatCall(t, c, proto.MethodChatSend, proto.ChatSendParams{ID: info.ID, Text: "three"}, &sent)
+	if err == nil || !strings.Contains(err.Error(), "queue is full") {
+		t.Fatalf("a third past a limit of two: %+v %v", sent, err)
+	}
+	if q := v.q(); len(q) != 2 || q[0].Text != "one" || q[1].Text != "two" {
+		t.Fatalf("the queue: %+v", q)
+	}
+	// One gone, there is room again.
+	if err := chatCall(t, c, proto.MethodChatQueueDrop, proto.ChatQueueParams{ID: info.ID, Item: v.q()[0].ID}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := chatCall(t, c, proto.MethodChatSend, proto.ChatSendParams{ID: info.ID, Text: "three"}, &sent); err != nil || sent.Done != "queued" {
+		t.Fatal(sent, err)
+	}
+}

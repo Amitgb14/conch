@@ -773,6 +773,20 @@ type ChatCfg struct {
 	// NoCheckpoints stops conch saving the worktree before each turn, which
 	// is what restoring files, Edit from here and Fork from here use.
 	NoCheckpoints bool `toml:"no_checkpoints,omitempty"`
+	// QueueMax is how many messages a chat holds while its agent works;
+	// one more is refused until there is room. 0 is DefaultChatQueueMax.
+	QueueMax int `toml:"queue_max,omitempty"`
+}
+
+// DefaultChatQueueMax is a chat's queue when [chat] queue_max is unset.
+const DefaultChatQueueMax = 10
+
+// QueueLimit is QueueMax, or the default.
+func (c ChatCfg) QueueLimit() int {
+	if c.QueueMax > 0 {
+		return c.QueueMax
+	}
+	return DefaultChatQueueMax
 }
 
 // OpensAsChat says a new session of agent opens as a Chat session.

@@ -2,6 +2,7 @@ package chat
 
 import (
 	"context"
+	"github.com/charmbracelet/x/vt"
 	"io"
 	"os"
 	"path/filepath"
@@ -27,6 +28,7 @@ type fakeLink struct {
 	sends    []string
 	// queueWhy makes Send queue, saying why; resumes counts Resume.
 	queueWhy string
+	sendErr  error // the server refusing chat.send
 	resumes  int
 }
 
@@ -64,8 +66,11 @@ func (l *fakeLink) Commands() <-chan proto.ChatHostCommand { return l.cmds }
 func (l *fakeLink) Send(_ context.Context, text string) (proto.ChatSendResult, error) {
 	l.mu.Lock()
 	l.sends = append(l.sends, text)
-	queue := l.queueWhy
+	queue, refuse := l.queueWhy, l.sendErr
 	l.mu.Unlock()
+	if refuse != nil {
+		return proto.ChatSendResult{}, refuse
+	}
 	if queue != "" {
 		return proto.ChatSendResult{Done: "queued", Why: queue}, nil
 	}
@@ -249,6 +254,77 @@ func TestHostTypedLineGoesThroughTheServer(t *testing.T) {
 	defer r.link.mu.Unlock()
 	if len(r.link.sends) != 1 || r.link.sends[0] != "hi there" {
 		t.Fatal(r.link.sends)
+	}
+}
+
+// A message of several lines pasted into the host's terminal, as
+// agent.prompt does (the emulator's Paste, then Enter), is one message.
+// The host asks for bracketed paste for it: without, every line break
+// came in as Enter and a check's output reached the agent as a message
+// a line, each queued behind the last (seen live).
+func TestHostTakesAPastedMessageWhole(t *testing.T) {
+	r := runHost(t, "claude", "claudefake", HostOptions{})
+	r.link.waitState(t, proto.ChatIdle)
+	emu := vt.NewEmulator(80, 24)
+	if _, err := emu.Write([]byte(r.out.String())); err != nil {
+		t.Fatal(err)
+	}
+	// What the emulator sends the program, passed on until the Enter: the
+	// emulator is not closed under a read, which it does not guard.
+	copied := make(chan struct{})
+	go func() {
+		defer close(copied)
+		buf := make([]byte, 256)
+		for {
+			n, err := emu.Read(buf)
+			r.keys.Write(buf[:n])
+			if err != nil || n > 0 && buf[n-1] == '\r' {
+				return
+			}
+		}
+	}()
+	defer func() { <-copied }()
+	emu.Paste("The check failed:\n\nok one\nok two\nFAIL three")
+	emu.SendText("\r")
+	waitFor(t, "the send", func() bool { r.link.mu.Lock(); defer r.link.mu.Unlock(); return len(r.link.sends) > 0 })
+	time.Sleep(200 * time.Millisecond) // any further lines would be sends by now
+	r.link.mu.Lock()
+	defer r.link.mu.Unlock()
+	if len(r.link.sends) != 1 || r.link.sends[0] != "The check failed:\n\nok one\nok two\nFAIL three" {
+		t.Fatalf("%q", r.link.sends)
+	}
+}
+
+// The same paste cut anywhere by the reads, its end marker included.
+func TestHostTakesAPasteCutAcrossReads(t *testing.T) {
+	r := runHost(t, "claude", "claudefake", HostOptions{})
+	r.link.waitState(t, proto.ChatIdle)
+	for _, piece := range []string{"\x1b[200~", "line one\nli", "ne two\x1b[20", "1~", "\r"} {
+		r.keys.Write([]byte(piece))
+		time.Sleep(20 * time.Millisecond)
+	}
+	waitFor(t, "the send", func() bool { r.link.mu.Lock(); defer r.link.mu.Unlock(); return len(r.link.sends) > 0 })
+	time.Sleep(200 * time.Millisecond)
+	r.link.mu.Lock()
+	defer r.link.mu.Unlock()
+	if len(r.link.sends) != 1 || r.link.sends[0] != "line one\nline two" {
+		t.Fatalf("%q", r.link.sends)
+	}
+}
+
+// A line the server refuses for a full queue is said, and not sent to
+// the agent some other way: that would go round the limit.
+func TestHostSaysAFullQueueAndSendsNothing(t *testing.T) {
+	r := runHost(t, "claude", "claudefake", HostOptions{})
+	r.link.waitState(t, proto.ChatIdle)
+	r.link.mu.Lock()
+	r.link.sendErr = &proto.Error{Code: proto.ErrQueueFull, Message: "the queue is full (10 waiting, [chat] queue_max)"}
+	r.link.mu.Unlock()
+	r.keys.Write([]byte("one more\r"))
+	waitFor(t, "the refusal", func() bool { return strings.Contains(r.out.String(), "not sent: the queue is full") })
+	time.Sleep(200 * time.Millisecond)
+	if _, ok := r.link.find(func(it proto.ChatItem) bool { return it.Kind == proto.ChatKindUser }); ok {
+		t.Fatal("sent to the agent past the full queue")
 	}
 }
 

@@ -860,6 +860,9 @@ const (
 	// ErrAgentBlocked is a message refused because the agent is waiting
 	// on a question: typed in, its Enter could answer the question.
 	ErrAgentBlocked = "agent_blocked"
+	// ErrQueueFull is a chat message refused because the chat's queue
+	// holds [chat] queue_max already: nothing was sent or queued.
+	ErrQueueFull = "queue_full"
 	// ErrOutOfScope is a change an agent asked for, from inside its pane,
 	// to a pane or project that isn't its own.
 	ErrOutOfScope = "out_of_scope"

@@ -216,6 +216,8 @@ func Schema(c Choices) []Section {
 					Options: []Option{{"", "Queue it (the default)"}, {"steer", "Steer the running turn"}}},
 				{Key: "no_checkpoints", Label: "No checkpoints", Kind: KindBool,
 					Help: "Stop saving the worktree before each turn: restoring files, Edit from here and Fork from here need them."},
+				{Key: "queue_max", Label: "Queue limit", Kind: KindInt, Min: intp(0),
+					Help: "How many messages wait while the agent works; one more is refused, and kept in the box it was typed in, until one has gone. 0 is 10."},
 			}},
 		{ID: "agents", Key: "agents", Title: "Agents", Icon: "bot", Description: "Which agent c starts, and how permission rules are used.",
 			Fields: []Field{
