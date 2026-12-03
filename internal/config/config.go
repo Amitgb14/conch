@@ -673,6 +673,12 @@ type AgentsCfg struct {
 	// ParkAfter is how many idle minutes park waits; 0 or unset is
 	// ParkAfterDefault.
 	ParkAfter int `toml:"park_after,omitempty"`
+	// Warm names the agents a spare is kept started for, in the folder
+	// one was last started in, so the next one there opens at once rather
+	// than after the agent's own start-up (internal/server/spares.go). A
+	// spare is an idle agent: it holds its memory, and spends nothing
+	// until it is given a message. None unless asked for.
+	Warm []string `toml:"warm,omitempty"`
 }
 
 // AfterRestartIdle is AgentsCfg.AfterRestart for bringing every agent
@@ -703,6 +709,10 @@ type ShellCfg struct {
 	// user's own .zshrc; "" keeps the theme .zshrc chooses. Terminals
 	// already open follow a change (internal/server/shelltheme.go).
 	OMZTheme string `toml:"omz_theme"`
+	// Warm keeps a terminal started, in the folder the last one was
+	// opened in, so the next one opens at once rather than after the
+	// shell has read its configuration. Off unless asked for.
+	Warm bool `toml:"warm,omitempty"`
 }
 
 // UICfg holds TUI preferences.

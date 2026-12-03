@@ -112,6 +112,7 @@ diff = "auto"    # how a file's changes are read: auto (two columns where there 
 
 [shell]
 omz_theme = ""   # Oh My Zsh theme for zsh terminals, open ones too; "" keeps .zshrc's
+warm = false     # true keeps a terminal started where the last one opened, so the next one there opens at once
 
 [agents]
 default = ""  # what c and t start: claude, codex, gemini, opencode…; "" (the default) is Claude Code, or on a machine without it an agent that machine has
@@ -124,6 +125,7 @@ move_at_line = false         # true moves an agent past its account's failover l
 switch_at_limit = ""         # out of plan on every account: "" offers another agent on a card, "codex" switches to it unasked, "wait" offers nothing
 park = false                 # true parks an agent idle for park_after minutes: its program ends to save memory, its pane stays and resumes it when opened or sent anything
 park_after = 30              # idle minutes before an agent is parked, when park is on
+warm = []                    # agents to keep one spare of, started where the last one opened: ["claude"]
 # claude_idle_compaction = false  # Claude panes conch starts don't compact while idle; unset is Claude's default, ~/.claude/settings.json is untouched
 # antigravity_api_key_env = "GEMINI_API_KEY"  # Antigravity CLI uses the Gemini API key in this variable, not your Google sign-in
 
@@ -283,6 +285,12 @@ Slack, Discord and ntfy also come as [notify integrations](/docs/integrations#no
 It resumes its own conversation in the same pane when you open the pane, type in it or click it, or when anything is sent to it: `conch send`, another agent, the autopilot. What was sent while it woke is delivered once it is ready. A pane only passed over in the tree, open for under a second, stays parked.
 
 An agent waiting on a question, running background commands or subagents, listening on a port, or whose session conch has not seen is never parked. After a reboot or a crash a parked agent comes back parked. What lived only in the agent's process — scrollback past its last screen, a model or mode chosen inside it — is not carried over: it resumes as `--resume` would.
+
+#### Warm spares
+
+`warm = ["claude"]` under `[agents]`, and `warm = true` under `[shell]`, keep one of that kind already started, hidden, in the folder the last one was opened in. The next one you open there — from the tree, Conch.app, `conch new` — is that spare, so it is on screen at once rather than after the agent's own start-up or the shell reading its configuration; the next spare starts behind it. Opening one somewhere else moves the spare there. They are **Keep a spare started** under Agents and **Keep a spare terminal started** under Terminals in Settings. Off unless set.
+
+Only a plain start takes a spare. A task, a first message, a chat, another account, extra flags or variables start their own pane, since the spare was started without them. A spare is an idle agent: it holds its memory (often 150–300 MB) and spends nothing until it is given a message. It ends when the server stops, before a reload (one starts again after), and when its kind is taken out of `warm`.
 
 ### brain
 

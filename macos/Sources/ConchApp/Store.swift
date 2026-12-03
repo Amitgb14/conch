@@ -900,6 +900,8 @@ final class Store: ObservableObject {
     var onOpenSystemMonitor: (() -> Void)?
     /// The Typing Latency window (TypingLatencyWindow.swift).
     var onOpenTypingLatency: (() -> Void)?
+    /// The Launch Time window (LaunchTimeWindow.swift).
+    var onOpenLaunchTime: (() -> Void)?
     /// The Tickets window (TicketsWindow.swift).
     var onOpenTickets: (() -> Void)?
     func openTickets() { onOpenTickets?() }
@@ -3044,6 +3046,7 @@ final class Store: ObservableObject {
         case "settings": openSettings()
         case "systemMonitor": openSystemMonitor()
         case "typingLatency": onOpenTypingLatency?()
+        case "launchTime": onOpenLaunchTime?()
         case "tickets": openTickets()
         case "integrations": openIntegrations()
         case "addProject": addProject()

@@ -243,6 +243,8 @@ func Schema(c Choices) []Section {
 					Help: "On: an agent left idle has its program ended to give back its memory (often 150–300 MB each), and its pane stays where it was, showing its last screen. Opening the pane, typing in it, or sending it anything — conch send, a teammate, the autopilot — resumes its conversation there, and what was sent is delivered once it is ready. An agent waiting on a question, running background commands or listening on a port is never parked."},
 				{Key: "park_after", Label: "Park after (idle minutes)", Kind: KindInt, Min: intp(1), Default: config.ParkAfterDefault,
 					Help: "How long an agent must sit idle before it is parked, when Park idle agents is on."},
+				{Key: "warm", Label: "Keep a spare started", Kind: KindList, Placeholder: "claude",
+					Help: "Agents to keep one spare of, already started in the folder one was last started in, so the next one there opens at once instead of after its start-up. A spare is an idle agent: it holds its memory (often 150–300 MB) and spends nothing until it is given a message. Only a plain start takes it — not a task, a prompt, a chat or another account."},
 				{Key: "antigravity_api_key_env", Label: "Antigravity CLI: variable holding a Gemini API key", Kind: KindString, Placeholder: "GEMINI_API_KEY",
 					Help: "The name of a variable your login shell sets, not the key: Antigravity CLI panes conch starts then use that Gemini API key instead of your Google sign-in. conch keeps no key and leaves agy's settings.json alone. Empty: agy signs in as it is."},
 			}},
@@ -288,6 +290,8 @@ func Schema(c Choices) []Section {
 		{ID: "shell", Key: "shell", Title: "Terminals", Icon: "terminal", Description: "New terminal panes.",
 			Fields: []Field{
 				{Key: "omz_theme", Label: "Oh My Zsh theme", Kind: KindString, Placeholder: "the one .zshrc chooses", Help: "Applied after your own .zshrc in zsh terminals — the ones already open too, redrawn as it is saved.", Suggest: c.ZshThemes},
+				{Key: "warm", Label: "Keep a spare terminal started", Kind: KindBool,
+					Help: "A terminal kept started in the folder the last one was opened in, so the next one there opens at once, its shell's configuration already read."},
 			}},
 		{ID: "remote", Key: "remote", Title: "Remote Machines", Icon: "server", Description: "Panes on machines reached over ssh.",
 			Fields: []Field{
