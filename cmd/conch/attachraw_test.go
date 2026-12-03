@@ -142,13 +142,18 @@ func TestAttachRawRound(t *testing.T) {
 	if rs := attachSent[proto.PaneResizeParams](srv, proto.MethodPaneResize); len(rs) != 0 {
 		t.Fatalf("resize %+v before the app said how much room it has", rs)
 	}
-	attachWait(t, "the replay", func() bool { return strings.Contains(r.out.String(), rawClear+"REPLAY-SCREEN") })
+	attachWait(t, "the replay", func() bool {
+		return strings.Contains(r.out.String(), syncBegin+rawClear+"REPLAY-SCREEN"+syncEnd)
+	})
+	if ps := attachSent[proto.PaneRawParams](srv, proto.MethodPaneRaw); len(ps) != 1 || !ps[0].ScreenFirst {
+		t.Fatalf("pane.raw %+v: the screen first was not asked for", ps)
+	}
 
 	srv.push(t, proto.EventPaneOutput, proto.PaneOutput{ID: "p3", Data: []byte("live\x1b[31m!")})
 	srv.push(t, proto.EventPaneOutput, proto.PaneOutput{ID: "p9", Data: []byte("someone else's")})
 	attachWait(t, "live output", func() bool { return strings.HasSuffix(r.out.String(), "live\x1b[31m!") })
 	srv.push(t, proto.EventPaneOutput, proto.PaneOutput{ID: "p3", Data: []byte("AGAIN"), Reset: true, Cols: 80, Rows: 24})
-	attachWait(t, "a reset", func() bool { return strings.HasSuffix(r.out.String(), rawClear+"AGAIN") })
+	attachWait(t, "a reset", func() bool { return strings.HasSuffix(r.out.String(), syncBegin+rawClear+"AGAIN"+syncEnd) })
 	if strings.Contains(r.out.String(), "someone else's") {
 		t.Fatal("another pane's output was written")
 	}
@@ -774,5 +779,33 @@ func TestAttachRawTracesAKeysWay(t *testing.T) {
 	}
 	if at["attach.sent"] < at["attach.in"] {
 		t.Errorf("sent before it came in")
+	}
+}
+
+// A server without pane.raw.screenfirst.v1 is asked for the whole replay,
+// as before: it would not know the field, and would send it all anyway.
+func TestAttachRawOlderServerNotAskedScreenFirst(t *testing.T) {
+	srv, c := startRawServer(t, true)
+	var kept []string
+	for _, x := range c.Server.Capabilities {
+		if x != proto.CapPaneRawScreenFirst {
+			kept = append(kept, x)
+		}
+	}
+	c.Server.Capabilities = kept
+	r := runRaw(t, srv, c, false)
+	attachWait(t, "pane.raw", func() bool { return len(attachSent[proto.PaneRawParams](srv, proto.MethodPaneRaw)) == 1 })
+	if ps := attachSent[proto.PaneRawParams](srv, proto.MethodPaneRaw); ps[0].ScreenFirst {
+		t.Fatalf("pane.raw %+v asked an older server for the screen first", ps)
+	}
+	attachWait(t, "the replay", func() bool { return strings.Contains(r.out.String(), "REPLAY-SCREEN") })
+}
+
+func TestReplayedIsOneSynchronizedWrite(t *testing.T) {
+	if got := string(replayed(nil)); got != syncBegin+rawClear+syncEnd {
+		t.Fatalf("empty: %q", got)
+	}
+	if got := string(replayed([]byte("x"))); got != syncBegin+rawClear+"x"+syncEnd {
+		t.Fatalf("got %q", got)
 	}
 }

@@ -123,14 +123,17 @@ func attachRawLoopAs(c *client.Client, id string, in io.Reader, out io.Writer, s
 	defer s.trace.Close()
 	s.resize(size)
 	var start proto.PaneRawStart
-	if err := call(c, proto.MethodPaneRaw, proto.PaneRef{ID: id}, &start); err != nil {
+	// The screen alone first, where the server can: it is drawn at once
+	// and the history follows as the first output (a Reset), rather than
+	// the view waiting for all of it.
+	params := proto.PaneRawParams{ID: id, ScreenFirst: serverCan(c, proto.CapPaneRawScreenFirst)}
+	if err := call(c, proto.MethodPaneRaw, params, &start); err != nil {
 		return "", true, err
 	}
 	s.paneCols, s.paneRows = start.Cols, start.Rows
 	s.size = size
 	s.settle(start.Cols, start.Rows, size, winch)
-	io.WriteString(out, rawClear) //nolint:errcheck
-	out.Write(start.Replay)       //nolint:errcheck
+	out.Write(replayed(start.Replay)) //nolint:errcheck
 	s.drew("first replay", size)
 	if why := s.ended(); why != "" {
 		if !hold {
@@ -254,14 +257,13 @@ func (s *rawSession) settle(cols, rows int, size func() (int, int, bool), winch 
 func (s *rawSession) holdReplay(data []byte, cols, rows int) {
 	if s.control == "" || s.view || cols <= 0 || rows <= 0 {
 		s.drop()
-		io.WriteString(s.out, rawClear) //nolint:errcheck
-		s.out.Write(data)               //nolint:errcheck
+		s.out.Write(replayed(data)) //nolint:errcheck
 		return
 	}
 	if !s.holding() {
 		s.pendBy = time.Now().Add(rawResettle)
 	}
-	s.pending = append(append(s.pending[:0], rawClear...), data...)
+	s.pending = append(append(append(s.pending[:0], syncBegin...), rawClear...), data...)
 	s.pendCols, s.pendRows = cols, rows
 }
 
@@ -284,7 +286,7 @@ func (s *rawSession) flush() {
 	if !s.holding() {
 		return
 	}
-	s.out.Write(s.pending) //nolint:errcheck
+	s.out.Write(append(s.pending, syncEnd...)) //nolint:errcheck
 	s.drop()
 	s.drew("held replay", s.size)
 }
@@ -336,6 +338,25 @@ func (s *rawSession) heal(size func() (int, int, bool)) {
 // scrollback cleared, the cursor home, styles and modes back to their
 // defaults (a soft reset), so what the replay sets is all that is set.
 const rawClear = "\x1b[!p\x1b[H\x1b[2J\x1b[3J"
+
+// A replay is drawn inside a synchronized update (mode 2026), so a
+// terminal shows the old screen until the new one is whole: the history
+// that follows a screen drawn first replaces it without a blank between.
+// A terminal without the mode ignores it.
+const (
+	syncBegin = "\x1b[?2026h"
+	syncEnd   = "\x1b[?2026l"
+)
+
+// replayed is a replay as written to this terminal, in one write: cleared,
+// drawn, and shown at once.
+func replayed(data []byte) []byte {
+	b := make([]byte, 0, len(syncBegin)+len(rawClear)+len(data)+len(syncEnd))
+	b = append(b, syncBegin...)
+	b = append(b, rawClear...)
+	b = append(b, data...)
+	return append(b, syncEnd...)
+}
 
 // serverCan reports whether the server said it has a capability.
 func serverCan(c *client.Client, cap string) bool {

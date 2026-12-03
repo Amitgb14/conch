@@ -150,7 +150,7 @@ func TestHistoryAfterNarrowing(t *testing.T) {
 	}
 	// Replayed into a fresh emulator of the new width, no line wraps.
 	p.emuMu.RLock()
-	replay := p.replayLocked(nil, true)
+	replay := p.replayLocked(nil, true, true)
 	p.emuMu.RUnlock()
 	q := textPane(20, 5)
 	q.feed(replay)

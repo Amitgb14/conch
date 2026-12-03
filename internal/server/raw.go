@@ -1,6 +1,7 @@
 package server
 
 import (
+	"github.com/Amitgb14/conch/internal/pane"
 	"github.com/Amitgb14/conch/internal/proto"
 )
 
@@ -13,14 +14,20 @@ import (
 // It shares the client's subscriptions with frames, by pane, so one
 // pane.unsubscribe ends either; a connection takes a pane one way or the
 // other, not both.
-func (s *Server) subscribeRaw(c *client, e *entry) (proto.PaneRawStart, *proto.Error) {
-	return s.streamRaw(c, e, false)
+func (s *Server) subscribeRaw(c *client, e *entry, screenFirst bool) (proto.PaneRawStart, *proto.Error) {
+	return s.stream(c, e, false, screenFirst)
+}
+
+func (s *Server) streamRaw(c *client, e *entry, resend bool) (proto.PaneRawStart, *proto.Error) {
+	return s.stream(c, e, resend, false)
 }
 
 // streamRaw is subscribeRaw. With resend, the replay is also sent first as
 // an EventPaneOutput with Reset — for a client whose raw view of the pane
 // now shows another program in it (takeOver), and so asked for nothing.
-func (s *Server) streamRaw(c *client, e *entry, resend bool) (proto.PaneRawStart, *proto.Error) {
+// With screenFirst the reply's replay is the screen alone and the full
+// one is sent first instead (CapPaneRawScreenFirst).
+func (s *Server) stream(c *client, e *entry, resend, screenFirst bool) (proto.PaneRawStart, *proto.Error) {
 	p := e.p
 	c.mu.Lock()
 	if _, ok := c.subs[p.ID()]; ok {
@@ -32,11 +39,21 @@ func (s *Server) streamRaw(c *client, e *entry, resend bool) (proto.PaneRawStart
 	c.mu.Unlock()
 	s.setWatchers(e, +1)
 
-	replay, cols, rows, raw := p.SubscribeRaw()
+	var replay, first string
+	var cols, rows int
+	var raw *pane.RawSub
+	if screenFirst {
+		replay, first, cols, rows, raw = p.SubscribeRawScreenFirst()
+	} else {
+		replay, cols, rows, raw = p.SubscribeRaw()
+		if resend {
+			first = replay
+		}
+	}
 	goSafe("pane output", func() {
 		defer func() { p.UnsubscribeRaw(raw) }()
-		if resend {
-			out := proto.PaneOutput{ID: p.ID(), Data: []byte(replay), Reset: true, Cols: cols, Rows: rows}
+		if first != "" {
+			out := proto.PaneOutput{ID: p.ID(), Data: []byte(first), Reset: true, Cols: cols, Rows: rows}
 			if !c.sendWait(proto.Message{Event: proto.EventPaneOutput, Data: proto.Marshal(out)}) {
 				return
 			}
