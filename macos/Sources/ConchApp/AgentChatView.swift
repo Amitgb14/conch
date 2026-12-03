@@ -1300,33 +1300,41 @@ struct AgentChatView: View {
         let open = g.running || model.opened.contains(id)
         return VStack(alignment: .leading, spacing: 0) {
             Button {
+                // Open while they work; folding is for once they are done.
+                guard !g.running else { return }
                 if model.opened.contains(id) { model.opened.remove(id) } else { model.opened.insert(id) }
             } label: {
                 HStack(spacing: 8) {
-                    // As board 19: turning while any works, the count, and
-                    // how long they have taken altogether at the right.
+                    // As board 19: a ring turning while any works, the
+                    // count in bold, and at the right their time and tokens.
                     if g.running {
-                        Spinner(color: agentColor(model.state.agent).map(Theme.color) ?? Theme.spot, size: 13)
+                        RingSpinner(size: 11)
                     } else {
                         LucideIcon("bot", color: Theme.muted, size: 13)
                     }
                     TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                        let parts = g.summary(now: ctx.date).components(separatedBy: " · ")
                         HStack(spacing: 8) {
-                            Text(g.summary(now: ctx.date)).font(.chatMeta(size: 13, weight: g.running ? .semibold : .regular))
-                                .foregroundStyle(g.running ? Theme.text : Theme.muted).lineLimit(1)
+                            (Text(parts.first ?? "").font(.chatMeta(size: 12.5, weight: .semibold)).foregroundColor(Theme.text)
+                                + Text(parts.dropFirst().map { " · " + $0 }.joined()).font(.chatMeta(size: 12.5)).foregroundColor(Theme.text2))
+                                .lineLimit(1)
                             Spacer(minLength: 0)
-                            // Once done the summary says it ("done in 11s").
+                            // Once done the summary says how long ("done in
+                            // 29s"), so only the tokens are left to say.
                             if g.running, let took = g.took(now: ctx.date) {
                                 Text(took).font(.chatCode(size: 11)).foregroundStyle(Theme.muted)
+                            } else if !g.running, g.tokens > 0 {
+                                Text(humanCount(g.tokens) + " tok").font(.chatCode(size: 11)).foregroundStyle(Theme.muted)
                             }
                         }
                     }
                     if !g.running { LucideIcon("chevron-right", color: Theme.muted, size: 10).rotationEffect(.degrees(open ? 90 : 0)) }
                 }
                 .padding(.horizontal, 12).padding(.vertical, 9)
+                .background(Theme.side)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain).disabled(g.running)
+            .buttonStyle(.plain)
             if open {
                 ForEach(g.agents) { a in
                     Rectangle().fill(Theme.line).frame(height: 1)
@@ -1334,8 +1342,9 @@ struct AgentChatView: View {
                 }
             }
         }
-        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.window))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line))
+        .background(RoundedRectangle(cornerRadius: 11).fill(Theme.window))
+        .clipShape(RoundedRectangle(cornerRadius: 11))
+        .overlay(RoundedRectangle(cornerRadius: 11).stroke(Theme.line))
         .overlay(alignment: .bottomLeading) {
             if g.running {
                 Text("Each runs in its own context; click one for its steps. esc stops them all.")
@@ -1353,23 +1362,23 @@ struct AgentChatView: View {
             Button {
                 if open { model.opened.remove(id) } else { model.opened.insert(id) }
             } label: {
-                HStack(alignment: .top, spacing: 10) {
+                HStack(alignment: .top, spacing: 9) {
                     Group {
                         if a.running {
-                            Spinner(color: agentColor(model.state.agent).map(Theme.color) ?? Theme.spot, size: 12)
+                            RingSpinner(size: 11)
                         } else if a.failed {
-                            LucideIcon("x", color: Theme.err, size: 11)
+                            Text("✕").font(.chatMeta(size: 13, weight: .semibold)).foregroundStyle(Theme.err)
                         } else {
-                            LucideIcon("check", color: Theme.ok, size: 11)
+                            Text("✓").font(.chatMeta(size: 14, weight: .semibold)).foregroundStyle(Theme.ok)
                         }
                     }
-                    .frame(width: 14).padding(.top, 2)
-                    // Its name, and under it what it is doing (board 19).
+                    .frame(width: 18, height: 18)
+                    // Its name, and under it what it is doing or found.
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(a.item.text ?? chatToolLine(a.item).target).font(.chatMeta(size: 13, weight: .semibold)).foregroundStyle(Theme.text)
+                        Text(a.item.text ?? chatToolLine(a.item).target).font(.chatMeta(size: 13.5, weight: .medium)).foregroundStyle(Theme.text)
                             .lineLimit(1)
-                        Text(a.doing).font(.chatMeta(size: 12.5)).foregroundStyle(a.running ? Theme.text2 : Theme.muted)
-                            .lineLimit(1).truncationMode(.middle)
+                        Text(a.doing).font(.chatMeta(size: 12.5)).foregroundStyle(Theme.text2)
+                            .lineLimit(1).truncationMode(.tail)
                     }
                     Spacer(minLength: 6)
                     TimelineView(.periodic(from: .now, by: 1)) { ctx in
@@ -1377,42 +1386,65 @@ struct AgentChatView: View {
                     }
                     .padding(.top, 2)
                 }
-                .padding(.horizontal, 12).padding(.vertical, 8)
+                .padding(.horizontal, 12).padding(.vertical, 9)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain).disabled(a.steps.isEmpty)
             .help(a.steps.isEmpty ? "" : (open ? "Hide its steps" : "Show its steps"))
             if open {
-                VStack(alignment: .leading, spacing: 0) {
+                // Its steps under a rule, as board 19 draws them.
+                VStack(alignment: .leading, spacing: 4) {
                     ForEach(a.steps.filter { $0.kind == "tool" || $0.kind == "reasoning" }) { st in
-                        if st.tool?.kind == "execute" { stepCommand(st) } else { callRow(st) }
+                        agentStep(st)
                     }
                 }
-                .padding(.leading, 36).padding(.trailing, 12).padding(.bottom, 6)
+                .padding(.leading, 10)
+                .overlay(alignment: .leading) { Rectangle().fill(Theme.line).frame(width: 2) }
+                .padding(.leading, 39).padding(.trailing, 12).padding(.bottom, 9).padding(.top, -2)
             }
         }
     }
 
-    /// A subagent's command among its steps: its badge and the command,
-    /// and the newest lines of its output while it runs.
-    func stepCommand(_ it: ChatItem) -> some View {
+    /// One of a subagent's steps: "✓ Read billing/client.go"; a command
+    /// with its badge, and what it printed in a well.
+    @ViewBuilder func agentStep(_ it: ChatItem) -> some View {
         let tool = it.tool ?? ChatToolCall()
-        return VStack(alignment: .leading, spacing: 3) {
-            HStack(spacing: 7) {
-                Text((tool.name ?? "run").uppercased()).font(.chatCode(size: 10, weight: .semibold))
-                    .foregroundStyle(Theme.window)
-                    .padding(.horizontal, 5).padding(.vertical, 1)
-                    .background(RoundedRectangle(cornerRadius: 4).fill(it.running ? Theme.work : Theme.text2))
-                Text(chatToolLine(it).target).font(.chatCode(size: 12)).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: 6)
-                let st = chatCommandStatus(tool)
-                if !it.running { Text(st.text).font(.chatCode(size: 11)).foregroundStyle(st.tone == .fail ? Theme.err : Theme.muted) }
+        let (verb, target) = chatToolLine(it)
+        if it.kind == "reasoning" {
+            stepMark(it, Text("Thought").font(.chatMeta(size: 12)).foregroundColor(Theme.text2))
+        } else if tool.kind == "execute" {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text((tool.name ?? "run").uppercased()).font(.chatCode(size: 10.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(RoundedRectangle(cornerRadius: 5).fill(it.running ? Theme.work : (tool.status == "failed" ? Theme.err : Theme.text)))
+                    Text(target).font(.chatCode(size: 11.5)).foregroundStyle(it.running ? Theme.work : Theme.text2)
+                        .lineLimit(1).truncationMode(.middle)
+                }
+                if case let tail = chatOutputTail(tool.output ?? "", lines: it.running ? 2 : 1), !tail.isEmpty {
+                    Text(tail).font(.chatCode(size: 11.5)).foregroundStyle(Theme.muted).lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 8).padding(.vertical, 5)
+                        // Board 19's grey, on a light theme or a dark one.
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Theme.text.opacity(0.045)))
+                }
             }
-            if it.running, case let tail = chatOutputTail(tool.output ?? "", lines: 2), !tail.isEmpty {
-                Text(tail).font(.chatCode(size: 11.5)).foregroundStyle(Theme.text2).lineLimit(2).padding(.leading, 4)
-            }
+        } else {
+            stepMark(it, Text(verb + " ").font(.chatMeta(size: 12)).foregroundColor(Theme.text2)
+                + Text(target).font(.chatCode(size: 11.5)).foregroundColor(Theme.text2))
         }
-        .frame(minHeight: 24)
+    }
+
+    func stepMark(_ it: ChatItem, _ text: Text) -> some View {
+        HStack(spacing: 5) {
+            if it.running { RingSpinner(size: 9) } else if it.tool?.status == "failed" {
+                Text("✕").font(.chatMeta(size: 12)).foregroundStyle(Theme.err)
+            } else {
+                Text("✓").font(.chatMeta(size: 12)).foregroundStyle(Theme.text2)
+            }
+            text.lineLimit(1).truncationMode(.middle)
+        }
     }
 
     func agentTook(_ a: ChatAgent, now: Date) -> String { a.took(now: now) }
@@ -2574,6 +2606,23 @@ struct TaskList: View {
 }
 
 /// ✻ turning, in the agent's colour: it is working.
+/// Board 19's spinner: a ring in the working colour, its top darker.
+struct RingSpinner: View {
+    var size: CGFloat = 11
+    @State private var turn = false
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Theme.work.opacity(0.18), lineWidth: 2)
+            Circle().trim(from: 0, to: 0.25).stroke(Theme.work, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+        }
+        .frame(width: size, height: size)
+        .rotationEffect(.degrees(turn ? 360 : 0))
+        .onAppear { withAnimation(.linear(duration: 0.9).repeatForever(autoreverses: false)) { turn = true } }
+        .accessibilityHidden(true)
+    }
+}
+
 struct Spinner: View {
     let color: Color
     var size: CGFloat = 14

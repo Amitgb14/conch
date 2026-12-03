@@ -142,18 +142,44 @@ extension ChatAgents {
         let starts = agents.compactMap { $0.item.tool?.started }
         guard let first = starts.min() else { return nil }
         let last = running ? now : (agents.compactMap { $0.item.tool?.ended }.max() ?? first)
-        return chatDuration(last.timeIntervalSince(first))
+        let took = chatDuration(last.timeIntervalSince(first))
+        return tokens > 0 ? "\(took) · \(humanCount(tokens)) tok" : took
     }
+
+    /// Every agent's tokens added up; 0 when the server says none.
+    public var tokens: Int { agents.reduce(0) { $0 + Int($1.item.tool?.tokens ?? 0) } }
+}
+
+/// A line that is only a harness's tag, as Claude Code heads a subagent's
+/// answer with: "<tools-used-before-summary>Bash</tools-used-before-summary>",
+/// "<summary>". Not a line that merely starts with one.
+public func chatHarnessTag(_ line: String) -> Bool {
+    line.range(of: #"^<([a-z][a-z0-9_-]*)>(.*</\1>)?$"#, options: .regularExpression) != nil
+        || line.range(of: #"^</[a-z][a-z0-9_-]*>$"#, options: .regularExpression) != nil
+}
+
+/// The first line of what a subagent reported. Claude Code frames the
+/// report: its tags, a "[Subagent hand-back] … The report follows:" line,
+/// the report indented, then "agentId: …" and <usage>; only the report is
+/// what it found.
+public func chatAgentReport(_ output: String) -> String? {
+    var lines = output.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+    if let frame = lines.firstIndex(where: { $0.hasPrefix("[Subagent hand-back]") }) {
+        lines = Array(lines[(frame + 1)...])
+    }
+    return lines.first { !$0.isEmpty && !chatHarnessTag($0) && !$0.hasPrefix("agentId: ") }
 }
 
 extension ChatAgent {
-    /// How long it has taken and how many calls it made: "9s · 1 step".
+    /// How long it has taken and what it used: "22s · 14k" as board 19
+    /// has it, or "9s · 1 step" from a server that does not count tokens.
     /// A running agent counts to now even when its call says it ended,
     /// which Claude Code's Task call can before the agent has.
     public func took(now: Date = Date()) -> String {
         guard let s = item.tool?.started else { return steps.isEmpty ? "" : "\(steps.count) steps" }
         let end = running ? now : (item.tool?.ended ?? now)
         let took = chatDuration(end.timeIntervalSince(s))
+        if let t = item.tool?.tokens, t > 0 { return "\(took) · \(humanCount(Int(t)))" }
         let n = steps.filter { $0.kind == "tool" }.count
         return n == 0 ? took : "\(took) · \(n) step\(n == 1 ? "" : "s")"
     }

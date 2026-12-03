@@ -223,6 +223,17 @@ enum ChatDrive {
             // a player in the chat started, as Play would
             ChatMediaPlayer.drivePlay.insert(arg)
             return "will play \(arg) (open the chat again)"
+        case "unfold":
+            // unfold: every agents card open, and each agent's steps, so a
+            // finished card can be snapped as somebody clicking it sees it.
+            guard let chat else { return "no chat" }
+            for r in chat.rows {
+                if case .agents(let g) = r {
+                    chat.opened.insert("agents:" + g.id)
+                    for a in g.agents { chat.opened.insert("agent:" + a.id) }
+                }
+            }
+            return "unfolded"
         case "attach":
             // a file on the next message, as + or a drop puts it there
             guard let chat else { return "no chat" }

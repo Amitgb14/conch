@@ -39,6 +39,8 @@ public struct ChatToolCall: Codable, Equatable, Sendable {
     public var status: String?
     public var started: Date?
     public var ended: Date?
+    /// A subagent's tokens so far; nil from a server that does not say.
+    public var tokens: Int64?
 
     public init(name: String? = nil, title: String? = nil, kind: String? = nil, output: String? = nil, status: String? = nil,
                 started: Date? = nil, ended: Date? = nil) {
@@ -585,7 +587,12 @@ public struct ChatAgent: Equatable, Sendable, Identifiable {
     public var failed: Bool { item.tool?.status == "failed" }
     /// What it is doing now: its step running, else how it ended.
     public var doing: String {
-        if !running { return failed ? "Failed" : "Done" }
+        if !running {
+            // What it found, as board 19 says it: its answer's first line.
+            let first = chatAgentReport(item.tool?.output ?? "")
+            if let f = first { return failed ? "Failed: " + f : f }
+            return failed ? "Failed" : "Done"
+        }
         if let s = steps.last(where: \.running) ?? steps.last { return chatDoing(s) }
         return "Starting"
     }
