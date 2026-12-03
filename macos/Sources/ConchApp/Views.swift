@@ -2364,16 +2364,17 @@ struct PaneCard: View {
                 if p?.chat == true {
                     let terminalShown = store.showsChatTerminal(pane)
                     Button {
-                        if terminalShown { store.chatTerminals.remove(pane) } else { store.chatTerminals.insert(pane) }
+                        store.flipChat(pane)
                     } label: {
                         HStack(spacing: 3) {
                             LucideIcon(terminalShown ? "message-square" : "terminal", color: Theme.text2, size: 11)
-                            Text(terminalShown ? "Chat" : "Terminal").font(.ui(size: 11))
+                            Text(terminalShown ? "Chat" : store.terminalAfterTurn.contains(pane) ? "Terminal when this turn ends" : "Terminal").font(.ui(size: 11))
                         }
                     }
-                    .buttonStyle(.plain).foregroundStyle(Theme.text2).help(terminalShown ? "Show the chat (⌘⇧J)" : "Show its terminal: the log conch chat draws (⌘⇧J)")
+                    .buttonStyle(.plain).foregroundStyle(Theme.text2).help(terminalShown ? "Show the chat (⌘⇧J)" : "Go on in the agent's own terminal, on this conversation (⌘⇧J); ⋯ → Show Its Log for conch's log")
                     Menu {
                         Button("Continue in Terminal") { store.continueOtherKind(pane) }
+                        Button("Show Its Log") { store.chatTerminals.insert(pane) }
                         Divider()
                         Button("Copy as Markdown") { store.copyChatMarkdown(pane) }
                         Button("Save as Markdown…") { store.saveChatMarkdown(pane) }

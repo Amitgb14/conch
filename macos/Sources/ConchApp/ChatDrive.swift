@@ -2,6 +2,7 @@
 import AppKit
 import AVKit
 import ConchKit
+import SwiftTerm
 
 // CONCH_CHAT_DRIVE=DIR (debug builds only): a running app driven from a
 // file, for trying a Chat session live from a session with no
@@ -261,6 +262,33 @@ enum ChatDrive {
             v.cacheDisplay(in: v.bounds, to: rep)
             try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: w2[1]))
             return "snapped \(w2[1])"
+        case "showlog":
+            // showlog: a Chat session's terminal, conch chat's log (⋯ → Show Its Log)
+            guard let f = store.layout.focused else { return "nothing focused" }
+            if store.chatTerminals.contains(f) { store.chatTerminals.remove(f) } else { store.chatTerminals.insert(f) }
+            return "log \(store.chatTerminals.contains(f) ? "shown" : "hidden")"
+        case "termtext":
+            // termtext [PANE]: what the pane's terminal view holds in view
+            // now — the window's drawing, not the server's screen — so a
+            // pane that has not drawn shows as empty.
+            let k = arg.isEmpty ? (store.layout.focused ?? "") : arg
+            guard let t = store.terminalsByKey[k] else { return "no terminal view for \(k)" }
+            #if GHOSTTY
+            if let g = t.view as? GhosttyPaneView { return "ghostty:\n" + (g.viewportText() ?? "(none)") }
+            #endif
+            if let v = t.view as? LocalProcessTerminalView {
+                let term = v.getTerminal()
+                var lines: [String] = []
+                for r in 0..<term.rows { lines.append(term.getLine(row: r)?.translateToString(trimRight: true) ?? "") }
+                return "swiftterm \(term.cols)x\(term.rows):\n" + lines.joined(separator: "\n")
+            }
+            return "terminal view of another kind"
+        case "engine":
+            #if GHOSTTY
+            return "ghostty app=\(GhosttyRuntime.shared.app != nil) failure=\(GhosttyRuntime.shared.failure ?? "-")"
+            #else
+            return "built without ghostty"
+            #endif
         case "snapsheet":
             // snapsheet PATH: the sheet open over the window, drawn the same way
             guard let w = NSApp.windows.first(where: { $0.isVisible && $0.isSheet }), let v = w.contentView,
