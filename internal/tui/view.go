@@ -186,10 +186,19 @@ func (m Model) rowLine(r row, w int) string {
 	// name somebody gave it. It is drawn apart from the label so it can
 	// keep the agent's own colour, which the label's style would take.
 	mark, markStyle := "", styleMuted
+	// tag says an agent runs over ACP: one conch knows takes the mark of
+	// the agent behind it (claude-agent-acp Claude's), so without it the
+	// row could not be told from that agent's own.
+	tag := ""
 	if r.kind == kindPane {
 		if p := m.pane(r.machine, r.paneID); p != nil {
 			mark, markStyle = m.agentMark(*p)
 			label = undoubleMark(label, mark)
+			if p.Agent != nil {
+				if _, isACP := m.acpBase(p.Agent.Name); isACP {
+					tag = acpTag
+				}
+			}
 		}
 	}
 	if r.kind == kindBranch {
@@ -204,7 +213,7 @@ func (m Model) rowLine(r row, w int) string {
 		if glyph != "" {
 			plain += " "
 		}
-		return styleSel.Render(spread(plain+mark+label, ansi.Strip(right), w))
+		return styleSel.Render(spread(plain+mark+label+tag, ansi.Strip(right), w))
 	}
 
 	if selected {
@@ -212,7 +221,7 @@ func (m Model) rowLine(r row, w int) string {
 		if glyph != "" {
 			plain += " "
 		}
-		plain += mark + label
+		plain += mark + label + tag
 		style := styleSelDim
 		if m.focus == focusSidebar && m.overlay == nil {
 			style = styleSel
@@ -224,7 +233,7 @@ func (m Model) rowLine(r row, w int) string {
 	if glyph != "" {
 		left += " "
 	}
-	left += markStyle.Render(mark) + labelStyle.Render(label)
+	left += markStyle.Render(mark) + labelStyle.Render(label) + styleMuted.Render(tag)
 	line := spread(left, right, w)
 	if m.hovering(r.id) {
 		// A tint under what the pointer is on, keeping the row's own
@@ -1623,7 +1632,9 @@ var (
 	// program conch does not know (proto.ACPBaseAgent says ""): a plug,
 	// for the protocol it is plugged in by. One conch knows takes the
 	// mark of the agent behind it — claude-agent-acp Claude's.
-	agentDotACP   = "🔌"
+	agentDotACP = "🔌"
+	// acpTag follows the name of an agent over ACP in the tree.
+	acpTag        = " ACP"
 	agentGlyphACP = "\uf1e6" // Font Awesome's plug
 	// agentColors are the agents' own where a brand publishes one, for the
 	// glyph in nerd mode; a dot carries its colour in the emoji itself and

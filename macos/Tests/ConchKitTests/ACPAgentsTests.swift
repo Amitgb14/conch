@@ -134,6 +134,15 @@ private let geminiACP = AgentAvailability(name: "gemini-acp", label: "Gemini (AC
     #expect(markAgent("bare-acp", acp: status) == acpPlugMark)
     #expect(markAgent("claude", acp: status) == "claude")
     #expect(markAgent("pi", acp: status) == "pi") // not ACP: its own
+
+    // The tree tags an ACP agent's row, Claude's mark or not; Claude Code's
+    // own row, an unknown name and no agent are not tagged.
+    #expect(isACPAgent("claude-agent-acp", acp: status))
+    #expect(isACPAgent("bare-acp", acp: status))
+    #expect(!isACPAgent("claude", acp: status))
+    #expect(!isACPAgent("pi", acp: status))
+    #expect(!isACPAgent(nil, acp: status))
+    #expect(!isACPAgent("claude-agent-acp", acp: []))
 }
 
 @Test func agentMenusGroupACPAgentsLast() {

@@ -36,7 +36,8 @@ func (s *Server) autoResume() {
 	if len(runs) == 0 {
 		return
 	}
-	if cfg, err := loadAutoResumeConfig(); err == nil && cfg.Agents.NoAutoResume {
+	cfg, cerr := loadAutoResumeConfig()
+	if cerr == nil && cfg.Agents.NoAutoResume {
 		log.Printf("%d interrupted agent(s) left for Sessions ([agents] no_auto_resume)", len(runs))
 		s.projects.waitLoaded()
 		s.serverEnded(runs)
@@ -62,14 +63,21 @@ func (s *Server) autoResume() {
 			continue
 		}
 		seen[key] = true
-		// Parked when the server went: back parked, holding nothing, as
-		// it was (park.go).
-		if r.Parked {
-			if _, perr := s.parkAgain(r); perr != nil {
+		// Parked or idle when the server went, or every agent with
+		// after_restart = "idle": back parked, holding nothing until it is
+		// opened (park.go). One that cannot be parked — its session id
+		// unknown — still comes back, running.
+		if comesBackParked(r, cfg.Agents.AfterRestart) {
+			_, perr := s.parkAgain(r)
+			if perr == nil {
+				continue
+			}
+			if r.Parked {
 				log.Printf("parking %s in %s again after the restart: %s (left in Sessions)", r.Agent, r.Dir, perr.Message)
 				s.serverEnded([]agentRun{r})
+				continue
 			}
-			continue
+			log.Printf("parking %s in %s after the restart: %s; resuming it instead", r.Agent, r.Dir, perr.Message)
 		}
 		if i > 0 {
 			select {
@@ -108,6 +116,18 @@ func (s *Server) autoResume() {
 	if resumed > 0 {
 		log.Printf("resumed %d agent(s) the previous server was running", resumed)
 	}
+}
+
+// comesBackParked says whether run r comes back parked after a restart:
+// one parked already, one idle or done (nobody was waiting on it), or any
+// with after_restart = "idle". A working or waiting agent comes back
+// running, and is not prompted: what it was doing is for the person to
+// pick up. A log without states brings everything back running, as before.
+func comesBackParked(r agentRun, afterRestart string) bool {
+	if r.Parked || afterRestart == config.AfterRestartIdle {
+		return true
+	}
+	return r.State == proto.AgentIdle || r.State == proto.AgentDone
 }
 
 // setTeam puts pane e in team (by hand), tells clients, and writes it in

@@ -168,8 +168,11 @@ func TestA5RunLogLoad(t *testing.T) {
 	if l := loadRunLog(dir, false); len(l.interruptedRuns()) != 0 {
 		t.Fatal("corrupt file should give an empty log")
 	}
-	if b, _ := os.ReadFile(path); string(b) != "{broken" {
-		t.Fatal("a corrupt log must not be overwritten")
+	// Set aside rather than overwritten, so what it held can be looked at.
+	if aside, _ := filepath.Glob(path + ".corrupt-*"); len(aside) != 1 {
+		t.Fatalf("a corrupt log must be kept: %v", aside)
+	} else if b, _ := os.ReadFile(aside[0]); string(b) != "{broken" {
+		t.Fatalf("kept as it was: %q", b)
 	}
 
 	now := time.Now()

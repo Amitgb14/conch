@@ -634,6 +634,12 @@ type AgentsCfg struct {
 	// than having the next server resume them by itself. A server stopped
 	// on purpose (conch server stop) never resumes them either way.
 	NoAutoResume bool `toml:"no_auto_resume,omitempty"`
+	// AfterRestart is how the agents brought back after a reboot or a
+	// crash come back: empty is each as it was — an idle agent idle and
+	// parked, holding no memory until it is opened, a working or waiting
+	// one running on its conversation, never prompted; AfterRestartIdle
+	// brings every one back parked (internal/server/autoresume.go).
+	AfterRestart string `toml:"after_restart,omitempty"`
 	// NoMoveAtLimit keeps a Claude Code agent its plan stopped on its
 	// account, rather than moving it to the one with most room and
 	// carrying on (internal/server/accountmove.go). It stops the move
@@ -668,6 +674,10 @@ type AgentsCfg struct {
 	// ParkAfterDefault.
 	ParkAfter int `toml:"park_after,omitempty"`
 }
+
+// AfterRestartIdle is AgentsCfg.AfterRestart for bringing every agent
+// back parked after a restart, whatever it was doing.
+const AfterRestartIdle = "idle"
 
 // ParkAfterDefault is how long an agent sits idle before it is parked
 // when nothing says otherwise: long enough that an agent between two
