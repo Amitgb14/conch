@@ -533,8 +533,12 @@ func (s *Server) chatSend(p proto.ChatSendParams) (proto.ChatSendResult, *proto.
 	if perr != nil {
 		return proto.ChatSendResult{}, perr
 	}
+	limit := chatQueueLimit()
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	full := func() *proto.Error {
+		return proto.Errorf(proto.ErrQueueFull, "the queue is full (%d waiting, [chat] queue_max): try again once one has gone", len(r.queue))
+	}
 	queue := func(why string) proto.ChatSendResult {
 		r.queueN++
 		q := proto.ChatQueued{ID: "q" + strconv.FormatInt(time.Now().UnixNano(), 36) + strconv.Itoa(r.queueN), Text: p.Text, Files: p.Files, Time: time.Now(), By: p.By, Context: p.Context}
@@ -562,15 +566,24 @@ func (s *Server) chatSend(p proto.ChatSendParams) (proto.ChatSendResult, *proto.
 		}
 		switch {
 		case r.state.State == proto.ChatBlocked:
+			if len(r.queue) >= limit {
+				return proto.ChatSendResult{}, full()
+			}
 			return queue("an approval or a question is waiting: queued rather than steered"), nil
 		case r.state.State == proto.ChatWorking && r.host != nil:
 			if !r.commandLocked(proto.ChatHostCommand{Op: proto.ChatCmdSteer, Text: p.Text, Files: p.Files}) {
+				if len(r.queue) >= limit {
+					return proto.ChatSendResult{}, full()
+				}
 				return queue("the host did not take it"), nil
 			}
 			return proto.ChatSendResult{Done: "steered"}, nil
 		case r.sent:
 			// Handed to the host and not yet begun: the turn it would
 			// steer is not running yet, so it waits its turn.
+			if len(r.queue) >= limit {
+				return proto.ChatSendResult{}, full()
+			}
 			return queue("the turn has not begun yet: queued rather than steered"), nil
 		}
 	case "", proto.ChatDispatchQueue:
@@ -586,6 +599,9 @@ func (s *Server) chatSend(p proto.ChatSendParams) (proto.ChatSendResult, *proto.
 		why = "the chat's host is not connected"
 	case r.state.Paused:
 		why = "the queue is paused: " + r.state.PausedWhy
+	}
+	if len(r.queue) >= limit {
+		return proto.ChatSendResult{}, full()
 	}
 	return queue(why), nil
 }
@@ -909,4 +925,14 @@ func (h *chatHub) holdQueue(pane string, on bool) {
 	if !on {
 		r.drainLocked()
 	}
+}
+
+// chatQueueLimit is how many messages a chat's queue holds, read from
+// config.toml each time so a change counts at once.
+func chatQueueLimit() int {
+	cfg, err := config.Load()
+	if err != nil {
+		return config.DefaultChatQueueMax
+	}
+	return cfg.Chat.QueueLimit()
 }

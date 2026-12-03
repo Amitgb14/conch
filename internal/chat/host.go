@@ -71,6 +71,8 @@ type HostOptions struct {
 const flushBytes = 2 << 10
 
 type host struct {
+	pasting bool   // inside a bracketed paste whose end has not come
+	held    []byte // the start of a paste's end marker, cut off by a read
 	o       HostOptions
 	app     string
 	sess    Session
@@ -120,6 +122,11 @@ func RunHost(ctx context.Context, o HostOptions) error {
 	if len(o.Start.Argv) > 0 {
 		prog = " · " + filepath.Base(o.Start.Argv[0])
 	}
+	// Bracketed paste, so a message pasted in — agent.prompt's way, or a
+	// person's — arrives whole: without it each line break is an Enter
+	// and the message is sent a line at a time.
+	h.printf("\x1b[?2004h")
+	defer h.printf("\x1b[?2004l")
 	h.printf("\x1b[2m%s · Chat over %s%s\x1b[0m\n", sanitize(label), o.Backend, sanitize(prog))
 	h.status(pane.StatusWorking, "", "starting")
 
@@ -746,6 +753,11 @@ func (h *host) typed(ctx context.Context, text string) {
 				h.printf("\x1b[2m› %s (queued%s)\x1b[0m\n", sanitize(text), sanitize(why))
 			}
 			return
+		} else if pe := (*proto.Error)(nil); errors.As(err, &pe) && pe.Code == proto.ErrQueueFull {
+			// Refused, not unreachable: sending it straight to the agent
+			// would go round the limit.
+			h.printf("\x1b[31m› %s (not sent: %s)\x1b[0m\n", sanitize(firstLine(text)), sanitize(pe.Message))
+			return
 		}
 	}
 	if text == "" {
@@ -756,14 +768,56 @@ func (h *host) typed(ctx context.Context, text string) {
 
 // keys takes what the terminal sent; true means the person left.
 func (h *host) keys(ctx context.Context, b []byte) bool {
+	if len(h.held) > 0 {
+		b = append(h.held, b...)
+		h.held = nil
+	}
 	for len(b) > 0 {
+		if h.pasting {
+			// A paste comes in as many reads as it takes (the emulator
+			// writes its start, its text and its end apart): all of it is
+			// text until the end, line breaks included.
+			s := string(b)
+			end := strings.Index(s, pasteEnd)
+			if end < 0 {
+				keep := partialSuffix(s, pasteEnd)
+				h.held = []byte(s[len(s)-keep:])
+				if s = s[:len(s)-keep]; s != "" {
+					h.key(ctx, key{name: "paste", text: s})
+				}
+				return false
+			}
+			h.pasting = false
+			if end > 0 {
+				h.key(ctx, key{name: "paste", text: s[:end]})
+			}
+			b = b[end+len(pasteEnd):]
+			continue
+		}
 		k, n := nextKey(b)
 		b = b[n:]
+		if k.open {
+			h.pasting = true
+		}
+		if k.name == "paste" && k.text == "" {
+			continue
+		}
 		if h.key(ctx, k) {
 			return true
 		}
 	}
 	return false
+}
+
+// partialSuffix is how much of s's end could be the start of marker,
+// cut off by the read: kept for the next one.
+func partialSuffix(s, marker string) int {
+	for n := min(len(marker)-1, len(s)); n > 0; n-- {
+		if strings.HasSuffix(s, marker[:n]) {
+			return n
+		}
+	}
+	return 0
 }
 
 func (h *host) key(ctx context.Context, k key) bool {
@@ -970,17 +1024,19 @@ func firstLine(s string) string {
 type key struct {
 	name string // escape, enter, backspace, ctrl+c, ctrl+d, ctrl+u, paste; "" for text
 	text string
+	open bool // a paste whose end has not come yet
 }
 
+const pasteStart, pasteEnd = "\x1b[200~", "\x1b[201~"
+
 func nextKey(b []byte) (key, int) {
-	const pasteStart, pasteEnd = "\x1b[200~", "\x1b[201~"
 	s := string(b)
 	switch {
 	case strings.HasPrefix(s, pasteStart):
 		rest := s[len(pasteStart):]
 		end := strings.Index(rest, pasteEnd)
 		if end < 0 {
-			return key{name: "paste", text: rest}, len(s)
+			return key{name: "paste", open: true}, len(pasteStart) // the rest is read as the paste's (keys)
 		}
 		return key{name: "paste", text: rest[:end]}, len(pasteStart) + end + len(pasteEnd)
 	case strings.HasPrefix(s, "\x1b[") || strings.HasPrefix(s, "\x1bO"):

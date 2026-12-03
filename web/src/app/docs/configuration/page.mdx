@@ -133,6 +133,7 @@ warm = []                    # agents to keep one spare of, started where the la
 permission = "ask"     # what a new Chat session may do unasked: ask, accept_edits, auto or full
 follow_up = "queue"    # ⏎ while the agent works: queue (for when the turn ends) or steer; ⌘⏎ does the other
 no_checkpoints = false # true stops saving the worktree before each turn (Restore files, Edit and Fork from here)
+queue_max = 10         # messages a chat holds while its agent works; one more is refused until there is room
 
 [agents.opens_as]  # how a new session of each agent opens in Conch.app: "chat" or "terminal" (the default)
 # claude = "chat"
