@@ -168,9 +168,14 @@ final class AgentChatSession: ObservableObject {
         Task { try? await c.chatCall("chat.unsubscribe", P(id: pane)) }
     }
 
+    /// A message sent counts as a turn before the server says it works (⌘⇧J waits for it).
+    private(set) var turn = ChatTurnWatch()
+    var inTurn: Bool { turn.inTurn(stateBusy: state.busy, now: Date()) }
+
     func apply(_ b: ChatBatch) {
         let waitingBefore = t.waiting.first?.id
         guard t.apply(b) else { return }
+        turn.saw(busy: t.state.busy)
         objectWillChange.send()
         restoreDraft()
         marks = t.switched ? chatAgentMarks(t.list, current: t.state.agent) : [:]
@@ -318,6 +323,7 @@ final class AgentChatSession: ObservableObject {
         draft = ""
         files = []
         sends += 1
+        turn.sent(at: Date())
         note = d.note ?? ""
         struct P: Encodable { var id: String; var text: String; var files: [String]?; var dispatch: String; var by: String }
         guard let c = conn else { return }
@@ -330,6 +336,7 @@ final class AgentChatSession: ObservableObject {
                     note = "Queued" + ((r.why ?? "").isEmpty ? "" : ": " + (r.why ?? ""))
                 }
             } catch {
+                turn.failed()
                 draft = text // not lost
                 files = sent
                 note = "Not sent: \(error)"
@@ -729,12 +736,41 @@ extension Store {
         flipChat(f)
     }
 
+    /// The chat or the agent's own terminal (ChatTerminalStep): a Terminal
+    /// session flips; a Chat session goes on in the agent's terminal in the
+    /// same place — conch chat's log was all its terminal showed, which is
+    /// not where anybody switching to the terminal means to go.
     func flipChat(_ k: String) {
-        if pane(k)?.chat == true {
-            if chatTerminals.contains(k) { chatTerminals.remove(k) } else { chatTerminals.insert(k) }
-        } else {
+        let st = agentChats[k]?.state
+        let step = chatTerminalStep(chatSession: pane(k)?.chat == true, showingLog: chatTerminals.contains(k),
+                                    busy: agentChats[k]?.inTurn ?? false, hasSession: !(st?.session ?? "").isEmpty)
+        switch step {
+        case .flip:
             if chatsShown.contains(k) { chatsShown.remove(k) } else { chatsShown.insert(k) }
+        case .leaveLog:
+            chatTerminals.remove(k)
+        case .continueInTerminal:
+            terminalAfterTurn.remove(k)
+            continueOtherKind(k, inPlace: true)
+        case .afterTurn:
+            if terminalAfterTurn.contains(k) {
+                terminalAfterTurn.remove(k)
+                say("It stays a chat")
+            } else {
+                terminalAfterTurn.insert(k)
+                say("It goes on in \(agentTitle(st?.agent ?? "the agent"))'s terminal when this turn ends. ⌘⇧J again to stay a chat.")
+            }
+        case .noSessionYet:
+            say("It has not said which conversation it is in yet; try again once it has answered", .err)
         }
+    }
+
+    /// A chat whose switch to its terminal waited for its turn: the turn
+    /// has ended (chat.batch with it no longer busy).
+    func chatTurnEnded(_ k: String) {
+        guard terminalAfterTurn.contains(k), let chat = agentChats[k], !chat.inTurn else { return }
+        terminalAfterTurn.remove(k)
+        continueOtherKind(k, inPlace: true)
     }
 
     /// Whether pane k draws its chat rather than its terminal: a Chat
@@ -757,6 +793,7 @@ extension Store {
     func chatBatch(_ machine: String, _ data: Data) {
         guard let b = try? chatDecoder().decode(ChatBatch.self, from: data) else { return }
         agentChats[key(machine, b.id)]?.apply(b)
+        chatTurnEnded(key(machine, b.id))
     }
 
     /// A machine connected again: each of its chats asks for what changed.
@@ -2987,7 +3024,9 @@ extension Store {
     /// session/load — opened the other way in a new pane, which takes the
     /// old one's place; the old one is closed, so two programs never write
     /// one conversation.
-    func continueOtherKind(_ k: String) {
+    /// inPlace: the new pane takes the old one's place in its tab, as ⌘⇧J
+    /// does; otherwise it opens in front, as the menu's Continue does.
+    func continueOtherKind(_ k: String, inPlace: Bool = false) {
         let (m, id) = unkey(k)
         guard let c = conns[m], let p = pane(k) else { return }
         let toChat = p.chat != true
@@ -3012,7 +3051,12 @@ extension Store {
                 }
                 snapshots[m, default: Snapshot()].upsert(n)
                 joinWorkspace(machine: m, pane: n)
-                layout.open(key(m, n.id))
+                if inPlace, layout.tab(showing: k) != nil {
+                    layout.replace(k, with: key(m, n.id))
+                    terminalHasKeyboard = !toChat
+                } else {
+                    layout.open(key(m, n.id))
+                }
                 try? await c.call("pane.close", PaneRefParams(id: id))
                 say(toChat ? "Continued as a chat" : "Continued in its terminal")
             } catch {
