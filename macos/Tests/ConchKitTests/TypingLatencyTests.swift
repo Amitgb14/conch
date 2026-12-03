@@ -153,3 +153,49 @@ private func steps(_ key: String, from t0: Int64, pane: String = "p1", server: B
     #expect(d.count == 0 && d.stats == nil)
     #expect(KeyDelays(capacity: 0).capacity == 1)
 }
+
+@Test func latencyBreakdownForTheDirectLink() {
+    let samples = [LatencySample(key: "a", typed: 10_000, shown: 11_000)]
+    let steps: [LatencyStep] = [
+        LatencyStep(t: 10_100, at: "link.in", b: "a"),
+        LatencyStep(t: 10_300, at: "pane.typed", b: "a", pane: "p1"),
+        LatencyStep(t: 10_350, at: "pane.write", b: "a", pane: "p1"),
+        LatencyStep(t: 10_360, at: "pane.read", b: "a", pane: "p1"),
+        LatencyStep(t: 10_400, at: "pane.raw", b: "a", pane: "p1"),
+        LatencyStep(t: 10_600, at: "link.out", b: "a"),
+        LatencyStep(t: 10_700, at: "link.fed", b: "a"),
+    ]
+    let b = latencyBreakdown(samples, steps, pane: "p1", link: true)
+    #expect(b.map(\.0.name) == latencyLinkStages.map(\.name))
+    #expect(abs(b.reduce(0.0) { $0 + $1.1.p50 } - 1.0) < 1e-9)
+    // Without the server's steps: its part whole.
+    let short = latencyBreakdown(samples, steps.filter { $0.pane == nil }, pane: "p1", link: true)
+    #expect(short.map(\.0.name) == ["Ghostty → app (IO thread callback)", "app → server → app",
+                                      "Ghostty parse (process_output)", "seen"])
+    #expect(short[1].1.p50 == 0.5)
+}
+
+@Test func latencyReportWithTheLink() {
+    let d = [LatencySample(key: "a", typed: 0, shown: 1000)]
+    let l = [LatencySample(key: "a", typed: 0, shown: 1500)]
+    let r = latencyReport(direct: d, conch: [], breakdown: [], link: l)
+    #expect(r.contains("Through conch, direct (no attach): p50 1.50"))
+    #expect(r.contains("direct adds: p50 0.50"))
+    #expect(!latencyReport(direct: d, conch: [], breakdown: []).contains("direct"))
+}
+
+@Test func latencyTraceWriterLines() throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    #expect(LatencyTraceWriter(path: dir.appendingPathComponent("x.txt").path) == nil)
+    let path = dir.appendingPathComponent("t" + latencyTraceSuffix).path
+    let w = try #require(LatencyTraceWriter(path: path))
+    w.mark("link.in", Data("q".utf8))
+    w.mark("link.out", Data(String(repeating: "z", count: 100).utf8))
+    w.close()
+    let steps = parseLatencyTrace(try String(contentsOfFile: path, encoding: .utf8))
+    #expect(steps.count == 2)
+    #expect(steps[0].at == "link.in" && steps[0].b == "q" && steps[0].n == 1)
+    #expect(steps[1].n == 100 && steps[1].b?.count == 32)
+}

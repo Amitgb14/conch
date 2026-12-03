@@ -1,0 +1,452 @@
+diff --git a/include/ghostty.h b/include/ghostty.h
+index 9a12b9c..baea7f7 100644
+--- a/include/ghostty.h
++++ b/include/ghostty.h
+@@ -518,6 +518,8 @@ typedef struct {
+   const char* initial_input;
+   bool wait_after_command;
+   ghostty_surface_context_e context;
++  void (*manual_write)(void*, const char*, uintptr_t);
++  void (*manual_resize)(void*, uint16_t, uint16_t, uint32_t, uint32_t);
+ } ghostty_surface_config_s;
+ 
+ typedef struct {
+@@ -1184,6 +1186,7 @@ GHOSTTY_API ghostty_surface_config_s ghostty_surface_inherited_config(ghostty_su
+ GHOSTTY_API void ghostty_surface_update_config(ghostty_surface_t, ghostty_config_t);
+ GHOSTTY_API bool ghostty_surface_needs_confirm_quit(ghostty_surface_t);
+ GHOSTTY_API bool ghostty_surface_process_exited(ghostty_surface_t);
++GHOSTTY_API void ghostty_surface_process_output(ghostty_surface_t, const char*, uintptr_t);
+ GHOSTTY_API void ghostty_surface_refresh(ghostty_surface_t);
+ GHOSTTY_API void ghostty_surface_draw(ghostty_surface_t);
+ GHOSTTY_API void ghostty_surface_set_content_scale(ghostty_surface_t, double, double);
+diff --git a/src/Surface.zig b/src/Surface.zig
+index 369bb23..4aa6cec 100644
+--- a/src/Surface.zig
++++ b/src/Surface.zig
+@@ -684,8 +684,13 @@ pub fn init(
+             break :termio_env env;
+         };
+ 
+-        // Initialize our IO backend
+-        var io_exec = try termio.Exec.init(alloc, .{
++        // Initialize our IO backend: an embedder that feeds the output
++        // itself (termio.Manual) runs no command.
++        const manual: ?termio.Manual.Config = if (@hasDecl(apprt.runtime.Surface, "manualIO"))
++            rt_surface.manualIO()
++        else
++            null;
++        var io_exec = if (manual != null) null else try termio.Exec.init(alloc, .{
+             .command = command,
+             .env = env,
+             .env_override = config.env,
+@@ -698,7 +703,7 @@ pub fn init(
+             .rt_pre_exec_info = .init(config),
+             .rt_post_fork_info = .init(config),
+         });
+-        errdefer io_exec.deinit();
++        errdefer if (io_exec) |*e| e.deinit();
+ 
+         // Initialize our IO mailbox
+         var io_mailbox = try termio.Mailbox.initSPSC(alloc);
+@@ -712,7 +717,7 @@ pub fn init(
+             .size = size,
+             .full_config = config,
+             .config = io_config,
+-            .backend = .{ .exec = io_exec },
++            .backend = if (manual) |m| .{ .manual = termio.Manual.init(m) } else .{ .exec = io_exec.? },
+             .mailbox = io_mailbox,
+             .renderer_state = &self.renderer_state,
+             .renderer_wakeup = render_thread.wakeup,
+@@ -1386,6 +1391,7 @@ fn childExitedAbnormally(
+     // Build up our command for the error message
+     const command = try std.mem.join(alloc, " ", switch (self.io.backend) {
+         .exec => |*exec| exec.subprocess.args,
++        .manual => &.{},
+     });
+     const runtime_str = try alloc.print("{d} ms", .{info.runtime_ms});
+ 
+diff --git a/src/apprt/embedded.zig b/src/apprt/embedded.zig
+index 697f0a7..ac87438 100644
+--- a/src/apprt/embedded.zig
++++ b/src/apprt/embedded.zig
+@@ -18,6 +18,7 @@ const renderer = @import("../renderer.zig");
+ const terminal = @import("../terminal/main.zig");
+ const CoreApp = @import("../App.zig");
+ const CoreInspector = @import("../inspector/main.zig").Inspector;
++const termio = @import("../termio.zig");
+ const CoreSurface = @import("../Surface.zig");
+ const configpkg = @import("../config.zig");
+ const Config = configpkg.Config;
+@@ -448,6 +449,8 @@ pub const Surface = struct {
+     app: *App,
+     platform: Platform,
+     userdata: ?*anyopaque = null,
++    /// Set when the embedder feeds the output itself (termio.Manual).
++    manual: ?termio.Manual.Config = null,
+     core_surface: CoreSurface,
+     content_scale: apprt.ContentScale,
+     size: apprt.SurfaceSize,
+@@ -499,6 +502,15 @@ pub const Surface = struct {
+ 
+         /// Context for the new surface
+         context: apprt.surface.NewSurfaceContext = .window,
++
++        /// When set, the surface runs no command: the embedder feeds it
++        /// the program's output with ghostty_surface_process_output, and
++        /// this is called with what the terminal writes to the program.
++        /// The command, environment and working directory are ignored.
++        manual_write: ?termio.Manual.WriteFn = null,
++
++        /// With manual_write: called when the terminal's size changes.
++        manual_resize: ?termio.Manual.ResizeFn = null,
+     };
+ 
+     pub fn init(self: *Surface, app: *App, opts: Options) !void {
+@@ -513,6 +525,11 @@ pub const Surface = struct {
+             },
+             .size = .{ .width = 800, .height = 600 },
+             .cursor_pos = .{ .x = -1, .y = -1 },
++            .manual = if (opts.manual_write) |w| .{
++                .userdata = opts.userdata,
++                .write = w,
++                .resize = opts.manual_resize,
++            } else null,
+         };
+ 
+         // Add ourselves to the list of surfaces on the app.
+@@ -631,6 +648,12 @@ pub const Surface = struct {
+         }
+     }
+ 
++    /// The manual backend's callbacks, when the embedder asked for one
++    /// (CoreSurface.init looks for this).
++    pub fn manualIO(self: *const Surface) ?termio.Manual.Config {
++        return self.manual;
++    }
++
+     pub fn deinit(self: *Surface) void {
+         // Shut down our inspector
+         self.freeInspector();
+@@ -1899,6 +1922,14 @@ pub const CAPI = struct {
+         return surface.core_surface.child_exited;
+     }
+ 
++    /// Feeds a manual surface (manual_write set) the program's output, as
++    /// a pty read would. Safe from any thread while the surface lives;
++    /// ignored for a surface that runs its own command.
++    export fn ghostty_surface_process_output(surface: *Surface, ptr: [*]const u8, len: usize) void {
++        if (surface.manual == null or len == 0) return;
++        surface.core_surface.io.processOutput(ptr[0..len]);
++    }
++
+     /// Returns true if the surface has a selection.
+     export fn ghostty_surface_has_selection(surface: *Surface) bool {
+         return surface.core_surface.hasSelection();
+diff --git a/src/termio.zig b/src/termio.zig
+index b168851..03e8817 100644
+--- a/src/termio.zig
++++ b/src/termio.zig
+@@ -23,6 +23,7 @@ const message = @import("termio/message.zig");
+ pub const backend = @import("termio/backend.zig");
+ pub const mailbox = @import("termio/mailbox.zig");
+ pub const Exec = @import("termio/Exec.zig");
++pub const Manual = @import("termio/Manual.zig");
+ pub const Options = @import("termio/Options.zig");
+ pub const Termio = @import("termio/Termio.zig");
+ pub const Thread = @import("termio/Thread.zig");
+diff --git a/src/termio/Manual.zig b/src/termio/Manual.zig
+new file mode 100644
+index 0000000..b168c67
+--- /dev/null
++++ b/src/termio/Manual.zig
+@@ -0,0 +1,177 @@
++//! Manual is a termio backend with no process of its own. The embedder
++//! owns the program (a pty somewhere else, often on another machine) and
++//! feeds the surface what that program wrote, through
++//! ghostty_surface_process_output; whatever the terminal would write to
++//! the program — encoded keys, pastes, replies to queries, focus and mouse
++//! reports — is handed to the embedder's write callback instead of a pty.
++//! A resize is handed to its resize callback, for the embedder to pass on.
++//!
++//! This is how a multiplexer's client can embed the terminal directly,
++//! rather than running a helper process in a pty for the surface to read.
++const Manual = @This();
++
++const std = @import("std");
++const Allocator = std.mem.Allocator;
++const renderer = @import("../renderer.zig");
++const terminal = @import("../terminal/main.zig");
++const termio = @import("../termio.zig");
++const ProcessInfo = @import("../pty.zig").ProcessInfo;
++
++/// Called with bytes for the program. On the IO thread: the embedder
++/// must not block and must be safe to call from any thread.
++pub const WriteFn = *const fn (?*anyopaque, [*]const u8, usize) callconv(.c) void;
++
++/// Called with the terminal's new size: columns, rows, width and height
++/// in pixels.
++pub const ResizeFn = *const fn (?*anyopaque, u16, u16, u32, u32) callconv(.c) void;
++
++pub const Config = struct {
++    userdata: ?*anyopaque = null,
++    write: WriteFn,
++    resize: ?ResizeFn = null,
++};
++
++config: Config,
++
++pub fn init(config: Config) Manual {
++    return .{ .config = config };
++}
++
++pub fn deinit(self: *Manual) void {
++    _ = self;
++}
++
++pub fn initTerminal(self: *Manual, term: *terminal.Terminal) void {
++    // The embedder learns the first size here, as a pty would be made at it.
++    self.resize(.{
++        .columns = term.cols,
++        .rows = term.rows,
++    }, .{
++        .width = term.width_px,
++        .height = term.height_px,
++    }) catch {};
++}
++
++pub fn threadEnter(
++    self: *Manual,
++    alloc: Allocator,
++    io: *termio.Termio,
++    td: *termio.Termio.ThreadData,
++) !void {
++    _ = self;
++    _ = alloc;
++    _ = io;
++    td.backend = .{ .manual = .{} };
++}
++
++pub fn threadExit(self: *Manual, td: *termio.Termio.ThreadData) void {
++    _ = self;
++    _ = td;
++}
++
++pub fn focusGained(
++    self: *Manual,
++    td: *termio.Termio.ThreadData,
++    focused: bool,
++) !void {
++    _ = self;
++    _ = td;
++    _ = focused;
++}
++
++pub fn resize(
++    self: *Manual,
++    grid_size: renderer.GridSize,
++    screen_size: renderer.ScreenSize,
++) !void {
++    const f = self.config.resize orelse return;
++    f(
++        self.config.userdata,
++        @intCast(@min(grid_size.columns, std.math.maxInt(u16))),
++        @intCast(@min(grid_size.rows, std.math.maxInt(u16))),
++        screen_size.width,
++        screen_size.height,
++    );
++}
++
++pub fn queueWrite(
++    self: *Manual,
++    alloc: Allocator,
++    td: *termio.Termio.ThreadData,
++    data: []const u8,
++    linefeed: bool,
++) !void {
++    _ = td;
++    if (data.len == 0) return;
++    if (!linefeed) {
++        self.config.write(self.config.userdata, data.ptr, data.len);
++        return;
++    }
++    // As a pty in linefeed mode would: \r becomes \r\n.
++    var n: usize = data.len;
++    for (data) |ch| if (ch == '\r') {
++        n += 1;
++    };
++    const buf = try alloc.alloc(u8, n);
++    defer alloc.free(buf);
++    var i: usize = 0;
++    for (data) |ch| {
++        buf[i] = ch;
++        i += 1;
++        if (ch == '\r') {
++            buf[i] = '\n';
++            i += 1;
++        }
++    }
++    self.config.write(self.config.userdata, buf.ptr, buf.len);
++}
++
++pub fn childExitedAbnormally(
++    self: *Manual,
++    gpa: Allocator,
++    t: *terminal.Terminal,
++    exit_code: u32,
++    runtime_ms: u64,
++) !void {
++    _ = self;
++    _ = gpa;
++    _ = t;
++    _ = exit_code;
++    _ = runtime_ms;
++}
++
++/// There is no process here to ask about.
++pub fn getProcessInfo(self: *Manual, comptime info: ProcessInfo) ?ProcessInfo.Type(info) {
++    _ = self;
++    return null;
++}
++
++pub const ThreadData = struct {
++    pub fn deinit(self: *ThreadData, alloc: Allocator) void {
++        _ = self;
++        _ = alloc;
++    }
++};
++
++test "manual: write with and without linefeed" {
++    const testing = std.testing;
++    const Rec = struct {
++        var got: [64]u8 = undefined;
++        var len: usize = 0;
++        fn write(_: ?*anyopaque, p: [*]const u8, n: usize) callconv(.c) void {
++            @memcpy(got[len .. len + n], p[0..n]);
++            len += n;
++        }
++    };
++    var m = Manual.init(.{ .write = Rec.write });
++    var td: termio.Termio.ThreadData = undefined;
++    td.backend = .{ .manual = .{} };
++    try m.queueWrite(testing.allocator, &td, "a\rb", false);
++    try testing.expectEqualStrings("a\rb", Rec.got[0..Rec.len]);
++    Rec.len = 0;
++    try m.queueWrite(testing.allocator, &td, "a\rb\r", true);
++    try testing.expectEqualStrings("a\r\nb\r\n", Rec.got[0..Rec.len]);
++    Rec.len = 0;
++    try m.queueWrite(testing.allocator, &td, "", true);
++    try testing.expectEqual(@as(usize, 0), Rec.len);
++}
+diff --git a/src/termio/backend.zig b/src/termio/backend.zig
+index c29009a..75fc7d0 100644
+--- a/src/termio/backend.zig
++++ b/src/termio/backend.zig
+@@ -11,28 +11,34 @@ const ProcessInfo = @import("../pty.zig").ProcessInfo;
+ const WRITE_REQ_PREALLOC = std.math.pow(usize, 2, 5);
+ 
+ /// The kinds of backends.
+-pub const Kind = enum { exec };
++pub const Kind = enum { exec, manual };
+ 
+ /// Configuration for the various backend types.
+ pub const Config = union(Kind) {
+     /// Exec uses posix exec to run a command with a pty.
+     exec: termio.Exec.Config,
++
++    /// Manual has no process: the embedder feeds output and takes input.
++    manual: termio.Manual.Config,
+ };
+ 
+ /// Backend implementations. A backend is responsible for owning the pty
+ /// behavior and providing read/write capabilities.
+ pub const Backend = union(Kind) {
+     exec: termio.Exec,
++    manual: termio.Manual,
+ 
+     pub fn deinit(self: *Backend) void {
+         switch (self.*) {
+             .exec => |*exec| exec.deinit(),
++            .manual => |*manual| manual.deinit(),
+         }
+     }
+ 
+     pub fn initTerminal(self: *Backend, t: *terminal.Terminal) void {
+         switch (self.*) {
+             .exec => |*exec| exec.initTerminal(t),
++            .manual => |*manual| manual.initTerminal(t),
+         }
+     }
+ 
+@@ -44,12 +50,14 @@ pub const Backend = union(Kind) {
+     ) !void {
+         switch (self.*) {
+             .exec => |*exec| try exec.threadEnter(alloc, io, td),
++            .manual => |*manual| try manual.threadEnter(alloc, io, td),
+         }
+     }
+ 
+     pub fn threadExit(self: *Backend, td: *termio.Termio.ThreadData) void {
+         switch (self.*) {
+             .exec => |*exec| exec.threadExit(td),
++            .manual => |*manual| manual.threadExit(td),
+         }
+     }
+ 
+@@ -60,6 +68,7 @@ pub const Backend = union(Kind) {
+     ) !void {
+         switch (self.*) {
+             .exec => |*exec| try exec.focusGained(td, focused),
++            .manual => |*manual| try manual.focusGained(td, focused),
+         }
+     }
+ 
+@@ -70,6 +79,7 @@ pub const Backend = union(Kind) {
+     ) !void {
+         switch (self.*) {
+             .exec => |*exec| try exec.resize(grid_size, screen_size),
++            .manual => |*manual| try manual.resize(grid_size, screen_size),
+         }
+     }
+ 
+@@ -82,6 +92,7 @@ pub const Backend = union(Kind) {
+     ) !void {
+         switch (self.*) {
+             .exec => |*exec| try exec.queueWrite(alloc, td, data, linefeed),
++            .manual => |*manual| try manual.queueWrite(alloc, td, data, linefeed),
+         }
+     }
+ 
+@@ -99,6 +110,12 @@ pub const Backend = union(Kind) {
+                 exit_code,
+                 runtime_ms,
+             ),
++            .manual => |*manual| try manual.childExitedAbnormally(
++                gpa,
++                t,
++                exit_code,
++                runtime_ms,
++            ),
+         }
+     }
+ 
+@@ -108,6 +125,7 @@ pub const Backend = union(Kind) {
+     pub fn getProcessInfo(self: *Backend, comptime info: ProcessInfo) ?ProcessInfo.Type(info) {
+         return switch (self.*) {
+             .exec => |*exec| exec.getProcessInfo(info),
++            .manual => |*manual| manual.getProcessInfo(info),
+         };
+     }
+ };
+@@ -115,10 +133,12 @@ pub const Backend = union(Kind) {
+ /// Termio thread data. See termio.ThreadData for docs.
+ pub const ThreadData = union(Kind) {
+     exec: termio.Exec.ThreadData,
++    manual: termio.Manual.ThreadData,
+ 
+     pub fn deinit(self: *ThreadData, alloc: Allocator) void {
+         switch (self.*) {
+             .exec => |*exec| exec.deinit(alloc),
++            .manual => |*manual| manual.deinit(alloc),
+         }
+     }
+ 

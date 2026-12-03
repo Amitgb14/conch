@@ -123,6 +123,19 @@ public let latencyStages: [LatencyStage] = [
     LatencyStage(name: "Ghostty pty, parse, seen", from: "attach.wrote", to: "shown"),
 ]
 
+/// The direct path's parts (a pane fed straight into Ghostty, no `conch
+/// attach`): the link's steps are written by the app itself.
+public let latencyLinkStages: [LatencyStage] = [
+    LatencyStage(name: "Ghostty → app (IO thread callback)", from: "key", to: "link.in"),
+    LatencyStage(name: "app → server (socket, JSON)", from: "link.in", to: "pane.typed"),
+    LatencyStage(name: "server → pty (input pipe)", from: "pane.typed", to: "pane.write"),
+    LatencyStage(name: "pty echo", from: "pane.write", to: "pane.read"),
+    LatencyStage(name: "conch's emulator", from: "pane.read", to: "pane.raw"),
+    LatencyStage(name: "server → app (socket, JSON)", from: "pane.raw", to: "link.out"),
+    LatencyStage(name: "Ghostty parse (process_output)", from: "link.out", to: "link.fed"),
+    LatencyStage(name: "seen", from: "link.fed", to: "shown"),
+]
+
 /// What stands in for the server's steps when it wrote none (a server
 /// from before the measurement): its part, whole.
 public let latencyServerWhole = LatencyStage(name: "attach → server → attach", from: "attach.in", to: "attach.out")
@@ -147,10 +160,18 @@ public func latencySteps(_ samples: [LatencySample], _ steps: [LatencyStep], pan
 /// Each stage's figures, for the stages every shown key passed both ends
 /// of; the server's part whole when its steps are missing. A stage some
 /// keys lack (a step lost) is figured from those that have it.
-public func latencyBreakdown(_ samples: [LatencySample], _ steps: [LatencyStep], pane: String) -> [(LatencyStage, LatencyStats)] {
+public func latencyBreakdown(_ samples: [LatencySample], _ steps: [LatencyStep], pane: String,
+                             link: Bool = false) -> [(LatencyStage, LatencyStats)] {
     let at = latencySteps(samples, steps, pane: pane).filter { $0["shown"] != nil }
     let server = at.contains { $0["pane.typed"] != nil }
-    let stages = server ? latencyStages : [latencyStages[0], latencyServerWhole, latencyStages[6], latencyStages[7]]
+    let stages: [LatencyStage]
+    if link {
+        stages = server ? latencyLinkStages
+            : [latencyLinkStages[0], LatencyStage(name: "app → server → app", from: "link.in", to: "link.out"),
+               latencyLinkStages[6], latencyLinkStages[7]]
+    } else {
+        stages = server ? latencyStages : [latencyStages[0], latencyServerWhole, latencyStages[6], latencyStages[7]]
+    }
     return stages.compactMap { st in
         let ms = at.compactMap { a -> Double? in
             guard let f = a[st.from], let t = a[st.to], t >= f else { return nil }
@@ -162,6 +183,7 @@ public func latencyBreakdown(_ samples: [LatencySample], _ steps: [LatencyStep],
 
 /// The figures as text, for the clipboard or an issue.
 public func latencyReport(direct: [LatencySample], conch: [LatencySample], breakdown: [(LatencyStage, LatencyStats)],
+                          link: [LatencySample] = [], linkBreakdown: [(LatencyStage, LatencyStats)] = [],
                           typing: LatencyStats? = nil, note: String? = nil) -> String {
     func f(_ x: Double) -> String { String(format: "%.2f", x) }
     func row(_ name: String, _ s: LatencyStats?) -> String {
@@ -174,12 +196,22 @@ public func latencyReport(direct: [LatencySample], conch: [LatencySample], break
     if let d, let c {
         out.append("conch adds: p50 \(f(c.p50 - d.p50)) · p95 \(f(c.p95 - d.p95)) ms")
     }
+    let l = LatencyStats(link.compactMap(\.ms))
+    if !link.isEmpty {
+        out.append(row("Through conch, direct (no attach)", l))
+        if let d, let l { out.append("direct adds: p50 \(f(l.p50 - d.p50)) · p95 \(f(l.p95 - d.p95)) ms") }
+    }
     let lostD = direct.filter { $0.shown == nil }.count, lostC = conch.filter { $0.shown == nil }.count
     if lostD + lostC > 0 { out.append("never shown: \(lostD) alone, \(lostC) through conch") }
     if !breakdown.isEmpty {
         out.append("")
         out.append("Through conch, step by step (p50 · p95 ms):")
         for (st, s) in breakdown { out.append("  \(st.name): \(f(s.p50)) · \(f(s.p95))") }
+    }
+    if !linkBreakdown.isEmpty {
+        out.append("")
+        out.append("Direct, step by step (p50 · p95 ms):")
+        for (st, s) in linkBreakdown { out.append("  \(st.name): \(f(s.p50)) · \(f(s.p95))") }
     }
     if let typing {
         out.append("")
@@ -231,5 +263,42 @@ public final class KeyDelays {
     public func reset() {
         ring = []
         next = 0
+    }
+}
+
+/// Writes steps to a trace file, as internal/latency does in Go: one JSON
+/// line each, appended whole, from any thread.
+public final class LatencyTraceWriter: @unchecked Sendable {
+    private let handle: FileHandle
+    private let lock = NSLock()
+
+    /// nil unless path is a trace file that can be opened.
+    public init?(path: String) {
+        guard path.hasSuffix(latencyTraceSuffix) else { return nil }
+        if !FileManager.default.fileExists(atPath: path) {
+            FileManager.default.createFile(atPath: path, contents: nil, attributes: [.posixPermissions: 0o600])
+        }
+        guard let h = FileHandle(forWritingAtPath: path) else { return nil }
+        h.seekToEndOfFile()
+        handle = h
+    }
+
+    public func mark(_ at: String, _ bytes: UnsafeRawBufferPointer) {
+        struct Line: Encodable { var t: Int64; var at: String; var n: Int; var b: String }
+        let head = bytes.prefix(32)
+        let l = Line(t: latencyNow(), at: at, n: bytes.count, b: String(decoding: head, as: UTF8.self))
+        guard var data = try? JSONEncoder().encode(l) else { return }
+        data.append(0x0a)
+        lock.lock()
+        defer { lock.unlock() }
+        handle.write(data)
+    }
+
+    public func mark(_ at: String, _ data: Data) { data.withUnsafeBytes { mark(at, $0) } }
+
+    public func close() {
+        lock.lock()
+        defer { lock.unlock() }
+        try? handle.close()
     }
 }

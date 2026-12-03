@@ -219,6 +219,11 @@ final class GhosttyPaneView: NSView {
     /// Fed the program's own output (attach -raw): its history, search and
     /// scrollbar are Ghostty's.
     let raw: Bool
+    #if GHOSTTY_MANUAL
+    /// The server's pane this surface is fed from directly (no command),
+    /// read by Ghostty's IO thread through the manual callbacks.
+    nonisolated let link: DirectLink?
+    #endif
     /// What Ghostty said about its search and its scrollbar.
     var onReport: ((Report) -> Void)?
 
@@ -244,6 +249,15 @@ final class GhosttyPaneView: NSView {
             }
         }
     }
+
+    #if GHOSTTY_MANUAL
+    /// The link of the view a manual callback is for, on Ghostty's IO
+    /// thread: link is set before the surface exists and never changes.
+    nonisolated static func linkFrom(_ ud: UnsafeMutableRawPointer?) -> DirectLink? {
+        guard let ud else { return nil }
+        return Unmanaged<GhosttyPaneView>.fromOpaque(ud).takeUnretainedValue().link
+    }
+    #endif
 
     static func from(_ ud: UnsafeMutableRawPointer?) -> GhosttyPaneView? {
         guard let ud else { return nil }
@@ -282,9 +296,20 @@ final class GhosttyPaneView: NSView {
 
     /// fontSize 0 is the configuration's; the palette's preview gives a
     /// smaller one to show a pane whole.
+    #if GHOSTTY_MANUAL
     @MainActor
-    init(command: String, environment: [String: String], raw: Bool, fontSize: Float) {
+    convenience init(link: DirectLink, fontSize: Float) {
+        self.init(command: "", environment: [:], raw: true, fontSize: fontSize, link: link)
+        link.attach(surface)
+    }
+    #endif
+
+    @MainActor
+    init(command: String, environment: [String: String], raw: Bool, fontSize: Float, link: AnyObject? = nil) {
         self.raw = raw
+        #if GHOSTTY_MANUAL
+        self.link = link as? DirectLink
+        #endif
         super.init(frame: NSRect(x: 0, y: 0, width: 600, height: 400))
         guard let app = GhosttyRuntime.shared.app else { return }
         var cfg = ghostty_surface_config_new()
@@ -294,6 +319,12 @@ final class GhosttyPaneView: NSView {
         cfg.scale_factor = Double(NSScreen.main?.backingScaleFactor ?? 2)
         cfg.font_size = fontSize
         cfg.context = GHOSTTY_SURFACE_CONTEXT_WINDOW
+        #if GHOSTTY_MANUAL
+        if self.link != nil {
+            cfg.manual_write = { ud, p, n in GhosttyPaneView.linkFrom(ud)?.typed(p, UInt(n)) }
+            cfg.manual_resize = { ud, cols, rows, _, _ in GhosttyPaneView.linkFrom(ud)?.resized(cols: cols, rows: rows) }
+        }
+        #endif
         // Keys and values kept alive for the call: Ghostty copies them.
         let keys = environment.keys.map { strdup($0) }
         let values = environment.keys.map { strdup(environment[$0]!) }
@@ -301,7 +332,7 @@ final class GhosttyPaneView: NSView {
         var env = zip(keys, values).map { ghostty_env_var_s(key: $0, value: $1) }
         surface = command.withCString { cmd in
             env.withUnsafeMutableBufferPointer { buf in
-                cfg.command = cmd
+                cfg.command = command.isEmpty ? nil : cmd
                 cfg.env_vars = buf.baseAddress
                 cfg.env_var_count = buf.count
                 return ghostty_surface_new(app, &cfg)
@@ -320,6 +351,9 @@ final class GhosttyPaneView: NSView {
     required init?(coder: NSCoder) { fatalError("not from a nib") }
 
     func free() {
+        #if GHOSTTY_MANUAL
+        link?.close() // nothing is fed into the surface after this
+        #endif
         if let s = surface { ghostty_surface_free(s) }
         surface = nil
     }

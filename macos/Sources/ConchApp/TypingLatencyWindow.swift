@@ -67,6 +67,10 @@ final class LatencyProbe: ObservableObject {
     @Published private(set) var direct: [LatencySample] = []
     @Published private(set) var conch: [LatencySample] = []
     @Published private(set) var breakdown: [(LatencyStage, LatencyStats)] = []
+    /// A pane fed straight into Ghostty, no attach (DirectPane.swift): only
+    /// with a libghostty that has the manual backend.
+    @Published private(set) var link: [LatencySample] = []
+    @Published private(set) var linkBreakdown: [(LatencyStage, LatencyStats)] = []
     @Published private(set) var note: String?
     @Published private(set) var tracePath: String?
     /// The terminals while they are measured: Ghostty alone, and through conch.
@@ -85,7 +89,8 @@ final class LatencyProbe: ObservableObject {
     var running: Bool { task != nil }
 
     var report: String {
-        latencyReport(direct: direct, conch: conch, breakdown: breakdown, typing: KeyDelays.shared.stats, note: note)
+        latencyReport(direct: direct, conch: conch, breakdown: breakdown, link: link, linkBreakdown: linkBreakdown,
+                      typing: KeyDelays.shared.stats, note: note)
     }
 
     func start(then done: ((String) -> Void)? = nil) {
@@ -109,6 +114,8 @@ final class LatencyProbe: ObservableObject {
         direct = []
         conch = []
         breakdown = []
+        link = []
+        linkBreakdown = []
         note = nil
         #if GHOSTTY
         guard GhosttyRuntime.shared.app != nil else {
@@ -173,16 +180,33 @@ final class LatencyProbe: ObservableObject {
         env[latencyTraceEnv] = path
         let through = GhosttyPaneView(command: ([binary, "attach", "-raw", pane.id]).map(shellQuote).joined(separator: " "),
                                       environment: env, raw: true, fontSize: 0)
-        terminals = [alone, through]
+        var views = [alone, through]
+        var linkPane: PaneInfo?
+        #if GHOSTTY_MANUAL
+        // A pane of its own, so its echo never changes what the other two
+        // are watching.
+        if let p = try? await c.call("pane.create", Create(name: "Typing latency probe (direct)", command: latencyProbeCommand,
+                                                          env: ["\(latencyTraceEnv)=\(path)"], no_project: true, cols: 60, rows: 16),
+                                     as: PaneInfo.self),
+           let l = try? DirectLink(socket: conchSocketPath(), pane: p.id, tracePath: path) {
+            linkPane = p
+            let v = GhosttyPaneView(link: l, fontSize: 0)
+            views.append(v)
+            do { try await l.start() } catch { note = "The direct pane would not start: \(error)" }
+        }
+        #endif
+        terminals = views
         func finish() {
-            alone.free()
-            through.free()
+            views.forEach { $0.free() }
             terminals = []
-            Task { try? await c.call("pane.close", PaneRefParams(id: pane.id)) }
+            Task {
+                try? await c.call("pane.close", PaneRefParams(id: pane.id))
+                if let p = linkPane { try? await c.call("pane.close", PaneRefParams(id: p.id)) }
+            }
         }
 
-        phase = .starting("Waiting for both terminals…")
-        for (v, name) in [(alone, "Ghostty alone"), (through, "the conch pane")] {
+        phase = .starting("Waiting for the terminals…")
+        for (v, name) in zip(views, ["Ghostty alone", "the conch pane", "the direct pane"]) {
             guard await waitFor(v, seconds: 10, { $0.contains(latencyProbeReady) }) else {
                 finish()
                 phase = .failed(Task.isCancelled ? "Stopped." : "\(name) never showed the probe ready.")
@@ -198,9 +222,11 @@ final class LatencyProbe: ObservableObject {
             // is doing falls on both alike.
             let a = await press(alone, key)
             let b = await press(through, key)
+            let l = views.count > 2 ? await press(views[2], key) : nil
             if i >= warm {
                 direct.append(a)
                 conch.append(b)
+                if let l { link.append(l) }
                 phase = .running(done: i - warm + 1, of: total)
             }
             // A pause, varied, so no key lands in the same instant of a
@@ -214,6 +240,7 @@ final class LatencyProbe: ObservableObject {
         try? await Task.sleep(nanoseconds: 200_000_000)
         let steps = parseLatencyTrace((try? String(contentsOfFile: path, encoding: .utf8)) ?? "")
         breakdown = latencyBreakdown(conch, steps, pane: pane.id)
+        if let p = linkPane { linkBreakdown = latencyBreakdown(link, steps, pane: p.id, link: true) }
         if !steps.contains(where: { $0.at.hasPrefix("attach.") }) {
             note = "conch attach wrote no steps: the conch this app runs (\(binary)) is from before the measurement, so the conch side is not split."
         } else if !steps.contains(where: { $0.pane == pane.id }) {
@@ -285,10 +312,11 @@ struct TypingLatencyView: View {
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 controls
-                if probe.terminals.count == 2 {
+                if probe.terminals.count >= 2 {
                     HStack(spacing: 12) {
                         terminal("Ghostty alone", probe.terminals[0])
                         terminal("Through conch", probe.terminals[1])
+                        if probe.terminals.count > 2 { terminal("Direct (no attach)", probe.terminals[2]) }
                     }
                 }
                 if !probe.direct.isEmpty || !probe.conch.isEmpty { results }
@@ -366,6 +394,7 @@ struct TypingLatencyView: View {
                 }
                 row("Ghostty alone", d)
                 row("Through conch", c)
+                if !probe.link.isEmpty { row("Direct (no attach)", LatencyStats(probe.link.compactMap(\.ms))) }
                 if let d, let c {
                     GridRow {
                         Text("conch adds").fontWeight(.semibold)
@@ -439,8 +468,15 @@ struct TypingLatencyView: View {
     }
 
     private var stages: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            stageTable("Through conch, step by step", probe.breakdown)
+            if !probe.linkBreakdown.isEmpty { stageTable("Direct, step by step", probe.linkBreakdown) }
+        }
+    }
+
+    private func stageTable(_ title: String, _ rows: [(LatencyStage, LatencyStats)]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Through conch, step by step").font(.headline)
+            Text(title).font(.headline)
             Grid(alignment: .trailing, horizontalSpacing: 18, verticalSpacing: 6) {
                 GridRow {
                     Text("").gridColumnAlignment(.leading)
@@ -448,7 +484,7 @@ struct TypingLatencyView: View {
                     Text("p95").foregroundStyle(.secondary)
                     Text("max").foregroundStyle(.secondary)
                 }
-                ForEach(Array(probe.breakdown.enumerated()), id: \.offset) { _, item in
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, item in
                     GridRow {
                         Text(item.0.name)
                         Text(ms(item.1.p50))

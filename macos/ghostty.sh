@@ -37,6 +37,13 @@ fi
 
 # This Mac's architecture only, a release build, and none of Ghostty's own
 # app, executable or docs.
+# GHOSTTY_MANUAL=1: with the manual backend (ghostty-manual.patch), so a
+# pane can be fed straight from the server — the spike Window → Typing
+# Latency measures as "Direct". Applied once; a clean checkout is untouched.
+if [ -n "${GHOSTTY_MANUAL:-}" ] && ! grep -q ghostty_surface_process_output "$src/include/ghostty.h"; then
+	git -C "$src" apply "$here/ghostty-manual.patch"
+fi
+
 (cd "$src" && zig build -Demit-xcframework=true -Dxcframework-target=native \
 	-Demit-macos-app=false -Demit-exe=false -Demit-docs=false -Doptimize=ReleaseFast)
 

@@ -25,6 +25,12 @@ if withGhostty {
     targets.append(.binaryTarget(name: "GhosttyKit", path: ghosttyKit))
     appDeps.append("GhosttyKit")
     swiftSettings.append(.define("GHOSTTY"))
+    // A libghostty with the manual backend (macos/ghostty-manual.patch) lets
+    // a pane be fed straight from the server, no `conch attach` between.
+    let header = here.appendingPathComponent(ghosttyKit + "/macos-arm64/Headers/ghostty.h")
+    if (try? String(contentsOf: header, encoding: .utf8))?.contains("ghostty_surface_process_output") == true {
+        swiftSettings.append(.define("GHOSTTY_MANUAL"))
+    }
     // What libghostty itself links against on macOS.
     linker += ["c++", "z"].map { .linkedLibrary($0) }
     linker += ["Carbon", "CoreText", "CoreGraphics", "Metal", "MetalKit", "QuartzCore", "IOSurface",
