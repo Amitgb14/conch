@@ -1,0 +1,152 @@
+import Foundation
+
+// Board 19 of the Agent Chat canvas: what an agent publishes and who it
+// asks, as cards in its chat. An artifact it published (claude.ai's
+// artifacts and docs) is a card with its versions, and a message it sent
+// another agent through conch mail is a card with where that ask is and
+// the answer inside. Both are read from the agent's own tool calls: the
+// publish's output names the link, the send's output the message's id.
+
+/// The message a tool call sent through conch mail, by the id its output
+/// begins with: the MCP tool's mail_send, or `conch mail send` run as a
+/// command. nil for anything else, and for a send that was refused.
+public func chatMailID(_ it: ChatItem) -> String? {
+    guard it.kind == "tool", let t = it.tool else { return nil }
+    let name = t.name ?? ""
+    let sends: Bool
+    if name == "mail_send" || name.hasSuffix("__mail_send") {
+        sends = true
+    } else if t.kind == "execute" {
+        let cmd = chatToolLine(it).target
+        sends = cmd.range(of: #"(^|[\s/])conch(\s+-m\s+\S+)?\s+mail\s+send\b"#, options: .regularExpression) != nil
+    } else {
+        sends = false
+    }
+    guard sends, let out = t.output else { return nil }
+    let first = String(out.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")
+    func isID(_ s: Substring) -> Bool { s.count > 1 && s.first == "m" && s.dropFirst().allSatisfy(\.isNumber) }
+    if let w = first.split(separator: " ").first, isID(w) { return String(w) }
+    for lead in ["the reply to ", "no reply to "] where first.hasPrefix(lead) {
+        let rest = first.dropFirst(lead.count)
+        let w = rest.prefix { $0 != ":" && $0 != " " }
+        if isID(w) { return String(w) }
+    }
+    return nil
+}
+
+/// The tools that publish an artifact or a doc, by the end of their name;
+/// reading one is not publishing it.
+private let artifactPublishers = ["publish_files", "publish_version", "edit_version", "create_from_type", "copy_file"]
+
+/// The claude.ai artifact a tool call published, as a one-link list (or
+/// none): Claude Code's own Artifact tool, which says "Created a new
+/// Artifact at URL" or "Updated the Artifact at URL" and names the type it
+/// came from too, and the artifacts and docs servers' publishing tools,
+/// whose reply names it in "url". Reads and lists name artifacts too, and
+/// are not publishing.
+public func chatArtifactLinks(_ it: ChatItem) -> [String] {
+    guard it.kind == "tool", let t = it.tool, let out = t.output, !out.isEmpty else { return [] }
+    let name = t.name ?? ""
+    let link = #"https://claude\.ai/(?:code/)?artifact/[A-Za-z0-9_-]{8,}"#
+    func first(_ pattern: String) -> String? {
+        guard let re = try? NSRegularExpression(pattern: pattern),
+              let m = re.firstMatch(in: out, range: NSRange(out.startIndex..., in: out)),
+              let r = Range(m.range(at: m.numberOfRanges > 1 ? 1 : 0), in: out) else { return nil }
+        return artifactBase(String(out[r]))
+    }
+    if name == "Artifact" {
+        return first(#"^(?:Created a new|Updated the) Artifact at ("# + link + ")").map { [$0] } ?? []
+    }
+    let publishes = (name.hasPrefix("mcp__claude-artifacts__") && artifactPublishers.contains { name.hasSuffix("__" + $0) })
+        || (name.hasPrefix("mcp__claude_ai_Claude_Docs__") && name.hasSuffix("__batch"))
+    guard publishes else { return [] }
+    return (first(#""url"\s*:\s*"("# + link + ")") ?? first(link)).map { [$0] } ?? []
+}
+
+/// One publish of an artifact: the label it was given, or "published".
+public struct ChatArtifactPublish: Equatable, Sendable {
+    public var item: String
+    public var label: String
+    public var at: Date?
+}
+
+/// An artifact a turn published, as one card where its last publish was.
+public struct ChatArtifactCard: Equatable, Sendable {
+    public var url: String
+    public var turn: Int
+    /// The title it was published under, when the call said one.
+    public var title: String?
+    /// Newest first.
+    public var publishes: [ChatArtifactPublish]
+    public var items: [ChatItem]
+    public var id: String { "artifact:\(turn):\(url)" }
+}
+
+/// A string field of a call's JSON input.
+func chatInputField(_ input: String?, _ key: String) -> String? {
+    guard let d = input?.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+          let v = o[key] as? String else { return nil }
+    let s = v.trimmingCharacters(in: .whitespacesAndNewlines)
+    return s.isEmpty ? nil : s
+}
+
+extension ChatArtifactCard {
+    mutating func add(_ it: ChatItem) {
+        let label = chatInputField(it.tool?.input, "label") ?? "published"
+        publishes.insert(ChatArtifactPublish(item: it.id, label: label, at: it.tool?.ended ?? it.tool?.started ?? it.time), at: 0)
+        items.append(it)
+        if let t = chatInputField(it.tool?.input, "title") ?? chatInputField(it.tool?.input, "name") { title = t }
+    }
+}
+
+/// Where an ask sent by conch mail is, for its card: "answered · 1m 12s",
+/// "working", "waiting · codex is working".
+public struct ChatMailTag: Equatable, Sendable {
+    public enum Tone: Sendable, Equatable { case plain, working, done, failed }
+    public var text: String
+    public var tone: Tone
+    public init(text: String, tone: Tone) {
+        self.text = text
+        self.tone = tone
+    }
+}
+
+public func chatMailTag(_ m: Mail) -> ChatMailTag {
+    func with(_ head: String) -> String { (m.why ?? "").isEmpty ? head : head + " · " + (m.why ?? "") }
+    switch m.state {
+    case Mail.replied:
+        if let s = m.sent, let at = m.replies?.first?.at, at >= s {
+            return ChatMailTag(text: "answered · " + chatDuration(at.timeIntervalSince(s)), tone: .done)
+        }
+        return ChatMailTag(text: "answered", tone: .done)
+    case Mail.deliveredState: return ChatMailTag(text: "working", tone: .working)
+    case Mail.held: return ChatMailTag(text: with("waiting"), tone: .plain)
+    case Mail.cancelled: return ChatMailTag(text: "cancelled", tone: .plain)
+    case Mail.undeliverable: return ChatMailTag(text: with("undeliverable"), tone: .failed)
+    default: return ChatMailTag(text: m.state, tone: .plain)
+    }
+}
+
+extension ChatAgents {
+    /// How long the agents have taken altogether, first start to the last
+    /// end (or now, while any runs); nil when none has started.
+    public func took(now: Date = Date()) -> String? {
+        let starts = agents.compactMap { $0.item.tool?.started }
+        guard let first = starts.min() else { return nil }
+        let last = running ? now : (agents.compactMap { $0.item.tool?.ended }.max() ?? first)
+        return chatDuration(last.timeIntervalSince(first))
+    }
+}
+
+extension ChatAgent {
+    /// How long it has taken and how many calls it made: "9s · 1 step".
+    /// A running agent counts to now even when its call says it ended,
+    /// which Claude Code's Task call can before the agent has.
+    public func took(now: Date = Date()) -> String {
+        guard let s = item.tool?.started else { return steps.isEmpty ? "" : "\(steps.count) steps" }
+        let end = running ? now : (item.tool?.ended ?? now)
+        let took = chatDuration(end.timeIntervalSince(s))
+        let n = steps.filter { $0.kind == "tool" }.count
+        return n == 0 ? took : "\(took) · \(n) step\(n == 1 ? "" : "s")"
+    }
+}

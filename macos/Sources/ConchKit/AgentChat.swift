@@ -543,11 +543,10 @@ public struct ChatWork: Equatable, Sendable {
         let starts = tools.compactMap(\.started)
         let ends = tools.compactMap(\.ended)
         let running = items.contains(where: \.running)
-        if let first = starts.min() {
-            let last = running ? now : (ends.max() ?? first)
-            parts.append((running ? "Working for " : "Worked for ") + chatDuration(last.timeIntervalSince(first)))
-        } else {
-            parts.append(running ? "Working" : "Worked")
+        // While it works, for how long; once done the turn's line says how
+        // long, and this one only what was done: "Read 2 files · searched once".
+        if running {
+            parts.append(starts.min().map { "Working for " + chatDuration(now.timeIntervalSince($0)) } ?? "Working")
         }
         func count(_ n: Int, _ one: String, _ many: (Int) -> String) {
             if n > 0 { parts.append(n == 1 ? one : many(n)) }
@@ -561,6 +560,11 @@ public struct ChatWork: Equatable, Sendable {
         count(kinds.filter { !["read", "edit", "execute", "search", "fetch"].contains($0) }.count, "1 other call") { "\($0) other calls" }
         count(items.filter { $0.kind == "subagent" }.count, "ran 1 agent") { "ran \($0) agents" }
         count(items.filter { $0.kind == "reasoning" }.count, "thought once") { "thought \($0) times" }
+        if parts.isEmpty {
+            if let first = starts.min(), let last = ends.max() { return "Worked for " + chatDuration(last.timeIntervalSince(first)) }
+            return "Worked"
+        }
+        if !running, let head = parts.first { parts[0] = head.prefix(1).uppercased() + head.dropFirst() }
         return parts.joined(separator: " · ")
     }
 
@@ -671,6 +675,12 @@ public enum ChatRow: Equatable, Sendable, Identifiable {
     case user(ChatItem)
     case assistant(ChatItem)
     case work(ChatWork)
+    /// A command it ran, as a card of its own (board 18).
+    case command(ChatItem)
+    /// A message it sent another agent through conch mail, and its id (board 19).
+    case mail(ChatItem, String)
+    /// An artifact it published, once a turn (board 19).
+    case artifact(ChatArtifactCard)
     case agents(ChatAgents)
     case diff(ChatItem)
     /// An approval, a question or a proposed plan.
@@ -681,12 +691,16 @@ public enum ChatRow: Equatable, Sendable, Identifiable {
 
     public var id: String {
         switch self {
-        case .user(let i), .assistant(let i), .diff(let i), .ask(let i), .plan(let i), .end(let i), .note(let i):
+        case .user(let i), .assistant(let i), .command(let i), .diff(let i), .ask(let i), .plan(let i), .end(let i), .note(let i):
             return i.id
         case .work(let w):
             return "work:" + w.id
         case .agents(let a):
             return "agents:" + a.id
+        case .mail(let i, _):
+            return "mail:" + i.id
+        case .artifact(let c):
+            return c.id
         }
     }
 }
@@ -728,7 +742,33 @@ public func chatRows(_ items: [ChatItem]) -> [ChatRow] {
             }
             continue
         }
+        if let id = chatMailID(it) {
+            flush()
+            rows.append(.mail(it, id))
+            continue
+        }
+        let links = chatArtifactLinks(it)
+        if !links.isEmpty {
+            // The call stays in the work; its artifact is a card after it,
+            // one a turn, moved down to follow the turn's last publish.
+            work.append(it)
+            flush()
+            for u in links {
+                var card = ChatArtifactCard(url: u, turn: it.turn, title: nil, publishes: [], items: [])
+                if let at = rows.lastIndex(where: { if case .artifact(let c) = $0 { return c.url == u && c.turn == it.turn }; return false }),
+                   case .artifact(let c) = rows.remove(at: at) {
+                    card = c
+                }
+                card.add(it)
+                rows.append(.artifact(card))
+            }
+            continue
+        }
         switch it.kind {
+        case "tool" where it.tool?.kind == "execute":
+            flush()
+            rows.append(.command(it))
+            continue
         case "tool", "reasoning", "subagent":
             work.append(it)
             continue
@@ -962,6 +1002,10 @@ public func chatFind(_ rows: [ChatRow], _ query: String) -> [String] {
             return g.agents.flatMap { a in [a.item.text] + a.steps.flatMap { [$0.tool?.title, $0.tool?.output] } }
         case .work(let w):
             return w.items.flatMap { [$0.tool?.title, $0.tool?.output, $0.text] }
+        case .command(let i), .mail(let i, _):
+            return [i.tool?.title, i.tool?.output]
+        case .artifact(let c):
+            return [c.title, c.url] + c.publishes.map(\.label)
         case .end:
             return []
         }
@@ -1021,7 +1065,9 @@ public func chatRowRewound(_ r: ChatRow) -> Bool {
     switch r {
     case .work(let w): return !w.items.isEmpty && w.items.allSatisfy { $0.meta?["rewound"] == "true" }
     case .agents(let g): return g.agents.allSatisfy { $0.item.meta?["rewound"] == "true" }
-    case .user(let i), .assistant(let i), .diff(let i), .ask(let i), .plan(let i), .end(let i), .note(let i):
+    case .artifact(let c): return !c.items.isEmpty && c.items.allSatisfy { $0.meta?["rewound"] == "true" }
+    case .mail(let i, _): return i.meta?["rewound"] == "true"
+    case .user(let i), .assistant(let i), .command(let i), .diff(let i), .ask(let i), .plan(let i), .end(let i), .note(let i):
         return i.meta?["rewound"] == "true"
     }
 }

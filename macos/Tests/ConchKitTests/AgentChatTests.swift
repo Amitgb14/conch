@@ -88,10 +88,14 @@ struct AgentChatTests {
             item("e1", "turn"),
         ]
         let rows = chatRows(items)
-        // The subagent is a card of its own, between the work before it and after.
-        #expect(rows.map(\.id) == ["u1", "work:r1", "agents:s1", "d1", "work:t4", "a1", "e1"])
+        // The subagent is a card of its own, between the work before it and
+        // after; a command is a card of its own too (board 18), so the work
+        // before it says what was read and the card what was run.
+        #expect(rows.map(\.id) == ["u1", "work:r1", "t3", "agents:s1", "d1", "work:t4", "a1", "e1"])
         guard case .work(let w) = rows[1] else { Issue.record("not work"); return }
-        #expect(w.summary() == "Worked for 3m 12s · read 2 files · ran 1 command · thought once")
+        #expect(w.summary() == "Read 2 files · thought once")
+        guard case .command(let c) = rows[2] else { Issue.record("not a command"); return }
+        #expect(c.id == "t3")
         #expect(chatRows([]) == [])
     }
 
@@ -192,7 +196,7 @@ struct AgentChatTests {
         ChatItem(id: "d1", turn: 2, kind: "diff", diff: ChatFileDiff(path: "auth/login.go", added: 1, removed: 0, hunks: ["@@ -1 +1 @@\n+x\n"])),
     ]
     let rows = chatRows(items)
-    #expect(chatFind(rows, "LOGIN") == ["u1", "work:t1", "a1", "d1"])
+    #expect(chatFind(rows, "LOGIN") == ["u1", "t1", "a1", "d1"])
     #expect(chatFind(rows, "retry") == ["a1"])
     #expect(chatFind(rows, "  ") == [])
     #expect(chatFind(rows, "nothing like it") == [])

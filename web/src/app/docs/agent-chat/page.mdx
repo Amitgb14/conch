@@ -16,7 +16,9 @@ In Conch.app an agent opens as a **Terminal**, its own interface, or a **Chat**:
 
 ## A turn
 
-Your message, the streaming answer, a line per tool, a diff card per edit, the to-dos, then **Worked for 1m 12s**. ⌘F finds, ⌥⇧⌘F across every chat; a **New** line marks what came while you were away. A failed turn offers **Retry**; **⋯ → Copy as Markdown** exports it.
+Your message, the streaming answer, a line per tool, a card per command and per edit, the to-dos, then **Worked for 1m 12s**. ⌘F finds, ⌥⇧⌘F across every chat; a **New** line marks what came while you were away. A failed turn offers **Retry**; **⋯ → Copy as Markdown** exports it.
+
+**Cards:** subagents and their steps, a published artifact (**Open beside**), and `conch mail` with its answer.
 
 **Approvals:** **Allow**, **Always** or **Deny** on the card. The first answer wins, from the app, the phone or the TUI.
 
@@ -41,7 +43,7 @@ Your message, the streaming answer, a line per tool, a diff card per edit, the t
 
 ## Git beside the chat
 
-The git button at the top right shows **+16 −5 · #130**, a red dot for failing checks, or **⚠ 2 conflicts**. It opens a panel beside the chat.
+The git button shows **+16 −5 · #130**, a red dot for failing checks, or **⚠ 2 conflicts**, and opens a panel.
 
 - **Changes:** **This Turn** (checkpoint to checkpoint), or **Branch** with the Git tab's files, notes and commit box. **Review Changes** on a turn's line and **Open in Panel** on an edit open it.
 - **PR & CI:** the pull request, its checks, a failure or review notes sent to the agent.
@@ -51,14 +53,14 @@ The git button at the top right shows **+16 −5 · #130**, a red dot for failin
 
 The agent pill in the box hands the conversation to another agent that can be a chat. After the turn ends, the same pane carries on with it, a divider marked **Switch Back** where it changed hands.
 
-While it moves, a character carries it across: **Settings → Mac App → Switching Agents**.
+A character carries it across: **Settings → Mac App → Switching Agents**.
 
 ## Rewind and fork
 
-Before each turn conch saves the worktree under `refs/conch/checkpoints/`, leaving your index, branch and stash alone. A turn that has one says **◆ checkpoint**.
+Before each turn conch saves the worktree in `refs/conch/checkpoints/`, leaving your index, branch and stash alone. A turn that has one says **◆ checkpoint**.
 
 - **Restore files:** the worktree as before that turn. What was there goes to `refs/conch/stash/` first.
-- **Edit from here:** files back, and the conversation rewound. Claude Code cannot forget turns, so they stay, marked.
+- **Edit from here:** files back, and the conversation rewound. Claude Code keeps its turns, marked.
 - **Fork from here:** a branch `NAME-fork-N` in its own worktree, its files as that turn left them, and a Chat session carrying the conversation. Claude Code forks only from its latest turn.
 
 Checkpoints are kept 14 days; `[chat] no_checkpoints = true` turns them off.

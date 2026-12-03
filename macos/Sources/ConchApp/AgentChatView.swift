@@ -779,7 +779,7 @@ struct AgentChatView: View {
     @State private var marker: String?
 
     /// The chat reads as a column, as the mock has it, however wide the pane.
-    static let column: CGFloat = 760
+    static let column = CGFloat(ChatType.column)
 
     var body: some View {
         GeometryReader { geo in
@@ -898,6 +898,14 @@ struct AgentChatView: View {
                 }
                 pinned(st)
                 if !model.t.queue.isEmpty || st.paused == true { queue(st) }
+                // The agents this chat has asked, and what each is doing (board 19).
+                let mails = model.rows.compactMap { r -> (item: ChatItem, id: String)? in
+                    if case .mail(let it, let id) = r { return (it, id) }
+                    return nil
+                }
+                if !mails.isEmpty {
+                    TeamStrip(mails: mails, machine: unkey(model.key).machine, selfAgent: st.agent, selfBusy: st.busy, store: store)
+                }
                 composer(st)
             }
             .frame(maxWidth: Self.column)
@@ -918,7 +926,8 @@ struct AgentChatView: View {
         return model.rows.filter { r in
             switch r {
             case .work(let w): return !model.folded.contains(w.items.first?.turn ?? -1)
-            case .diff(let it), .ask(let it): return !model.folded.contains(it.turn)
+            case .diff(let it), .ask(let it), .command(let it), .mail(let it, _): return !model.folded.contains(it.turn)
+            case .artifact(let c): return !model.folded.contains(c.turn)
             case .agents(let g): return !model.folded.contains(g.agents.first?.item.turn ?? -1)
             default: return true
             }
@@ -953,15 +962,17 @@ struct AgentChatView: View {
                     }
                     if st.state == "ended" { ended(st) }
                     Color.clear.frame(height: 1).id("end")
-                        .onAppear { follow.set(true) }
-                        .onDisappear { follow.set(false) }
+                        .onAppear { follow.endShown() }
+                        .onDisappear { follow.endHidden() }
                 }
                 .frame(maxWidth: Self.column)
                 .padding(.horizontal, 16).padding(.vertical, 18)
                 .frame(maxWidth: .infinity)
+                // On the content, which the lazy stack never unloads.
+                .background(FollowsPersonScrolling(follow: follow))
             }
             .overlay(alignment: .bottom) {
-                JumpToLatest(follow: follow, new: marker != nil) { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("end", anchor: .bottom) } }
+                JumpToLatest(follow: follow, new: marker != nil) { follow.jump(); withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("end", anchor: .bottom) } }
             }
             .overlay(alignment: .topTrailing) {
                 if model.findOpen { ChatFindBar(model: model).padding(10) }
@@ -973,7 +984,7 @@ struct AgentChatView: View {
             // last row appearing), and after a send it was often wrong —
             // the reply streamed in below the fold, to be scrolled to.
             .onChange(of: model.sends) { _ in
-                follow.set(true)
+                follow.jump()
                 proxy.scrollTo("end", anchor: .bottom)
             }
             .onChange(of: model.rows.count) { _ in
@@ -1027,6 +1038,12 @@ struct AgentChatView: View {
                            machine: unkey(model.key).machine, fetch: store.chatMediaFetcher(unkey(model.key).machine))
         case .work(let w):
             work(w)
+        case .command(let it):
+            CommandCard(item: it, model: model)
+        case .mail(let it, let id):
+            MailCard(item: it, id: id, machine: unkey(model.key).machine, selfAgent: model.state.agent, store: store)
+        case .artifact(let c):
+            ArtifactCard(card: c, pane: model.key, store: store)
         case .diff(let it):
             if let d = it.diff {
                 let root = store.pane(model.key)?.cwd
@@ -1164,6 +1181,7 @@ struct AgentChatView: View {
         let folded = model.folded.contains(it.turn)
         let hasWork = model.rows.contains { r in
             if case .work(let w) = r { return w.items.first?.turn == it.turn }
+            if case .command(let c) = r { return c.turn == it.turn }
             return false
         }
         return VStack(alignment: .leading, spacing: 10) {
@@ -1248,17 +1266,15 @@ struct AgentChatView: View {
             Button {
                 if model.opened.contains(id) { model.opened.remove(id) } else { model.opened.insert(id) }
             } label: {
-                HStack(spacing: 5) {
+                HStack(spacing: 6) {
+                    // Done and nothing failed: ticked first, as board 18 has it.
+                    if !w.running, w.failed == 0 { LucideIcon("check", color: Theme.muted, size: 11) }
                     TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                        Text(w.summary(now: ctx.date)).font(.chatMeta(size: 13)).foregroundStyle(w.running ? Theme.text2 : Theme.muted).lineLimit(1)
+                        Text(w.summary(now: ctx.date)).font(.chatMeta(size: ChatType.meta)).foregroundStyle(w.running ? Theme.text2 : Theme.muted).lineLimit(1)
                     }
                     .modifier(Pulse(on: w.running))
-                    if !w.running {
-                        if w.failed > 0 {
-                            Text("· \(w.failed) failed").font(.chatMeta(size: 12)).foregroundStyle(Theme.err)
-                        } else {
-                            LucideIcon("check", color: Theme.muted, size: 11)
-                        }
+                    if !w.running, w.failed > 0 {
+                        Text("· \(w.failed) failed").font(.chatMeta(size: 12)).foregroundStyle(Theme.err)
                     }
                     LucideIcon("chevron-right", color: Theme.muted, size: 10).rotationEffect(.degrees(open ? 90 : 0))
                     Spacer(minLength: 0)
@@ -1287,12 +1303,24 @@ struct AgentChatView: View {
                 if model.opened.contains(id) { model.opened.remove(id) } else { model.opened.insert(id) }
             } label: {
                 HStack(spacing: 8) {
-                    LucideIcon("bot", color: Theme.muted, size: 13)
-                    TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                        Text(g.summary(now: ctx.date)).font(.chatMeta(size: 13, weight: g.running ? .medium : .regular))
-                            .foregroundStyle(g.running ? Theme.text : Theme.muted).lineLimit(1)
+                    // As board 19: turning while any works, the count, and
+                    // how long they have taken altogether at the right.
+                    if g.running {
+                        Spinner(color: agentColor(model.state.agent).map(Theme.color) ?? Theme.spot, size: 13)
+                    } else {
+                        LucideIcon("bot", color: Theme.muted, size: 13)
                     }
-                    Spacer(minLength: 0)
+                    TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                        HStack(spacing: 8) {
+                            Text(g.summary(now: ctx.date)).font(.chatMeta(size: 13, weight: g.running ? .semibold : .regular))
+                                .foregroundStyle(g.running ? Theme.text : Theme.muted).lineLimit(1)
+                            Spacer(minLength: 0)
+                            // Once done the summary says it ("done in 11s").
+                            if g.running, let took = g.took(now: ctx.date) {
+                                Text(took).font(.chatCode(size: 11)).foregroundStyle(Theme.muted)
+                            }
+                        }
+                    }
                     if !g.running { LucideIcon("chevron-right", color: Theme.muted, size: 10).rotationEffect(.degrees(open ? 90 : 0)) }
                 }
                 .padding(.horizontal, 12).padding(.vertical, 9)
@@ -1306,8 +1334,16 @@ struct AgentChatView: View {
                 }
             }
         }
-        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.window))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line))
+        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.window))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line))
+        .overlay(alignment: .bottomLeading) {
+            if g.running {
+                Text("Each runs in its own context; click one for its steps. esc stops them all.")
+                    .font(.chatMeta(size: 12)).foregroundStyle(Theme.muted)
+                    .offset(y: 22)
+            }
+        }
+        .padding(.bottom, g.running ? 22 : 0)
     }
 
     func agentRow(_ a: ChatAgent) -> some View {
@@ -1317,7 +1353,7 @@ struct AgentChatView: View {
             Button {
                 if open { model.opened.remove(id) } else { model.opened.insert(id) }
             } label: {
-                HStack(spacing: 10) {
+                HStack(alignment: .top, spacing: 10) {
                     Group {
                         if a.running {
                             Spinner(color: agentColor(model.state.agent).map(Theme.color) ?? Theme.spot, size: 12)
@@ -1327,15 +1363,19 @@ struct AgentChatView: View {
                             LucideIcon("check", color: Theme.ok, size: 11)
                         }
                     }
-                    .frame(width: 14)
-                    Text(a.item.text ?? chatToolLine(a.item).target).font(.chatMeta(size: 13, weight: .medium)).foregroundStyle(Theme.text)
-                        .lineLimit(1).frame(width: 230, alignment: .leading)
-                    Text(a.doing).font(.chatMeta(size: 12.5)).foregroundStyle(a.running ? Theme.text2 : Theme.muted)
-                        .lineLimit(1).truncationMode(.middle)
+                    .frame(width: 14).padding(.top, 2)
+                    // Its name, and under it what it is doing (board 19).
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(a.item.text ?? chatToolLine(a.item).target).font(.chatMeta(size: 13, weight: .semibold)).foregroundStyle(Theme.text)
+                            .lineLimit(1)
+                        Text(a.doing).font(.chatMeta(size: 12.5)).foregroundStyle(a.running ? Theme.text2 : Theme.muted)
+                            .lineLimit(1).truncationMode(.middle)
+                    }
                     Spacer(minLength: 6)
                     TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                        Text(agentTook(a, now: ctx.date)).font(.system(size: 11, design: .monospaced)).foregroundStyle(Theme.muted)
+                        Text(agentTook(a, now: ctx.date)).font(.chatCode(size: 11)).foregroundStyle(Theme.muted)
                     }
+                    .padding(.top, 2)
                 }
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .contentShape(Rectangle())
@@ -1344,19 +1384,38 @@ struct AgentChatView: View {
             .help(a.steps.isEmpty ? "" : (open ? "Hide its steps" : "Show its steps"))
             if open {
                 VStack(alignment: .leading, spacing: 0) {
-                    ForEach(a.steps.filter { $0.kind == "tool" || $0.kind == "reasoning" }) { callRow($0) }
+                    ForEach(a.steps.filter { $0.kind == "tool" || $0.kind == "reasoning" }) { st in
+                        if st.tool?.kind == "execute" { stepCommand(st) } else { callRow(st) }
+                    }
                 }
                 .padding(.leading, 36).padding(.trailing, 12).padding(.bottom, 6)
             }
         }
     }
 
-    func agentTook(_ a: ChatAgent, now: Date) -> String {
-        guard let s = a.item.tool?.started else { return a.steps.isEmpty ? "" : "\(a.steps.count) steps" }
-        let took = chatDuration((a.item.tool?.ended ?? now).timeIntervalSince(s))
-        let n = a.steps.filter { $0.kind == "tool" }.count
-        return n == 0 ? took : "\(took) · \(n) step\(n == 1 ? "" : "s")"
+    /// A subagent's command among its steps: its badge and the command,
+    /// and the newest lines of its output while it runs.
+    func stepCommand(_ it: ChatItem) -> some View {
+        let tool = it.tool ?? ChatToolCall()
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 7) {
+                Text((tool.name ?? "run").uppercased()).font(.chatCode(size: 10, weight: .semibold))
+                    .foregroundStyle(Theme.window)
+                    .padding(.horizontal, 5).padding(.vertical, 1)
+                    .background(RoundedRectangle(cornerRadius: 4).fill(it.running ? Theme.work : Theme.text2))
+                Text(chatToolLine(it).target).font(.chatCode(size: 12)).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 6)
+                let st = chatCommandStatus(tool)
+                if !it.running { Text(st.text).font(.chatCode(size: 11)).foregroundStyle(st.tone == .fail ? Theme.err : Theme.muted) }
+            }
+            if it.running, case let tail = chatOutputTail(tool.output ?? "", lines: 2), !tail.isEmpty {
+                Text(tail).font(.chatCode(size: 11.5)).foregroundStyle(Theme.text2).lineLimit(2).padding(.leading, 4)
+            }
+        }
+        .frame(minHeight: 24)
     }
+
+    func agentTook(_ a: ChatAgent, now: Date) -> String { a.took(now: now) }
 
     /// One call on one line: its icon, a faint verb, what it acted on,
     /// and at the right how long it took; its output a click away.
@@ -1489,6 +1548,7 @@ struct AgentChatView: View {
                 .background(RoundedRectangle(cornerRadius: 12).fill(Theme.spot.opacity(0.06)))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.spot.opacity(0.45)))
         } else if let it = model.t.waiting.first(where: { $0.kind != "plan" }) {
+            let tint = it.kind == "question" ? Theme.spot : Theme.warn
             Group {
                 if it.kind == "question", let q = it.question {
                     QuestionPanel(item: it, ask: q, model: model)
@@ -1496,8 +1556,8 @@ struct AgentChatView: View {
                     ApprovalCard(item: it, ask: a, model: model)
                 }
             }
-            .background(RoundedRectangle(cornerRadius: 12).fill(Theme.spot.opacity(0.06)))
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.spot.opacity(0.45)))
+            .background(RoundedRectangle(cornerRadius: 12).fill(tint.opacity(0.07)))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(tint.opacity(0.4)))
         }
     }
 
@@ -2295,12 +2355,21 @@ struct DiffCard: View {
         let _ = look
         let hunks = diff.hunks ?? []
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Text(chatRelativePath(diff.path, root: root)).font(.chat(size: 12.5, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.head)
+            HStack(spacing: 9) {
+                // As board 18's EDIT card: its kind, the path in mono, the count.
+                Text(diff.created == true ? "NEW" : "EDIT").font(.chatCode(size: ChatType.badge, weight: .semibold)).tracking(0.2)
+                    .foregroundStyle(Theme.window)
+                    .padding(.horizontal, 7).padding(.vertical, 2)
+                    .background(RoundedRectangle(cornerRadius: 5).fill(Theme.text2))
+                Text(chatRelativePath(diff.path, root: root)).font(.chatCode(size: ChatType.code)).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.head)
                     .help(diff.path)
-                if diff.created == true { Text("new").font(.chat(size: 11)).foregroundStyle(Theme.ok) }
-                Text("+\(diff.added)").font(.chat(size: 12)).foregroundStyle(Theme.ok)
-                Text("−\(diff.removed)").font(.chat(size: 12)).foregroundStyle(Theme.err)
+                HStack(spacing: 4) {
+                    Text("+\(diff.added)").foregroundStyle(Theme.ok)
+                    Text("−\(diff.removed)").foregroundStyle(diff.removed > 0 ? Theme.err : Theme.muted)
+                }
+                .font(.chatCode(size: 11.5))
+                .padding(.horizontal, 7).padding(.vertical, 2)
+                .background(RoundedRectangle(cornerRadius: 5).fill(Theme.ok.opacity(0.1)))
                 Spacer()
                 if let open {
                     Button("Open in Panel", action: open).buttonStyle(.plain).font(.chat(size: 11.5)).foregroundStyle(Theme.spot)
@@ -2313,6 +2382,7 @@ struct DiffCard: View {
                 .buttonStyle(.plain).font(.chat(size: 11.5)).foregroundStyle(Theme.text2)
             }
             .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(Theme.raise)
             Rectangle().fill(Theme.line).frame(height: 1)
             ForEach(Array((all ? hunks : Array(hunks.prefix(1))).enumerated()), id: \.offset) { _, h in
                 VStack(alignment: .leading, spacing: 0) {
@@ -2324,7 +2394,7 @@ struct DiffCard: View {
                             Text(l.text.isEmpty ? " " : l.text).foregroundStyle(Theme.text).lineLimit(1)
                             Spacer(minLength: 0)
                         }
-                        .font(.chat(size: 11.5, design: .monospaced))
+                        .font(.chatCode(size: 12.5))
                         .padding(.vertical, 1)
                         .background(l.mark == "+" ? Theme.ok.opacity(0.1) : l.mark == "-" ? Theme.err.opacity(0.1) : .clear)
                     }
@@ -2338,9 +2408,9 @@ struct DiffCard: View {
             }
         }
         .textSelection(.enabled)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.window))
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line))
+        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.window))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line))
     }
 
     struct DiffLine { var number: Int?; var mark: String; var text: String }
@@ -2369,6 +2439,106 @@ struct DiffCard: View {
             }
         }
         return out
+    }
+}
+
+/// A command the agent ran, as board 18 draws it: its kind as a badge,
+/// the command after a $, how it ended and how long it took; the output
+/// a click away — open already when it failed, with the lines that say
+/// why in red — and its newest lines while it runs.
+struct CommandCard: View {
+    @Environment(\.conchTheme) private var look
+    let item: ChatItem
+    @ObservedObject var model: AgentChatSession
+
+    var body: some View {
+        let _ = look
+        let tool = item.tool ?? ChatToolCall()
+        let failed = tool.status == "failed"
+        let running = item.running
+        let raw = model.outputs[item.id] ?? tool.output ?? ""
+        let out = chatCommandOutput(raw)
+        // A failure opens with its output; anything else on a click.
+        let open = !out.isEmpty && (failed ? !model.opened.contains(item.id) : model.opened.contains(item.id))
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                if model.opened.contains(item.id) { model.opened.remove(item.id) } else { model.opened.insert(item.id) }
+            } label: {
+                HStack(spacing: 9) {
+                    Text(badge(tool)).font(.chatCode(size: ChatType.badge, weight: .semibold)).tracking(0.2)
+                        .foregroundStyle(Theme.window)
+                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .background(RoundedRectangle(cornerRadius: 5).fill(Theme.text))
+                    HStack(spacing: 6) {
+                        Text("$").foregroundStyle(Theme.spot)
+                        Text(chatToolLine(item).target).foregroundStyle(Theme.text)
+                    }
+                    .font(.chatCode(size: ChatType.code)).lineLimit(1).truncationMode(.tail)
+                    .help(chatToolLine(item).target)
+                    Spacer(minLength: 8)
+                    TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                        let st = chatCommandStatus(tool, now: ctx.date)
+                        Text(st.text).font(.chatCode(size: 11.5).monospacedDigit())
+                            .foregroundStyle(tone(st.tone, plain: Theme.text2))
+                            .padding(.horizontal, 7).padding(.vertical, 2)
+                            .background(RoundedRectangle(cornerRadius: 5).fill(tone(st.tone, plain: Theme.text2).opacity(0.1)))
+                    }
+                    if !out.isEmpty, !running {
+                        LucideIcon("chevron-right", color: Theme.muted, size: 10).rotationEffect(.degrees(open ? 90 : 0))
+                    }
+                }
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .background(Theme.raise)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if running, case let tail = chatOutputTail(raw), !tail.isEmpty {
+                Rectangle().fill(Theme.line).frame(height: 1)
+                lines(tail).padding(.horizontal, 14).padding(.vertical, 8)
+            } else if open {
+                Rectangle().fill(Theme.line).frame(height: 1)
+                ScrollView {
+                    lines(out.count > 20000 ? String(out.suffix(20000)) : out)
+                        .textSelection(.enabled)
+                        .padding(.horizontal, 14).padding(.vertical, 10)
+                }
+                .frame(maxHeight: 280)
+                if tool.more == true, model.outputs[item.id] == nil {
+                    Button("Show all \(ByteCountFormatter.string(fromByteCount: tool.outputSize ?? 0, countStyle: .file))") { model.fetchOutput(item) }
+                        .buttonStyle(.link).font(.chatMeta(size: 12)).padding(.horizontal, 14).padding(.bottom, 8)
+                }
+            }
+        }
+        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.window))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line))
+    }
+
+    /// The tool's own name as the badge: BASH for Claude Code, SHELL for Codex.
+    func badge(_ t: ChatToolCall) -> String {
+        let n = (t.name ?? "").trimmingCharacters(in: .whitespaces)
+        return n.isEmpty || n.count > 10 ? "RUN" : n.uppercased()
+    }
+
+    func tone(_ t: ChatOutputTone, plain: Color) -> Color {
+        switch t {
+        case .fail: return Theme.err
+        case .pass: return Theme.ok
+        case .plain: return plain
+        }
+    }
+
+    /// The output a line at a time, each in its tone.
+    func lines(_ s: String) -> some View {
+        let ls = s.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(ls.enumerated()), id: \.offset) { _, l in
+                Text(l.isEmpty ? " " : l).font(.chatCode(size: 12.5)).foregroundStyle(tone(chatOutputTone(l), plain: Theme.text2))
+                    .lineSpacing(CGFloat(ChatType.spacing(size: 12.5, lineHeight: 1.6)))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -2468,23 +2638,32 @@ struct ApprovalCard: View {
     var body: some View {
         let _ = look
         let reason = model.draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 8) {
-                LucideIcon("shield-alert", color: Theme.warn, size: 15).padding(.top, 1)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.chat(size: 13, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(2)
-                    if let w = ask.why, !w.isEmpty {
-                        Text(w).font(.chat(size: 12)).foregroundStyle(Theme.muted)
-                    }
-                }
+        VStack(alignment: .leading, spacing: 0) {
+            // As board 18: who it waits for, then exactly what it wants to run.
+            HStack(spacing: 7) {
+                Circle().fill(Theme.warn).frame(width: 7, height: 7)
+                Text("WAITING FOR YOU").font(.chatMeta(size: 11, weight: .semibold)).tracking(0.9).foregroundStyle(Theme.warn)
             }
             if let d = ask.detail, !d.isEmpty {
-                Text(d).font(.chat(size: 12, design: .monospaced)).foregroundStyle(Theme.text)
-                    .padding(.horizontal, 10).padding(.vertical, 7).frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 7).fill(Theme.raise))
-                    .textSelection(.enabled).lineLimit(6)
+                HStack(alignment: .firstTextBaseline, spacing: 9) {
+                    Text(tool.uppercased()).font(.chatCode(size: ChatType.badge, weight: .semibold)).tracking(0.2)
+                        .foregroundStyle(Theme.window)
+                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .background(RoundedRectangle(cornerRadius: 5).fill(Theme.text))
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        if command { Text("$").foregroundStyle(Theme.spot) }
+                        Text(d).foregroundStyle(Theme.text).lineLimit(6).textSelection(.enabled)
+                    }
+                    .font(.chatCode(size: 13.5))
+                }
+                .padding(.top, 10)
+            } else {
+                Text(title).font(.chat(size: 13, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(2).padding(.top, 10)
             }
-            HStack(spacing: 6) {
+            if let w = ask.why, !w.isEmpty {
+                Text(w).font(.chatMeta(size: ChatType.meta)).foregroundStyle(Theme.muted).padding(.top, 6)
+            }
+            HStack(spacing: 8) {
                 ForEach(Array(ask.options.enumerated()), id: \.element.id) { i, o in
                     let on = model.cursor == i
                     Button {
@@ -2492,31 +2671,51 @@ struct ApprovalCard: View {
                         if !o.allows, !reason.isEmpty { model.draft = "" }
                     } label: {
                         HStack(spacing: 5) {
-                            Text(label(o, reason: reason))
-                            if i == 0 { Text("⏎").font(.chat(size: 11)).opacity(0.7) }
+                            if let r = o.rule, o.kind == "allow_always", reason.isEmpty || o.allows {
+                                Text("Always allow")
+                                // A rule can be a whole command: one line, its middle cut.
+                                Text(r).font(.chatCode(size: 11.5)).foregroundStyle(i == 0 ? Theme.window.opacity(0.8) : Theme.muted)
+                                    .lineLimit(1).truncationMode(.middle).frame(maxWidth: 220, alignment: .leading)
+                            } else {
+                                Text(label(o, reason: reason))
+                            }
+                            if i == 0 { Text("⏎").font(.chatMeta(size: 11)).opacity(0.7) }
                         }
-                        .font(.chat(size: 12, weight: i == 0 ? .semibold : .regular))
-                        .foregroundStyle(i == 0 ? Color.white : Theme.text)
-                        .padding(.horizontal, 10).padding(.vertical, 5)
-                        .background(RoundedRectangle(cornerRadius: 7).fill(i == 0 ? Theme.accent : Theme.window))
-                        .overlay(RoundedRectangle(cornerRadius: 7).stroke(on ? Theme.accent : Theme.line, lineWidth: on ? 2 : 1))
+                        .font(.chatMeta(size: 13, weight: .medium))
+                        .foregroundStyle(i == 0 ? Theme.window : Theme.text)
+                        .padding(.horizontal, 14).padding(.vertical, 7)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(i == 0 ? Theme.text : Theme.window))
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(on ? Theme.spot : i == 0 ? Theme.text : Theme.line, lineWidth: on ? 2 : 1))
                     }
                     .buttonStyle(.plain)
                     .help(o.rule.map { "Allows \($0) from now on" } ?? o.label)
                 }
                 Spacer(minLength: 6)
                 Button { model.stop() } label: {
-                    Text("Stop").font(.chat(size: 12)).foregroundStyle(Theme.text2)
-                        .padding(.horizontal, 10).padding(.vertical, 5)
-                        .overlay(RoundedRectangle(cornerRadius: 7).stroke(Theme.line))
+                    Text("Stop").font(.chatMeta(size: 12.5)).foregroundStyle(Theme.text2)
+                        .padding(.horizontal, 10).padding(.vertical, 6)
                 }
                 .buttonStyle(.plain).help("Stop the turn")
             }
+            .padding(.top, 12)
             Text("↑↓ choose · ⏎ pick" + (reason.isEmpty ? " · text in the box below goes with Deny as the reason" : ""))
-                .font(.chat(size: 11)).foregroundStyle(Theme.muted)
+                .font(.chatMeta(size: 11)).foregroundStyle(Theme.muted).padding(.top, 8)
         }
-        .padding(.horizontal, 14).padding(.vertical, 12)
+        .padding(.horizontal, 16).padding(.vertical, 14)
     }
+
+    /// The tool asking, from its title: "Bash" of "Bash git push".
+    var tool: String {
+        let t = ask.title.trimmingCharacters(in: .whitespaces)
+        if let d = ask.detail, !d.isEmpty, t.hasSuffix(d) {
+            let name = t.dropLast(d.count).trimmingCharacters(in: .whitespaces)
+            if !name.isEmpty, name.count <= 12 { return name }
+        }
+        return "Tool"
+    }
+
+    /// A command to run is shown after a $, as its card would show it.
+    var command: Bool { ["bash", "shell", "exec", "execute"].contains(tool.lowercased()) }
 
     /// "Allow Bash?" with the command beneath, rather than the command twice.
     var title: String {
@@ -2531,7 +2730,6 @@ struct ApprovalCard: View {
     func label(_ o: ChatOption, reason: String) -> String {
         if let r = o.rule, o.kind == "allow_always" { return "Always allow \(r)" }
         if !o.allows, !reason.isEmpty { return "Deny and say why" }
-        if o.kind == "allow_once", o.label == "Allow once" { return "Allow" }
         return o.label
     }
 }
