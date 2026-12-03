@@ -316,3 +316,46 @@ public func mailRefusal(_ error: Error) -> String {
 extension String {
     var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
 }
+
+/// How the Mail tab shares its room: the list beside the message when the
+/// tab is wide, else above it, taking what its rows need but never so much
+/// that the message — what is being read — is squeezed under it.
+public struct MailLayout: Equatable, Sendable {
+    public var sideBySide: Bool
+    /// The list's height when stacked; its width when side by side.
+    public var list: Double
+
+    public init(sideBySide: Bool, list: Double) {
+        self.sideBySide = sideBySide
+        self.list = list
+    }
+
+    /// A row: two lines of the message under who sent it to whom.
+    public static let rowHeight = 64.0
+    public static let sideBySideFrom = 720.0
+    public static let listWidth = 300.0
+}
+
+/// The layout for a tab's body of width × height (between its header and
+/// its composer) showing rows messages.
+public func mailLayout(width: Double, height: Double, rows: Int) -> MailLayout {
+    if width >= MailLayout.sideBySideFrom {
+        return MailLayout(sideBySide: true, list: min(MailLayout.listWidth, width * 0.42))
+    }
+    let wanted = Double(max(rows, 1)) * MailLayout.rowHeight + 12
+    // At most 42% of the room, but always one row and a bit.
+    let most = max(height * 0.42, MailLayout.rowHeight * 1.5)
+    return MailLayout(sideBySide: false, list: min(wanted, most))
+}
+
+/// "now", "4m", "2h", "3d": how long ago, for a row.
+public func mailAgo(_ d: Date?, now: Date = Date()) -> String {
+    guard let d = mailDate(d) else { return "" }
+    let s = max(0, now.timeIntervalSince(d))
+    switch s {
+    case ..<60: return "now"
+    case ..<3600: return "\(Int(s / 60))m"
+    case ..<86400: return "\(Int(s / 3600))h"
+    default: return "\(Int(s / 86400))d"
+    }
+}

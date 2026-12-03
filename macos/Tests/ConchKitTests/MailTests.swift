@@ -180,3 +180,28 @@ private func mail(_ id: String, from: String? = nil, to: String = "p2", pane: St
     gone.why = nil
     #expect(mailSteps(gone, now: now).last?.text == "Delivered at the end of the agent's turn")
 }
+
+@Test func theTabSharesItsRoom() {
+    // Wide: side by side, the list a column of its own.
+    #expect(mailLayout(width: 900, height: 600, rows: 3) == MailLayout(sideBySide: true, list: 300))
+    #expect(mailLayout(width: 720, height: 600, rows: 3).sideBySide)
+    #expect(mailLayout(width: 720, height: 600, rows: 3).list == 300)
+    // Narrow (the screenshot's 470): stacked, the list what its rows need…
+    let three = mailLayout(width: 470, height: 700, rows: 3)
+    #expect(!three.sideBySide && three.list == 3 * MailLayout.rowHeight + 12)
+    // …but never more than 42% of the room, so the message has the rest.
+    let many = mailLayout(width: 470, height: 700, rows: 40)
+    #expect(many.list == 700 * 0.42)
+    // Tiny: still a row and a bit; none at all is laid out as one.
+    #expect(mailLayout(width: 300, height: 100, rows: 40).list == MailLayout.rowHeight * 1.5)
+    #expect(mailLayout(width: 300, height: 700, rows: 0).list == MailLayout.rowHeight + 12)
+}
+
+@Test func howLongAgo() {
+    #expect(mailAgo(now.addingTimeInterval(-5), now: now) == "now")
+    #expect(mailAgo(now.addingTimeInterval(-4 * 60 - 10), now: now) == "4m")
+    #expect(mailAgo(now.addingTimeInterval(-2 * 3600), now: now) == "2h")
+    #expect(mailAgo(now.addingTimeInterval(-3 * 86400), now: now) == "3d")
+    #expect(mailAgo(now.addingTimeInterval(30), now: now) == "now", "a clock a little ahead is now")
+    #expect(mailAgo(nil, now: now) == "" && mailAgo(Date(timeIntervalSince1970: -1), now: now) == "")
+}
