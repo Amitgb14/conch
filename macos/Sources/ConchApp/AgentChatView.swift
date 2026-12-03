@@ -1172,14 +1172,14 @@ struct AgentChatView: View {
                     if folded { model.folded.remove(it.turn) } else { model.folded.insert(it.turn) }
                 } label: {
                     HStack(spacing: 4) {
-                        Text(chatTurnLine(e)).font(.chat(size: 12)).foregroundStyle(bad ? Theme.err : Theme.muted)
+                        Text(chatTurnLine(e)).font(.chatMeta(size: 12)).foregroundStyle(bad ? Theme.err : Theme.muted)
                             .lineLimit(2).multilineTextAlignment(.leading)
                         if let c = chatContextLine(e.context, previous: model.t.context(before: it.turn)) {
-                            Text("· " + c).font(.chat(size: 12)).foregroundStyle(Theme.muted)
+                            Text("· " + c).font(.chatMeta(size: 12)).foregroundStyle(Theme.muted)
                                 .help("How much of the model's context the conversation fills as this turn ended, and what the turn added")
                         }
                         if !(e.checkpoint ?? "").isEmpty {
-                            Text("· ◆ checkpoint").font(.chat(size: 12)).foregroundStyle(Theme.muted)
+                            Text("· ◆ checkpoint").font(.chatMeta(size: 12)).foregroundStyle(Theme.muted)
                                 .help("The files before this turn are saved (\(e.checkpoint ?? "")): Edit from here on its message can put them back")
                         }
                         if hasWork { LucideIcon(folded ? "chevron-right" : "chevron-down", color: Theme.muted, size: 10) }
@@ -1194,7 +1194,7 @@ struct AgentChatView: View {
                     Button { model.retry(it.turn) } label: {
                         HStack(spacing: 3) {
                             LucideIcon("rotate-ccw", color: Theme.accent, size: 11)
-                            Text("Retry").font(.chat(size: 12)).foregroundStyle(Theme.accent)
+                            Text("Retry").font(.chatMeta(size: 12)).foregroundStyle(Theme.accent)
                         }
                     }
                     .buttonStyle(.plain)
@@ -1202,7 +1202,7 @@ struct AgentChatView: View {
                 }
                 if !(e.checkpoint ?? "").isEmpty, !model.terminal {
                     Button { openInPanel(turn: it.turn, path: nil) } label: {
-                        Text("· Review Changes").font(.chat(size: 12)).foregroundStyle(Theme.text2).contentShape(Rectangle())
+                        Text("· Review Changes").font(.chatMeta(size: 12)).foregroundStyle(Theme.text2).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain).help("What this turn changed, file by file, beside the chat")
                 }
@@ -1212,7 +1212,7 @@ struct AgentChatView: View {
                         if model.opened.contains(key) { model.opened.remove(key) } else { model.opened.insert(key) }
                     } label: {
                         HStack(spacing: 4) {
-                            Text("· " + tasks.label).font(.chat(size: 12)).foregroundStyle(Theme.text2)
+                            Text("· " + tasks.label).font(.chatMeta(size: 12)).foregroundStyle(Theme.text2)
                             LucideIcon(model.opened.contains(key) ? "chevron-down" : "chevron-right", color: Theme.muted, size: 10)
                         }
                         .contentShape(Rectangle())
@@ -1250,12 +1250,12 @@ struct AgentChatView: View {
             } label: {
                 HStack(spacing: 5) {
                     TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                        Text(w.summary(now: ctx.date)).font(.chat(size: 13)).foregroundStyle(w.running ? Theme.text2 : Theme.muted).lineLimit(1)
+                        Text(w.summary(now: ctx.date)).font(.chatMeta(size: 13)).foregroundStyle(w.running ? Theme.text2 : Theme.muted).lineLimit(1)
                     }
                     .modifier(Pulse(on: w.running))
                     if !w.running {
                         if w.failed > 0 {
-                            Text("· \(w.failed) failed").font(.chat(size: 12)).foregroundStyle(Theme.err)
+                            Text("· \(w.failed) failed").font(.chatMeta(size: 12)).foregroundStyle(Theme.err)
                         } else {
                             LucideIcon("check", color: Theme.muted, size: 11)
                         }
@@ -1289,7 +1289,7 @@ struct AgentChatView: View {
                 HStack(spacing: 8) {
                     LucideIcon("bot", color: Theme.muted, size: 13)
                     TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                        Text(g.summary(now: ctx.date)).font(.chat(size: 13, weight: g.running ? .medium : .regular))
+                        Text(g.summary(now: ctx.date)).font(.chatMeta(size: 13, weight: g.running ? .medium : .regular))
                             .foregroundStyle(g.running ? Theme.text : Theme.muted).lineLimit(1)
                     }
                     Spacer(minLength: 0)
@@ -1328,9 +1328,9 @@ struct AgentChatView: View {
                         }
                     }
                     .frame(width: 14)
-                    Text(a.item.text ?? chatToolLine(a.item).target).font(.chat(size: 13, weight: .medium)).foregroundStyle(Theme.text)
+                    Text(a.item.text ?? chatToolLine(a.item).target).font(.chatMeta(size: 13, weight: .medium)).foregroundStyle(Theme.text)
                         .lineLimit(1).frame(width: 230, alignment: .leading)
-                    Text(a.doing).font(.chat(size: 12.5)).foregroundStyle(a.running ? Theme.text2 : Theme.muted)
+                    Text(a.doing).font(.chatMeta(size: 12.5)).foregroundStyle(a.running ? Theme.text2 : Theme.muted)
                         .lineLimit(1).truncationMode(.middle)
                     Spacer(minLength: 6)
                     TimelineView(.periodic(from: .now, by: 1)) { ctx in
@@ -1377,18 +1377,18 @@ struct AgentChatView: View {
                     } else {
                         LucideIcon(toolIcon(it), color: failed ? Theme.err.opacity(0.7) : Theme.muted, size: 13).frame(width: 14)
                     }
-                    Text(verb).font(.chat(size: 13)).foregroundStyle(Theme.muted)
+                    Text(verb).font(.chatMeta(size: 13)).foregroundStyle(Theme.muted)
                     if !target.isEmpty {
-                        Text(target).font(.chat(size: 13)).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
+                        Text(target).font(.chatMeta(size: 13)).foregroundStyle(Theme.text).lineLimit(1).truncationMode(.middle)
                     }
                     if it.endedAs == "agent_ended" {
-                        Text("ended with the agent").font(.chat(size: 12)).foregroundStyle(Theme.muted)
+                        Text("ended with the agent").font(.chatMeta(size: 12)).foregroundStyle(Theme.muted)
                     } else if failed {
-                        Text("failed").font(.chat(size: 12)).foregroundStyle(Theme.err)
+                        Text("failed").font(.chatMeta(size: 12)).foregroundStyle(Theme.err)
                     }
                     Spacer(minLength: 6)
                     if let s = tool?.started, let e = tool?.ended, e > s {
-                        Text(chatDuration(e.timeIntervalSince(s))).font(.chat(size: 12).monospacedDigit()).foregroundStyle(Theme.muted)
+                        Text(chatDuration(e.timeIntervalSince(s))).font(.chatMeta(size: 12).monospacedDigit()).foregroundStyle(Theme.muted)
                     }
                     if !out.isEmpty {
                         LucideIcon("chevron-right", color: Theme.muted, size: 10).rotationEffect(.degrees(open ? 90 : 0))
@@ -1402,7 +1402,7 @@ struct AgentChatView: View {
                 // Its output as it comes: the newest lines, folded away
                 // once it ends (a click shows all of it then).
                 Text(tail)
-                    .font(.chat(size: 11.5, design: .monospaced)).foregroundStyle(Theme.text2)
+                    .font(.chatMeta(size: 11.5, design: .monospaced)).foregroundStyle(Theme.text2)
                     .lineLimit(6).truncationMode(.head)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 8).padding(.vertical, 5)
@@ -1413,7 +1413,7 @@ struct AgentChatView: View {
             if open, !out.isEmpty {
                 ScrollView {
                     Text(out.count > 20000 ? String(out.suffix(20000)) : out)
-                        .font(.chat(size: 12, design: .monospaced)).foregroundStyle(Theme.text2)
+                        .font(.chatMeta(size: 12, design: .monospaced)).foregroundStyle(Theme.text2)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(8)
@@ -1424,7 +1424,7 @@ struct AgentChatView: View {
                 .padding(.leading, 22)
                 if tool?.more == true, model.outputs[it.id] == nil {
                     Button("Show all \(ByteCountFormatter.string(fromByteCount: tool?.outputSize ?? 0, countStyle: .file))") { model.fetchOutput(it) }
-                        .buttonStyle(.link).font(.chat(size: 12)).padding(.leading, 22)
+                        .buttonStyle(.link).font(.chatMeta(size: 12)).padding(.leading, 22)
                 }
             }
         }
@@ -1448,9 +1448,9 @@ struct AgentChatView: View {
         HStack(spacing: 6) {
             LucideIcon(it.kind == "question" ? "message-circle-question" : "shield-check", color: Theme.muted, size: 11)
             Text(it.approval?.title ?? it.question?.questions.first?.question ?? "Asked")
-                .font(.chat(size: 12)).foregroundStyle(Theme.text2).lineLimit(1)
+                .font(.chatMeta(size: 12)).foregroundStyle(Theme.text2).lineLimit(1)
             if let s = chatAnswered(it) {
-                Text("· " + s).font(.chat(size: 11.5)).foregroundStyle(Theme.muted)
+                Text("· " + s).font(.chatMeta(size: 11.5)).foregroundStyle(Theme.muted)
             }
         }
     }
@@ -1971,7 +1971,7 @@ struct ReplyText: View {
     var body: some View {
         let _ = look
         VStack(alignment: .leading, spacing: 2) {
-            MarkdownView(text: item.text ?? "").frame(maxWidth: .infinity, alignment: .leading)
+            MarkdownView(text: item.text ?? "", chat: true).frame(maxWidth: .infinity, alignment: .leading)
                 .opacity(item.partial == true ? 0.85 : 1)
             if item.partial != true {
                 HStack(spacing: 2) {
@@ -2005,7 +2005,7 @@ struct HoverButton: View {
         Button(action: action) {
             HStack(spacing: 3) {
                 LucideIcon(icon, color: hover ? Theme.text : Theme.muted, size: 11)
-                if let label { Text(label).font(.chat(size: 12)).foregroundStyle(hover ? Theme.text : Theme.muted) }
+                if let label { Text(label).font(.chatMeta(size: 12)).foregroundStyle(hover ? Theme.text : Theme.muted) }
             }
             .padding(.horizontal, 4).padding(.vertical, 2)
             .background(RoundedRectangle(cornerRadius: 5).fill(hover ? Theme.raise : .clear))
@@ -2656,7 +2656,7 @@ struct PlanCard: View {
                 }
                 .buttonStyle(.link).font(.chat(size: 11))
             }
-            MarkdownView(text: item.text ?? "")
+            MarkdownView(text: item.text ?? "", chat: true)
             if item.waiting {
                 HStack(spacing: 8) {
                     Menu("Build It") {

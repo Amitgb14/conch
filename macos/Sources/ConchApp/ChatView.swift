@@ -1227,6 +1227,13 @@ struct ToolCard: View {
 struct MarkdownView: View {
     @Environment(\.conchTheme) private var look
     let text: String
+    /// In an Agent Chat its text is the chat's body, larger than the
+    /// window's (chatFontSize); in the workbench's chat it is the window's.
+    var chat = false
+
+    func f(size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
+        chat ? .chat(size: size, weight: weight, design: design) : .ui(size: size, weight: weight, design: design)
+    }
 
     var body: some View {
         let _ = look
@@ -1244,41 +1251,41 @@ struct MarkdownView: View {
     func block(_ b: MDBlock) -> some View {
         switch b {
         case .heading(let level, let s):
-            Text(inline(s)).font(.ui(size: level <= 1 ? 17 : level == 2 ? 15 : 13.5, weight: .semibold))
+            Text(inline(s)).font(f(size: level <= 1 ? 17 : level == 2 ? 15 : 13.5, weight: .semibold))
                 .foregroundStyle(Theme.text).padding(.top, 4)
         case .paragraph(let s):
-            Text(inline(s)).font(.ui(size: 13)).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
+            Text(inline(s)).font(f(size: 13)).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
         case .list(let items):
             VStack(alignment: .leading, spacing: 3) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, it in
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(it.marker).font(.ui(size: 13)).foregroundStyle(Theme.muted)
+                        Text(it.marker).font(f(size: 13)).foregroundStyle(Theme.muted)
                             .frame(minWidth: 14, alignment: .trailing)
-                        Text(inline(it.text)).font(.ui(size: 13)).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
+                        Text(inline(it.text)).font(f(size: 13)).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.leading, CGFloat(it.depth) * 16)
                 }
             }
         case .code(let lang, let s):
-            CodeBlock(language: lang, code: s)
+            CodeBlock(language: lang, code: s, chat: chat)
         case .quote(let s):
             HStack(alignment: .top, spacing: 8) {
                 Rectangle().fill(Theme.line2).frame(width: 3)
-                Text(inline(s)).font(.ui(size: 13)).foregroundStyle(Theme.text2).fixedSize(horizontal: false, vertical: true)
+                Text(inline(s)).font(f(size: 13)).foregroundStyle(Theme.text2).fixedSize(horizontal: false, vertical: true)
             }
         case .table(let head, let rows):
             ScrollView(.horizontal) {
                 Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 5) {
                     GridRow {
                         ForEach(Array(head.enumerated()), id: \.offset) { _, h in
-                            Text(inline(h)).font(.ui(size: 12, weight: .semibold)).foregroundStyle(Theme.text)
+                            Text(inline(h)).font(f(size: 12, weight: .semibold)).foregroundStyle(Theme.text)
                         }
                     }
                     Divider().gridCellUnsizedAxes(.horizontal)
                     ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
                         GridRow {
                             ForEach(Array(r.enumerated()), id: \.offset) { _, c in
-                                Text(inline(c)).font(.ui(size: 12)).foregroundStyle(Theme.text2).fixedSize(horizontal: false, vertical: true)
+                                Text(inline(c)).font(f(size: 12)).foregroundStyle(Theme.text2).fixedSize(horizontal: false, vertical: true)
                             }
                         }
                     }
@@ -1299,6 +1306,9 @@ struct CodeBlock: View {
     @Environment(\.conchTheme) private var look
     let language: String
     let code: String
+    /// In an Agent Chat the code is the chat's body size (MarkdownView's
+    /// chat); its header stays the window's.
+    var chat = false
     @State private var copied = false
     @State private var unfolded = false
     /// A Mermaid block: drawn, or its code.
@@ -1352,7 +1362,7 @@ struct CodeBlock: View {
             } else {
             let fold = codeFold(code)
             ScrollView(.horizontal) {
-                Text(coloured(unfolded ? code : fold.shown)).font(.ui(size: 12, design: .monospaced)).foregroundStyle(Theme.text)
+                Text(coloured(unfolded ? code : fold.shown)).font(chat ? .chat(size: 12, design: .monospaced) : .ui(size: 12, design: .monospaced)).foregroundStyle(Theme.text)
                     .textSelection(.enabled).padding(10)
             }
             if fold.hidden > 0 {
