@@ -2106,15 +2106,34 @@ extension Font {
     }
 
     /// ui in a chat: its text larger than the window's (chatFontSize),
-    /// with the style and the window's Text Size on top as everywhere.
+    /// with the style and the window's Text Size on top as everywhere —
+    /// set in Geist (or Geist Mono for code) where the app bundles them.
     @MainActor static func chat(size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
-        .ui(size: CGFloat(chatFontSize(Double(size))), weight: weight, design: design)
+        .chatFace(size: CGFloat(chatFontSize(Double(size))), weight: weight, design: design)
     }
 
     /// A chat's lines about its work — what it ran, a turn's line, what was
     /// allowed, a reply's actions — at the window's size, under the body.
     @MainActor static func chatMeta(size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
-        .ui(size: CGFloat(chatFontSize(Double(size), .meta)), weight: weight, design: design)
+        .chatFace(size: CGFloat(chatFontSize(Double(size), .meta)), weight: weight, design: design)
+    }
+
+    /// Commands, paths and output in a chat, at the size given: board 18's
+    /// sizes are already a chat's (ChatType), so no scale on top.
+    @MainActor static func chatCode(size: Double, weight: Font.Weight = .regular) -> Font {
+        .chatFace(size: CGFloat(size), weight: weight, design: .monospaced)
+    }
+
+    /// The families installed, read once: the bundled Geist faces are
+    /// there from launch (ATSApplicationFontsPath) or not at all.
+    @MainActor static let families = Set(NSFontManager.shared.availableFontFamilies)
+
+    @MainActor static func chatFace(size: CGFloat, weight: Font.Weight, design: Font.Design) -> Font {
+        let st = Theme.style
+        guard let face = ConchKit.chatFace(monospaced: design == .monospaced, terminalStyle: st.mono, available: families) else {
+            return .ui(size: size, weight: weight, design: design)
+        }
+        return .custom(face, fixedSize: CGFloat(st.fontSize(Double(size)) * Theme.textScale)).weight(weight)
     }
 
     /// The face at its full size even in monospace: the tree's names and

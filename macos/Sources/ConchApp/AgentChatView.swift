@@ -918,7 +918,7 @@ struct AgentChatView: View {
         return model.rows.filter { r in
             switch r {
             case .work(let w): return !model.folded.contains(w.items.first?.turn ?? -1)
-            case .diff(let it), .ask(let it): return !model.folded.contains(it.turn)
+            case .diff(let it), .ask(let it), .command(let it): return !model.folded.contains(it.turn)
             case .agents(let g): return !model.folded.contains(g.agents.first?.item.turn ?? -1)
             default: return true
             }
@@ -1027,6 +1027,8 @@ struct AgentChatView: View {
                            machine: unkey(model.key).machine, fetch: store.chatMediaFetcher(unkey(model.key).machine))
         case .work(let w):
             work(w)
+        case .command(let it):
+            CommandCard(item: it, model: model)
         case .diff(let it):
             if let d = it.diff {
                 let root = store.pane(model.key)?.cwd
@@ -1164,6 +1166,7 @@ struct AgentChatView: View {
         let folded = model.folded.contains(it.turn)
         let hasWork = model.rows.contains { r in
             if case .work(let w) = r { return w.items.first?.turn == it.turn }
+            if case .command(let c) = r { return c.turn == it.turn }
             return false
         }
         return VStack(alignment: .leading, spacing: 10) {
@@ -2369,6 +2372,106 @@ struct DiffCard: View {
             }
         }
         return out
+    }
+}
+
+/// A command the agent ran, as board 18 draws it: its kind as a badge,
+/// the command after a $, how it ended and how long it took; the output
+/// a click away — open already when it failed, with the lines that say
+/// why in red — and its newest lines while it runs.
+struct CommandCard: View {
+    @Environment(\.conchTheme) private var look
+    let item: ChatItem
+    @ObservedObject var model: AgentChatSession
+
+    var body: some View {
+        let _ = look
+        let tool = item.tool ?? ChatToolCall()
+        let failed = tool.status == "failed"
+        let running = item.running
+        let raw = model.outputs[item.id] ?? tool.output ?? ""
+        let out = chatCommandOutput(raw)
+        // A failure opens with its output; anything else on a click.
+        let open = !out.isEmpty && (failed ? !model.opened.contains(item.id) : model.opened.contains(item.id))
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                if model.opened.contains(item.id) { model.opened.remove(item.id) } else { model.opened.insert(item.id) }
+            } label: {
+                HStack(spacing: 9) {
+                    Text(badge(tool)).font(.chatCode(size: ChatType.badge, weight: .semibold)).tracking(0.2)
+                        .foregroundStyle(Theme.window)
+                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .background(RoundedRectangle(cornerRadius: 5).fill(Theme.text))
+                    HStack(spacing: 6) {
+                        Text("$").foregroundStyle(Theme.spot)
+                        Text(chatToolLine(item).target).foregroundStyle(Theme.text)
+                    }
+                    .font(.chatCode(size: ChatType.code)).lineLimit(1).truncationMode(.tail)
+                    .help(chatToolLine(item).target)
+                    Spacer(minLength: 8)
+                    TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                        let st = chatCommandStatus(tool, now: ctx.date)
+                        Text(st.text).font(.chatCode(size: 11.5).monospacedDigit())
+                            .foregroundStyle(tone(st.tone, plain: Theme.text2))
+                            .padding(.horizontal, 7).padding(.vertical, 2)
+                            .background(RoundedRectangle(cornerRadius: 5).fill(tone(st.tone, plain: Theme.text2).opacity(0.1)))
+                    }
+                    if !out.isEmpty, !running {
+                        LucideIcon("chevron-right", color: Theme.muted, size: 10).rotationEffect(.degrees(open ? 90 : 0))
+                    }
+                }
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .background(Theme.raise)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if running, case let tail = chatOutputTail(raw), !tail.isEmpty {
+                Rectangle().fill(Theme.line).frame(height: 1)
+                lines(tail).padding(.horizontal, 14).padding(.vertical, 8)
+            } else if open {
+                Rectangle().fill(Theme.line).frame(height: 1)
+                ScrollView {
+                    lines(out.count > 20000 ? String(out.suffix(20000)) : out)
+                        .textSelection(.enabled)
+                        .padding(.horizontal, 14).padding(.vertical, 10)
+                }
+                .frame(maxHeight: 280)
+                if tool.more == true, model.outputs[item.id] == nil {
+                    Button("Show all \(ByteCountFormatter.string(fromByteCount: tool.outputSize ?? 0, countStyle: .file))") { model.fetchOutput(item) }
+                        .buttonStyle(.link).font(.chatMeta(size: 12)).padding(.horizontal, 14).padding(.bottom, 8)
+                }
+            }
+        }
+        .background(RoundedRectangle(cornerRadius: 10).fill(Theme.window))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.line))
+    }
+
+    /// The tool's own name as the badge: BASH for Claude Code, SHELL for Codex.
+    func badge(_ t: ChatToolCall) -> String {
+        let n = (t.name ?? "").trimmingCharacters(in: .whitespaces)
+        return n.isEmpty || n.count > 10 ? "RUN" : n.uppercased()
+    }
+
+    func tone(_ t: ChatOutputTone, plain: Color) -> Color {
+        switch t {
+        case .fail: return Theme.err
+        case .pass: return Theme.ok
+        case .plain: return plain
+        }
+    }
+
+    /// The output a line at a time, each in its tone.
+    func lines(_ s: String) -> some View {
+        let ls = s.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(ls.enumerated()), id: \.offset) { _, l in
+                Text(l.isEmpty ? " " : l).font(.chatCode(size: 12.5)).foregroundStyle(tone(chatOutputTone(l), plain: Theme.text2))
+                    .lineSpacing(CGFloat(ChatType.spacing(size: 12.5, lineHeight: 1.6)))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
