@@ -323,6 +323,19 @@ func turn(text string) {
 		r := ask("ExitPlanMode", map[string]any{"plan": "# Plan\n\n1. Write the test\n2. Fix it"}, nil)
 		say(fmt.Sprintf("plan %v %v", r["behavior"], r["message"]))
 		result("success", false, "")
+	case "agents":
+		// A Task subagent: its own messages carry its usage, and its
+		// result Claude Code's total.
+		toolUse("toolu_task1", "Task", map[string]any{"description": "Audit auth", "prompt": "look"})
+		send(map[string]any{"type": "assistant", "session_id": session, "parent_tool_use_id": "toolu_task1",
+			"message": map[string]any{"role": "assistant", "usage": map[string]any{"input_tokens": 2, "cache_read_input_tokens": 9000, "cache_creation_input_tokens": 900, "output_tokens": 98},
+				"content": []any{map[string]any{"type": "tool_use", "id": "toolu_sub_read", "name": "Read", "input": map[string]any{"file_path": "auth.go"}}}}})
+		toolResult("toolu_sub_read", "package auth", false)
+		send(map[string]any{"type": "user", "session_id": session, "parent_tool_use_id": nil,
+			"tool_use_result": map[string]any{"totalTokens": 23126, "totalDurationMs": 10211},
+			"message":         map[string]any{"role": "user", "content": []any{map[string]any{"type": "tool_result", "tool_use_id": "toolu_task1", "content": "Found time.Sleep in retry.go:41"}}}})
+		say("audited")
+		result("success", false, "")
 	case "edit":
 		// Ids of their own each time, as Claude Code's are: the same id
 		// twice would be one item updated, drawn where it first was.

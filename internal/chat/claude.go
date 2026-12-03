@@ -506,10 +506,13 @@ type claudeLine struct {
 	// it ended with) and each model's window
 	Usage      claudeUsage                 `json:"usage"`
 	ModelUsage map[string]claudeModelUsage `json:"modelUsage"`
-	DurationMS int64                       `json:"duration_ms"`
-	Cost       float64                     `json:"total_cost_usd"`
-	IsError    bool                        `json:"is_error"`
-	Result     string                      `json:"result"`
+	// a tool's result in full, on the user message carrying it: a Task's
+	// totalTokens
+	ToolUseResult json.RawMessage `json:"tool_use_result"`
+	DurationMS    int64           `json:"duration_ms"`
+	Cost          float64         `json:"total_cost_usd"`
+	IsError       bool            `json:"is_error"`
+	Result        string          `json:"result"`
 }
 
 type claudeBlock struct {
@@ -694,12 +697,29 @@ func (s *claudeSession) streamEvent(l claudeLine) {
 func (s *claudeSession) assistant(l claudeLine) {
 	var m struct {
 		Content []claudeBlock `json:"content"`
+		Usage   struct {
+			Input       int64 `json:"input_tokens"`
+			CacheRead   int64 `json:"cache_read_input_tokens"`
+			CacheCreate int64 `json:"cache_creation_input_tokens"`
+			Output      int64 `json:"output_tokens"`
+		} `json:"usage"`
 	}
 	if json.Unmarshal(l.Message, &m) != nil {
 		return
 	}
 	s.mu.Lock()
 	began := s.beginLocked()
+	// A subagent's message: what it has used so far, on its card.
+	var spent *proto.ChatItem
+	if sub := s.tools[s.parent(l)]; sub != nil && sub.Kind == proto.ChatKindSubagent {
+		if n := m.Usage.Input + m.Usage.CacheRead + m.Usage.CacheCreate + m.Usage.Output; n > 0 {
+			tc := *sub.Tool
+			tc.Tokens = n
+			sub.Tool = &tc
+			c := *sub
+			spent = &c
+		}
+	}
 	streamed := map[string][]*proto.ChatItem{}
 	for i := 0; i < 64; i++ {
 		if it := s.blocks[i]; it != nil {
@@ -735,6 +755,9 @@ func (s *claudeSession) assistant(l claudeLine) {
 	}
 	for _, it := range out {
 		s.ev.item(it)
+	}
+	if spent != nil {
+		s.ev.item(*spent)
 	}
 }
 
@@ -854,6 +877,14 @@ func (s *claudeSession) toolResults(l claudeLine) {
 		tc.Status, tc.Ended = "completed", time.Now()
 		if b.IsError {
 			tc.Status = "failed"
+		}
+		if it.Kind == proto.ChatKindSubagent {
+			var r struct {
+				TotalTokens int64 `json:"totalTokens"`
+			}
+			if json.Unmarshal(l.ToolUseResult, &r) == nil && r.TotalTokens > 0 {
+				tc.Tokens = r.TotalTokens
+			}
 		}
 		it.Tool = &tc
 		delete(s.tools, b.ToolUseID)

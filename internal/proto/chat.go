@@ -168,6 +168,9 @@ type ChatToolCall struct {
 	Status  string    `json:"status,omitempty"`
 	Started time.Time `json:"started,omitempty"`
 	Ended   time.Time `json:"ended,omitempty"`
+	// Tokens is how much a subagent has used: its last model call's
+	// input, cache and output, Claude Code's totalTokens once it ends.
+	Tokens int64 `json:"tokens,omitempty"`
 }
 
 // ChatFileDiff is an edit to one file.

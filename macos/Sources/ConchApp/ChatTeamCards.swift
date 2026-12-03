@@ -21,18 +21,15 @@ struct ArtifactCard: View {
     var body: some View {
         let _ = look
         let known = store.artifactShelf.find(card.url)?.artifact
-        let kind = (known?.kind ?? "").isEmpty ? (card.url.contains("Docs") ? "Doc" : "Page") : (known?.kind ?? "")
+        let kind = (known?.kind ?? "").isEmpty ? card.kind : (known?.kind ?? "")
         let versions = max(known?.versions ?? 0, card.publishes.count)
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 14) {
-                RoundedRectangle(cornerRadius: 8).fill(Theme.raise)
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line))
-                    .overlay(LucideIcon(kind.lowercased().contains("doc") ? "file-text" : "layout-panel-top", color: Theme.muted, size: 22))
-                    .frame(width: 92, height: 68)
+                tile(title: known?.title ?? card.title ?? "Artifact", doc: kind.lowercased().contains("doc"))
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(known?.title ?? card.title ?? "Artifact").font(.chat(size: 12.5, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(2)
+                    Text(known?.title ?? card.title ?? "Artifact").font(.chat(size: 14.5, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(2)
                     Text(subline(kind: kind, versions: versions, updated: known?.updated ?? card.publishes.first?.at))
-                        .font(.chatMeta(size: ChatType.meta)).foregroundStyle(Theme.muted).lineLimit(1)
+                        .font(.chatMeta(size: 12.5)).foregroundStyle(Theme.muted).lineLimit(1)
                     HStack(spacing: 6) {
                         button("Open beside", primary: true) {
                             store.showArtifacts(pane: pane)?.openArtifact(card.url)
@@ -41,7 +38,7 @@ struct ArtifactCard: View {
                         button("In browser") { if let u = URL(string: card.url) { NSWorkspace.shared.open(u) } }
                         button("Copy link") { copyArtifactLink(card.url) }
                     }
-                    .padding(.top, 7)
+                    .padding(.top, 8)
                 }
                 Spacer(minLength: 0)
             }
@@ -57,9 +54,38 @@ struct ArtifactCard: View {
                 .padding(.horizontal, 12).padding(.vertical, 6)
             }
         }
-        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.window))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line))
+        .background(RoundedRectangle(cornerRadius: 11).fill(Theme.window))
+        .clipShape(RoundedRectangle(cornerRadius: 11))
+        .overlay(RoundedRectangle(cornerRadius: 11).stroke(Theme.line))
+    }
+
+    /// Board 19B's tile: a page drawn small — its title, a rule and lines
+    /// of text; a doc's lines run on, a page's leave room for what it shows.
+    /// Drawn rather than taken: the page itself is claude.ai's to show, and
+    /// only to somebody signed in there.
+    func tile(title: String, doc: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(.chatMeta(size: 9, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+            RoundedRectangle(cornerRadius: 2).fill(Theme.line).frame(width: 70, height: 4).padding(.top, 5)
+            Spacer(minLength: 0)
+            if doc {
+                VStack(alignment: .leading, spacing: 5) {
+                    ForEach([104.0, 96, 108, 72], id: \.self) { w in
+                        RoundedRectangle(cornerRadius: 1.5).fill(Theme.text.opacity(0.12)).frame(width: w, height: 3)
+                    }
+                }
+            } else {
+                HStack(alignment: .bottom, spacing: 6) {
+                    ForEach(Array([34.0, 22, 44, 16].enumerated()), id: \.offset) { i, h in
+                        RoundedRectangle(cornerRadius: 2).fill(Theme.accentDeep.opacity(i == 2 ? 0.9 : 0.45)).frame(width: 14, height: h)
+                    }
+                }
+            }
+        }
+        .padding(10)
+        .frame(width: 132, height: 92, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.side))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line))
     }
 
     func subline(kind: String, versions: Int, updated: Date?) -> String {
@@ -140,7 +166,7 @@ struct MailCard: View {
                 HStack(spacing: 7) {
                     Mark(agent: to?.agent)
                     Text(m.isHeld ? "Waiting to reach \(to?.name ?? m.to)" + ((m.why ?? "").isEmpty ? "" : ": " + (m.why ?? ""))
-                         : "\(to?.name ?? m.to) is on it" + (to?.branch.map { " · on \($0)" } ?? ""))
+                         : chatMailProgress(name: to?.name ?? m.to, branch: to?.branch, state: to?.state, message: to?.message))
                         .font(.chatMeta(size: 12.5)).foregroundStyle(Theme.text2).lineLimit(1)
                 }
                 .padding(.horizontal, 14).padding(.vertical, 8)
@@ -157,14 +183,14 @@ struct MailCard: View {
         .onAppear { if m == nil { store.loadMail(machine) } }
     }
 
-    struct Who { var name: String; var agent: String?; var branch: String? }
+    struct Who { var name: String; var agent: String?; var branch: String?; var state: AgentState?; var message: String? }
 
     func recipient(_ m: Mail) -> Who? {
         guard let p = m.pane, !p.isEmpty, let pane = store.pane(key(machine, p)) else { return nil }
         let agent = pane.agent?.name
         var name = agent.map { store.agentTitle($0) } ?? pane.displayName
         if agent != nil, agent == selfAgent { name += " · \(p)" }
-        return Who(name: name, agent: agent, branch: pane.branch)
+        return Who(name: name, agent: agent, branch: pane.branch, state: pane.agent?.state, message: pane.agent?.message)
     }
 
     func firstLine(_ s: String) -> String {

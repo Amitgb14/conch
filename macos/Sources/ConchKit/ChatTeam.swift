@@ -76,16 +76,22 @@ public struct ChatArtifactCard: Equatable, Sendable {
     public var turn: Int
     /// The title it was published under, when the call said one.
     public var title: String?
+    /// "Doc" for one the Docs connector made, else "Page".
+    public var kind = "Page"
     /// Newest first.
     public var publishes: [ChatArtifactPublish]
     public var items: [ChatItem]
     public var id: String { "artifact:\(turn):\(url)" }
 }
 
-/// A string field of a call's JSON input.
-func chatInputField(_ input: String?, _ key: String) -> String? {
-    guard let d = input?.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
-          let v = o[key] as? String else { return nil }
+/// A string field of a call's JSON input, by its path ("container.create.name").
+func chatInputField(_ input: String?, _ path: String) -> String? {
+    guard let d = input?.data(using: .utf8), var o: Any = try? JSONSerialization.jsonObject(with: d) else { return nil }
+    for k in path.split(separator: ".") {
+        guard let m = o as? [String: Any], let next = m[String(k)] else { return nil }
+        o = next
+    }
+    guard let v = o as? String else { return nil }
     let s = v.trimmingCharacters(in: .whitespacesAndNewlines)
     return s.isEmpty ? nil : s
 }
@@ -95,7 +101,9 @@ extension ChatArtifactCard {
         let label = chatInputField(it.tool?.input, "label") ?? "published"
         publishes.insert(ChatArtifactPublish(item: it.id, label: label, at: it.tool?.ended ?? it.tool?.started ?? it.time), at: 0)
         items.append(it)
-        if let t = chatInputField(it.tool?.input, "title") ?? chatInputField(it.tool?.input, "name") { title = t }
+        let input = it.tool?.input
+        if let t = chatInputField(input, "title") ?? chatInputField(input, "name") ?? chatInputField(input, "container.create.name") { title = t }
+        if (it.tool?.name ?? "").hasPrefix("mcp__claude_ai_Claude_Docs__") { kind = "Doc" }
     }
 }
 
@@ -134,19 +142,83 @@ extension ChatAgents {
         let starts = agents.compactMap { $0.item.tool?.started }
         guard let first = starts.min() else { return nil }
         let last = running ? now : (agents.compactMap { $0.item.tool?.ended }.max() ?? first)
-        return chatDuration(last.timeIntervalSince(first))
+        let took = chatDuration(last.timeIntervalSince(first))
+        return tokens > 0 ? "\(took) · \(humanCount(tokens)) tok" : took
     }
+
+    /// Every agent's tokens added up; 0 when the server says none.
+    public var tokens: Int { agents.reduce(0) { $0 + Int($1.item.tool?.tokens ?? 0) } }
+}
+
+/// A line that is only a harness's tag, as Claude Code heads a subagent's
+/// answer with: "<tools-used-before-summary>Bash</tools-used-before-summary>",
+/// "<summary>". Not a line that merely starts with one.
+public func chatHarnessTag(_ line: String) -> Bool {
+    line.range(of: #"^<([a-z][a-z0-9_-]*)>(.*</\1>)?$"#, options: .regularExpression) != nil
+        || line.range(of: #"^</[a-z][a-z0-9_-]*>$"#, options: .regularExpression) != nil
+}
+
+/// The first line of what a subagent reported. Claude Code frames the
+/// report: its tags, a "[Subagent hand-back] … The report follows:" line,
+/// the report indented, then "agentId: …" and <usage>; only the report is
+/// what it found.
+public func chatAgentReport(_ output: String) -> String? {
+    var lines = output.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+    if let frame = lines.firstIndex(where: { $0.hasPrefix("[Subagent hand-back]") }) {
+        lines = Array(lines[(frame + 1)...])
+    }
+    return lines.first { !$0.isEmpty && !chatHarnessTag($0) && !$0.hasPrefix("agentId: ") }
 }
 
 extension ChatAgent {
-    /// How long it has taken and how many calls it made: "9s · 1 step".
+    /// How long it has taken and what it used: "22s · 14k" as board 19
+    /// has it, or "9s · 1 step" from a server that does not count tokens.
     /// A running agent counts to now even when its call says it ended,
     /// which Claude Code's Task call can before the agent has.
     public func took(now: Date = Date()) -> String {
         guard let s = item.tool?.started else { return steps.isEmpty ? "" : "\(steps.count) steps" }
         let end = running ? now : (item.tool?.ended ?? now)
         let took = chatDuration(end.timeIntervalSince(s))
+        if let t = item.tool?.tokens, t > 0 { return "\(took) · \(humanCount(Int(t)))" }
         let n = steps.filter { $0.kind == "tool" }.count
         return n == 0 ? took : "\(took) · \(n) step\(n == 1 ? "" : "s")"
     }
+}
+
+/// What an agent written to is doing while the message is open, as board
+/// 19C says it under its mark: "On fix-retry-tests · writing the test",
+/// from its branch and what it last reported, else its state.
+public func chatMailProgress(name: String, branch: String?, state: AgentState?, message: String?) -> String {
+    var doing = (message ?? "").split(whereSeparator: \.isNewline).first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+    if doing.isEmpty {
+        switch state {
+        case .working: doing = "working"
+        case .blocked: doing = "waiting on you"
+        case .done, .idle: doing = "has not answered yet"
+        default: doing = "is on it"
+        }
+    }
+    if let b = branch, !b.isEmpty { return "On \(b) · \(doing)" }
+    return "\(name) · \(doing)"
+}
+
+/// The answers to head with the chat's own mark and name: in a chat that
+/// has written to other agents, each answer that follows something else,
+/// so a conversation of several reads as who said what (board 19C). A
+/// chat that wrote to nobody heads nothing.
+public func chatTeamHeads(_ rows: [ChatRow]) -> Set<String> {
+    guard rows.contains(where: { if case .mail = $0 { return true } else { return false } }) else { return [] }
+    var out = Set<String>()
+    var after = false
+    for r in rows {
+        if case .assistant(let it) = r {
+            if !after { out.insert(it.id) }
+            after = true
+        } else if case .end = r {
+            continue
+        } else {
+            after = false
+        }
+    }
+    return out
 }
