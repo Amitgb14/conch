@@ -25,14 +25,11 @@ struct ArtifactCard: View {
         let versions = max(known?.versions ?? 0, card.publishes.count)
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 14) {
-                RoundedRectangle(cornerRadius: 8).fill(Theme.raise)
-                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line))
-                    .overlay(LucideIcon(kind.lowercased().contains("doc") ? "file-text" : "layers", color: Theme.muted, size: 22))
-                    .frame(width: 92, height: 68)
+                tile(title: known?.title ?? card.title ?? "Artifact", doc: kind.lowercased().contains("doc"))
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(known?.title ?? card.title ?? "Artifact").font(.chat(size: 12.5, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(2)
+                    Text(known?.title ?? card.title ?? "Artifact").font(.chat(size: 14.5, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(2)
                     Text(subline(kind: kind, versions: versions, updated: known?.updated ?? card.publishes.first?.at))
-                        .font(.chatMeta(size: ChatType.meta)).foregroundStyle(Theme.muted).lineLimit(1)
+                        .font(.chatMeta(size: 12.5)).foregroundStyle(Theme.muted).lineLimit(1)
                     HStack(spacing: 6) {
                         button("Open beside", primary: true) {
                             store.showArtifacts(pane: pane)?.openArtifact(card.url)
@@ -41,7 +38,7 @@ struct ArtifactCard: View {
                         button("In browser") { if let u = URL(string: card.url) { NSWorkspace.shared.open(u) } }
                         button("Copy link") { copyArtifactLink(card.url) }
                     }
-                    .padding(.top, 7)
+                    .padding(.top, 8)
                 }
                 Spacer(minLength: 0)
             }
@@ -57,9 +54,38 @@ struct ArtifactCard: View {
                 .padding(.horizontal, 12).padding(.vertical, 6)
             }
         }
-        .background(RoundedRectangle(cornerRadius: 12).fill(Theme.window))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.line))
+        .background(RoundedRectangle(cornerRadius: 11).fill(Theme.window))
+        .clipShape(RoundedRectangle(cornerRadius: 11))
+        .overlay(RoundedRectangle(cornerRadius: 11).stroke(Theme.line))
+    }
+
+    /// Board 19B's tile: a page drawn small — its title, a rule and lines
+    /// of text; a doc's lines run on, a page's leave room for what it shows.
+    /// Drawn rather than taken: the page itself is claude.ai's to show, and
+    /// only to somebody signed in there.
+    func tile(title: String, doc: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(.chatMeta(size: 9, weight: .semibold)).foregroundStyle(Theme.text).lineLimit(1)
+            RoundedRectangle(cornerRadius: 2).fill(Theme.line).frame(width: 70, height: 4).padding(.top, 5)
+            Spacer(minLength: 0)
+            if doc {
+                VStack(alignment: .leading, spacing: 5) {
+                    ForEach([104.0, 96, 108, 72], id: \.self) { w in
+                        RoundedRectangle(cornerRadius: 1.5).fill(Theme.text.opacity(0.12)).frame(width: w, height: 3)
+                    }
+                }
+            } else {
+                HStack(alignment: .bottom, spacing: 6) {
+                    ForEach(Array([34.0, 22, 44, 16].enumerated()), id: \.offset) { i, h in
+                        RoundedRectangle(cornerRadius: 2).fill(Theme.accentDeep.opacity(i == 2 ? 0.9 : 0.45)).frame(width: 14, height: h)
+                    }
+                }
+            }
+        }
+        .padding(10)
+        .frame(width: 132, height: 92, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Theme.side))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Theme.line))
     }
 
     func subline(kind: String, versions: Int, updated: Date?) -> String {

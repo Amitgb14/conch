@@ -2608,11 +2608,13 @@ struct TaskList: View {
 /// ✻ turning, in the agent's colour: it is working.
 /// Board 19's spinner: a ring in the working colour, its top darker.
 struct RingSpinner: View {
+    @Environment(\.conchTheme) private var look
     var size: CGFloat = 11
     @State private var turn = false
 
     var body: some View {
-        ZStack {
+        let _ = look
+        return ZStack {
             Circle().stroke(Theme.work.opacity(0.18), lineWidth: 2)
             Circle().trim(from: 0, to: 0.25).stroke(Theme.work, style: StrokeStyle(lineWidth: 2, lineCap: .round))
         }

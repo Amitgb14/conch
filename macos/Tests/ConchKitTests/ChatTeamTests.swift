@@ -232,3 +232,20 @@ private func call(_ id: String, name: String, kind: String = "other", title: Str
     #expect(chatAgentReport("Found it\nand more") == "Found it")
     #expect(chatAgentReport("") == nil)
 }
+
+@Test func theWorkLineSaysWhatWasPublished() {
+    // Board 19B: "✓ Published 1 page · 3 versions" over the card.
+    func pub(_ id: String, _ url: String, name: String = "mcp__claude-artifacts__publish_files") -> ChatItem {
+        call(id, name: name, output: #"{"url":"\#(url)","version":"v"}"#)
+    }
+    let a = "https://claude.ai/artifact/AbCdEfGh123", b = "https://claude.ai/artifact/ZyXwVuTs987"
+    #expect(ChatWork(id: "w", items: [pub("1", a), pub("2", a), pub("3", a)]).summary() == "Published 1 page · 3 versions")
+    #expect(ChatWork(id: "w", items: [pub("1", a)]).summary() == "Published 1 page")
+    #expect(ChatWork(id: "w", items: [pub("1", a), pub("2", b)]).summary() == "Published 2 pages")
+    // A Claude Doc is a doc; a call that published nothing is still another call.
+    #expect(ChatWork(id: "w", items: [pub("1", a, name: "mcp__claude_ai_Claude_Docs__batch"), call("2", name: "mcp__x__y")]).summary()
+            == "Published 1 doc · 1 other call")
+    // A read names an artifact and publishes nothing.
+    #expect(ChatWork(id: "w", items: [call("1", name: "mcp__claude-artifacts__read_artifact", output: #"{"url":"\#(a)"}"#)]).summary()
+            == "1 other call")
+}

@@ -559,7 +559,23 @@ public struct ChatWork: Equatable, Sendable {
         count(kinds.filter { $0 == "edit" }.count, "edited once") { "edited \($0) times" }
         count(kinds.filter { $0 == "execute" }.count, "ran 1 command") { "ran \($0) commands" }
         count(kinds.filter { $0 == "fetch" }.count, "fetched 1 page") { "fetched \($0) pages" }
-        count(kinds.filter { !["read", "edit", "execute", "search", "fetch"].contains($0) }.count, "1 other call") { "\($0) other calls" }
+        // What it published, as board 19B says it: "published 1 page · 3
+        // versions"; those calls are not "other calls".
+        let published = items.filter { !chatArtifactLinks($0).isEmpty }
+        let urls = published.flatMap(chatArtifactLinks)
+        var pages: [String] = [], docs: [String] = []
+        for it in published {
+            for u in chatArtifactLinks(it) where !pages.contains(u) && !docs.contains(u) {
+                if (it.tool?.name ?? "").hasPrefix("mcp__claude_ai_Claude_Docs__") { docs.append(u) } else { pages.append(u) }
+            }
+        }
+        count(pages.count, "published 1 page") { "published \($0) pages" }
+        count(docs.count, "published 1 doc") { "published \($0) docs" }
+        if urls.count > pages.count + docs.count { parts.append("\(urls.count) versions") }
+        let others = items.filter { $0.kind == "tool" && chatArtifactLinks($0).isEmpty }
+            .map { $0.tool?.kind ?? "other" }
+            .filter { !["read", "edit", "execute", "search", "fetch"].contains($0) }
+        count(others.count, "1 other call") { "\($0) other calls" }
         count(items.filter { $0.kind == "subagent" }.count, "ran 1 agent") { "ran \($0) agents" }
         count(items.filter { $0.kind == "reasoning" }.count, "thought once") { "thought \($0) times" }
         if parts.isEmpty {
