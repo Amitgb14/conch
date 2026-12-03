@@ -55,7 +55,9 @@ func TestClaudeStartsWithTheProtocolsFlags(t *testing.T) {
 	}
 	l := readLog(t, log)
 	for _, want := range []string{"-p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --permission-prompts host --permission-prompt-tool stdio --replay-user-messages",
-		"--session-id " + info.Session, "--model opus", "--permission-mode acceptEdits", `"subtype":"initialize"`} {
+		"--session-id " + info.Session, "--model opus", "--permission-mode acceptEdits", `"subtype":"initialize"`,
+		// Full Access a choice for later, not what it starts in.
+		"--allow-dangerously-skip-permissions"} {
 		if !strings.Contains(l, want) {
 			t.Errorf("no %q in\n%s", want, l)
 		}

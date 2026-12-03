@@ -52,6 +52,8 @@ var (
 	steered     = make(chan steer, 4)
 	replay      bool
 	busy        bool
+	// bypassAllowed: launched so that bypassPermissions may be set.
+	bypassAllowed bool
 	// stdioPrompts: as the real Claude Code (2.1.332), a prompt reaches the
 	// host as can_use_tool only with --permission-prompt-tool stdio; with
 	// --permission-prompts host alone it is denied and nothing is asked.
@@ -101,6 +103,11 @@ func main() {
 		}
 		if a == "--replay-user-messages" {
 			replay = true
+		}
+		// As the real one: bypassPermissions only where it was allowed
+		// at launch (2.1.335 refuses it otherwise).
+		if a == "--allow-dangerously-skip-permissions" || a == "--dangerously-skip-permissions" {
+			bypassAllowed = true
 		}
 		if a == "--permission-prompt-tool" && i+1 < len(os.Args) && os.Args[i+1] == "stdio" {
 			stdioPrompts = true
@@ -195,6 +202,11 @@ func control(m map[string]any) {
 		default:
 		}
 	case "set_permission_mode":
+		if m, _ := req["mode"].(string); m == "bypassPermissions" && !bypassAllowed {
+			send(map[string]any{"type": "control_response", "response": map[string]any{"subtype": "error", "request_id": id,
+				"error": "Cannot set permission mode to bypassPermissions because the session was not launched with --dangerously-skip-permissions"}})
+			return
+		}
 		modeMu.Lock()
 		mode, _ = req["mode"].(string)
 		modeMu.Unlock()

@@ -24,6 +24,7 @@ import (
 //	claude -p --input-format stream-json --output-format stream-json
 //	       --verbose --include-partial-messages --permission-prompts host
 //	       --permission-prompt-tool stdio --replay-user-messages
+//	       --allow-dangerously-skip-permissions
 //	       [--session-id UUID | --resume ID] [--model M] [--permission-mode P]
 //
 // Messages go in as {"type":"user"} lines; interrupts, permission mode
@@ -161,7 +162,12 @@ func startClaude(ctx context.Context, o Options) (Session, error) {
 		"--permission-prompt-tool", "stdio",
 		// Each message given back as it is taken in: how a steered message
 		// is known to have reached a turn of its own (Took).
-		"--replay-user-messages")
+		"--replay-user-messages",
+		// Full Access a choice for later, not what it starts in: without
+		// it Claude Code refuses bypassPermissions mid-session ("not
+		// launched with --dangerously-skip-permissions"), though the
+		// chat offers it. It starts in the permission asked for, as before.
+		"--allow-dangerously-skip-permissions")
 	sid := o.Resume
 	if sid != "" {
 		argv = append(argv, "--resume", sid)
