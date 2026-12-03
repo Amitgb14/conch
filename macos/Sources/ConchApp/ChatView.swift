@@ -1244,8 +1244,21 @@ struct MarkdownView: View {
     }
 
     func inline(_ s: String) -> AttributedString {
-        (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
+        var a = (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
+        guard chat else { return a }
+        // Code inside a sentence in the chat's mono on its own ground, so a
+        // name in an answer is never read as a word of it (board 18).
+        for run in a.runs where run.inlinePresentationIntent?.contains(.code) == true {
+            a[run.range].font = .chatCode(size: ChatType.code)
+            a[run.range].foregroundColor = Theme.spot
+            a[run.range].backgroundColor = Theme.raise
+        }
+        return a
     }
+
+    /// Prose in a chat at 1.65 lines, as board 18 sets it; the window's
+    /// own text keeps its spacing.
+    var leading: CGFloat { chat ? CGFloat(ChatType.spacing(size: ChatType.body, lineHeight: 1.65)) : 0 }
 
     @ViewBuilder
     func block(_ b: MDBlock) -> some View {
@@ -1254,14 +1267,14 @@ struct MarkdownView: View {
             Text(inline(s)).font(f(size: level <= 1 ? 17 : level == 2 ? 15 : 13.5, weight: .semibold))
                 .foregroundStyle(Theme.text).padding(.top, 4)
         case .paragraph(let s):
-            Text(inline(s)).font(f(size: 13)).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
+            Text(inline(s)).font(f(size: 13)).foregroundStyle(Theme.text).lineSpacing(leading).fixedSize(horizontal: false, vertical: true)
         case .list(let items):
             VStack(alignment: .leading, spacing: 3) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, it in
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(it.marker).font(f(size: 13)).foregroundStyle(Theme.muted)
                             .frame(minWidth: 14, alignment: .trailing)
-                        Text(inline(it.text)).font(f(size: 13)).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
+                        Text(inline(it.text)).font(f(size: 13)).foregroundStyle(Theme.text).lineSpacing(leading).fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.leading, CGFloat(it.depth) * 16)
                 }
@@ -1362,7 +1375,8 @@ struct CodeBlock: View {
             } else {
             let fold = codeFold(code)
             ScrollView(.horizontal) {
-                Text(coloured(unfolded ? code : fold.shown)).font(chat ? .chat(size: 12, design: .monospaced) : .ui(size: 12, design: .monospaced)).foregroundStyle(Theme.text)
+                Text(coloured(unfolded ? code : fold.shown)).font(chat ? .chatCode(size: ChatType.code) : .ui(size: 12, design: .monospaced))
+                    .lineSpacing(chat ? CGFloat(ChatType.spacing(size: ChatType.code, lineHeight: 1.6)) : 0).foregroundStyle(Theme.text)
                     .textSelection(.enabled).padding(10)
             }
             if fold.hidden > 0 {
