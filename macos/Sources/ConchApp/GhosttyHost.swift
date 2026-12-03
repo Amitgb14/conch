@@ -357,6 +357,10 @@ final class GhosttyPaneView: NSView {
         let fb = convertToBacking(frame)
         ghostty_surface_set_content_scale(s, fb.width / frame.width, fb.height / frame.height)
         setFrameSize(frame.size)
+        // Another display's scale measures the cells anew in whole pixels,
+        // so the same space can hold other columns (#460): a raw pane laid
+        // out again says its room to the server now, not at the next look.
+        if raw { superview?.needsLayout = true }
     }
 
     override func viewDidMoveToWindow() {

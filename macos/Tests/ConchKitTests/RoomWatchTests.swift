@@ -33,6 +33,21 @@ import Testing
         #expect(w.laidOut(width: 1968, height: 700, metrics: small) == CellSize(cols: 244, rows: 43))
     }
 
+    // #460: a window moved between a Retina display and a plain one keeps
+    // its space in points, but Ghostty's cells are whole pixels at each
+    // scale — 17 px at 2× is 8.5 points, 9 px at 1× is 9 — so the same
+    // space holds columns fewer, and an agent drew its footer nine
+    // columns short of the screen it landed on, in a staircase.
+    @Test func cellsAtAnotherScaleAreSeen() {
+        let retina = CellMetrics(cellWidth: 17.0 / 2, cellHeight: 36.0 / 2, padX: 8, padY: 6)
+        let plain = CellMetrics(cellWidth: 9, cellHeight: 18, padX: 8, padY: 6)
+        var w = RoomWatch()
+        #expect(w.laidOut(width: 1314, height: 700, metrics: retina) == CellSize(cols: 152, rows: 38))
+        #expect(w.stale(plain))
+        #expect(w.laidOut(width: 1314, height: 700, metrics: plain) == CellSize(cols: 144, rows: 38))
+        #expect(!w.stale(plain))
+    }
+
     @Test func nothingKnownIsNeverStale() {
         var w = RoomWatch()
         #expect(!w.stale(small))                 // never laid out
