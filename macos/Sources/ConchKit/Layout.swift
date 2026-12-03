@@ -524,6 +524,22 @@ public func fullTabSize(_ layout: Layout, size: (String) -> (cols: Int, rows: In
     return nil
 }
 
+/// What a new pane will measure, to create it at: a tab of its own is the
+/// full tab's size, and a split takes half of the pane it splits, beside it
+/// (horizontal) or below (vertical), less the divider's cell. A program
+/// started at another size is resized a moment later, and an agent's
+/// interface draws itself again at the new size — the jump a new split
+/// showed. nil when nothing says (the server's default then).
+public func newPaneSize(full: (cols: Int, rows: Int)?, splitting pane: (cols: Int, rows: Int)?,
+                        axis: SplitNode.Axis?) -> (cols: Int, rows: Int)? {
+    guard let axis else { return full }
+    guard let p = pane ?? full, p.cols > 1, p.rows > 1 else { return nil }
+    switch axis {
+    case .horizontal: return (max((p.cols - 1) / 2, 2), p.rows)
+    case .vertical: return (p.cols, max((p.rows - 1) / 2, 2))
+    }
+}
+
 /// A command the window offers by its id (Store.command), its title and
 /// its keys: what a split's header menu lists.
 public struct WindowCommand: Equatable, Sendable {
