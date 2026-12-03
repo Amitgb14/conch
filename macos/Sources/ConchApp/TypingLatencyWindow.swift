@@ -85,7 +85,7 @@ final class LatencyProbe: ObservableObject {
     var running: Bool { task != nil }
 
     var report: String {
-        latencyReport(direct: direct, conch: conch, breakdown: breakdown, note: note)
+        latencyReport(direct: direct, conch: conch, breakdown: breakdown, typing: KeyDelays.shared.stats, note: note)
     }
 
     func start(then done: ((String) -> Void)? = nil) {
@@ -293,6 +293,7 @@ struct TypingLatencyView: View {
                 }
                 if !probe.direct.isEmpty || !probe.conch.isEmpty { results }
                 if !probe.breakdown.isEmpty { stages }
+                ownKeys
                 if let note = probe.note {
                     Label(note, systemImage: "info.circle").foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
@@ -400,6 +401,39 @@ struct TypingLatencyView: View {
                 Text("")
                 Text("")
                 Text("0")
+            }
+        }
+    }
+
+    /// The person's own keys in any Ghostty pane: how long each waited
+    /// before the app's main thread took it, which the probe above does
+    /// not see. Read again every second while the window is open.
+    private var ownKeys: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { _ in
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Your own keys, waiting for the app").font(.headline)
+                Text("From when macOS took each key you typed in a pane to when the app's main thread handled it, for the last \(KeyDelays.shared.capacity) keys. The measurement above starts after this, so a busy window shows here and not there.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let s = KeyDelays.shared.stats {
+                    Grid(alignment: .trailing, horizontalSpacing: 18, verticalSpacing: 6) {
+                        GridRow {
+                            Text("").gridColumnAlignment(.leading)
+                            ForEach(["p50", "p95", "p99", "max", "keys"], id: \.self) { Text($0).foregroundStyle(.secondary) }
+                        }
+                        GridRow {
+                            Text("Key to the app")
+                            Text(ms(s.p50))
+                            Text(ms(s.p95))
+                            Text(ms(s.p99))
+                            Text(ms(s.max))
+                            Text("\(s.count)")
+                        }
+                    }
+                    .font(.system(.body, design: .monospaced))
+                } else {
+                    Text("No keys yet: type in any pane, then come back.").foregroundStyle(.secondary)
+                }
             }
         }
     }

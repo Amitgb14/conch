@@ -468,6 +468,9 @@ final class GhosttyPaneView: NSView {
     private var accumulated: [String]?
 
     override func keyDown(with event: NSEvent) {
+        // How long the key waited for the main thread (Window → Typing
+        // Latency): the event's time against now, before anything else.
+        MainActor.assumeIsolated { KeyDelays.shared.record(event: event.timestamp, now: ProcessInfo.processInfo.systemUptime) }
         guard let s = surface else {
             interpretKeyEvents([event])
             return

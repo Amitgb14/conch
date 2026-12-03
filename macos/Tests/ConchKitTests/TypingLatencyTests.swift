@@ -108,6 +108,9 @@ private func steps(_ key: String, from t0: Int64, pane: String = "p1", server: B
     #expect(r.contains("never shown: 0 alone, 1 through conch"))
     #expect(r.hasSuffix("server from before"))
     #expect(!r.contains("step by step"))
+    #expect(!r.contains("Your own keys"))
+    let typed = latencyReport(direct: d, conch: c, breakdown: [], typing: LatencyStats([1, 3]))
+    #expect(typed.contains("Your own keys, waiting for the app's main thread: p50 1.00"))
     let none = latencyReport(direct: [], conch: [], breakdown: [])
     #expect(none.contains("Ghostty alone: no keys shown"))
     #expect(!none.contains("conch adds"))
@@ -130,4 +133,23 @@ private func steps(_ key: String, from t0: Int64, pane: String = "p1", server: B
     #expect(latencyProbeKeys.allSatisfy { $0.utf8.count == 1 && !$0.isWhitespace })
     #expect(Set(latencyProbeKeys).count == latencyProbeKeys.count)
     #expect(!latencyProbeCommand.joined(separator: " ").contains(latencyProbeReady))
+}
+
+@MainActor @Test func keyDelaysKeepTheLastKeys() {
+    let d = KeyDelays(capacity: 3)
+    #expect(d.stats == nil && d.count == 0)
+    d.record(event: 10, now: 10.002)
+    #expect(d.count == 1)
+    #expect(abs(d.stats!.p50 - 2) < 1e-6)
+    // Back in time, or a minute old: left out.
+    d.record(event: 10, now: 9.9)
+    d.record(event: 0, now: 61)
+    #expect(d.count == 1)
+    for ms in [4.0, 6, 8] { d.record(event: 100, now: 100 + ms / 1000) }
+    // Only the last three: 2 was pushed out.
+    #expect(d.count == 3)
+    #expect(abs(d.stats!.min - 4) < 1e-6 && abs(d.stats!.max - 8) < 1e-6)
+    d.reset()
+    #expect(d.count == 0 && d.stats == nil)
+    #expect(KeyDelays(capacity: 0).capacity == 1)
 }

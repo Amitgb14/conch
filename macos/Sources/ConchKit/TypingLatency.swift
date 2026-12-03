@@ -162,7 +162,7 @@ public func latencyBreakdown(_ samples: [LatencySample], _ steps: [LatencyStep],
 
 /// The figures as text, for the clipboard or an issue.
 public func latencyReport(direct: [LatencySample], conch: [LatencySample], breakdown: [(LatencyStage, LatencyStats)],
-                          note: String? = nil) -> String {
+                          typing: LatencyStats? = nil, note: String? = nil) -> String {
     func f(_ x: Double) -> String { String(format: "%.2f", x) }
     func row(_ name: String, _ s: LatencyStats?) -> String {
         guard let s else { return "\(name): no keys shown" }
@@ -181,6 +181,10 @@ public func latencyReport(direct: [LatencySample], conch: [LatencySample], break
         out.append("Through conch, step by step (p50 · p95 ms):")
         for (st, s) in breakdown { out.append("  \(st.name): \(f(s.p50)) · \(f(s.p95))") }
     }
+    if let typing {
+        out.append("")
+        out.append(row("Your own keys, waiting for the app's main thread", typing))
+    }
     if let note { out += ["", note] }
     return out.joined(separator: "\n")
 }
@@ -189,4 +193,43 @@ public func latencyReport(direct: [LatencySample], conch: [LatencySample], break
 /// seen when the count goes up.
 public func latencyInk(_ text: String) -> Int {
     text.unicodeScalars.reduce(0) { $0 + ($1.properties.isWhitespace ? 0 : 1) }
+}
+
+/// How long each key the person really typed waited before the app
+/// handled it: from the event's own time (when the system took the key)
+/// to the pane's keyDown on the main thread. The probe starts its clock at
+/// Ghostty, so it never sees this part — a main thread busy redrawing the
+/// window is lag the person feels and the probe cannot. Kept for the last
+/// `capacity` keys, in milliseconds; nothing is written anywhere.
+@MainActor
+public final class KeyDelays {
+    public static let shared = KeyDelays()
+
+    public let capacity: Int
+    private var ring: [Double] = []
+    private var next = 0
+
+    public init(capacity: Int = 500) { self.capacity = max(capacity, 1) }
+
+    /// event and now are seconds since the system started (NSEvent's
+    /// timestamp, ProcessInfo's systemUptime: one clock). A time that goes
+    /// back, or one of an event a minute old (one replayed or held by a
+    /// sheet), says nothing about the main thread and is left out.
+    public func record(event: TimeInterval, now: TimeInterval) {
+        let ms = (now - event) * 1000
+        guard ms >= 0, ms < 60_000 else { return }
+        if ring.count < capacity {
+            ring.append(ms)
+        } else {
+            ring[next] = ms
+        }
+        next = (next + 1) % capacity
+    }
+
+    public var count: Int { ring.count }
+    public var stats: LatencyStats? { LatencyStats(ring) }
+    public func reset() {
+        ring = []
+        next = 0
+    }
 }
