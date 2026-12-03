@@ -551,14 +551,15 @@ struct ChatView: View {
                         WorkingRow(since: since, message: p?.agent?.message, agent: p?.agent?.name)
                     }
                     Color.clear.frame(height: 1).id("end")
-                        .onAppear { follow.set(true) }
-                        .onDisappear { follow.set(false) }
+                        .onAppear { follow.endShown() }
+                        .onDisappear { follow.endHidden() }
                 }
                 .padding(14)
+                .background(FollowsPersonScrolling(follow: follow))
             }
             .overlay(alignment: .bottom) {
                 if !blocks.isEmpty {
-                    LatestButton(follow: follow) { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo("end", anchor: .bottom) } }
+                    LatestButton(follow: follow) { follow.jump(); withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo("end", anchor: .bottom) } }
                 }
             }
             // Followed while at the bottom; left alone while reading back.
@@ -1075,9 +1076,81 @@ func pngData(_ img: NSImage) -> Data? {
 }
 
 /// Whether a chat's end is on screen; changed only when it changes.
+/// Whether a chat follows its end (ConchKit.ChatFollow): the end's marker
+/// says where it is, the person's own scrolling (FollowsPersonScrolling)
+/// is all that stops it.
 final class FollowState: ObservableObject {
     @Published private(set) var atBottom = true
-    func set(_ v: Bool) { if atBottom != v { atBottom = v } }
+    private var f = ChatFollow()
+
+    func endShown() { apply { $0.endShown() } }
+    func endHidden() { apply { $0.endHidden() } }
+    func personBegan() { apply { $0.personBegan() } }
+    func personEnded() { apply { $0.personEnded() } }
+    func jump() { apply { $0.jump() } }
+
+    private func apply(_ change: (inout ChatFollow) -> Void) {
+        change(&f)
+        if atBottom != f.following { atBottom = f.following }
+    }
+}
+
+/// Tells a FollowState when the person scrolls the chat it sits in: the
+/// scroll view's live scrolls (a trackpad, the scroller) and the wheel over
+/// it, never a scroll the chat makes itself.
+struct FollowsPersonScrolling: NSViewRepresentable {
+    let follow: FollowState
+
+    func makeNSView(context: Context) -> Probe { Probe(follow: follow) }
+    func updateNSView(_ v: Probe, context: Context) { v.follow = follow }
+
+    final class Probe: NSView {
+        var follow: FollowState
+        private var observers: [NSObjectProtocol] = []
+        private var wheel: Any?
+        private var wheelEnd: DispatchWorkItem?
+
+        init(follow: FollowState) {
+            self.follow = follow
+            super.init(frame: .zero)
+        }
+        required init?(coder: NSCoder) { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            stop()
+            guard window != nil, let sv = enclosingScrollView else { return }
+            let nc = NotificationCenter.default
+            observers.append(nc.addObserver(forName: NSScrollView.willStartLiveScrollNotification, object: sv, queue: .main) { [weak self] _ in
+                self?.follow.personBegan()
+            })
+            observers.append(nc.addObserver(forName: NSScrollView.didEndLiveScrollNotification, object: sv, queue: .main) { [weak self] _ in
+                self?.follow.personEnded()
+            })
+            // A mouse's wheel is not a live scroll: each turn of it over
+            // this chat counts as the person scrolling, ended a moment after
+            // the last.
+            wheel = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self, weak sv] e in
+                guard let self, let sv, e.window === sv.window, e.phase.isEmpty, e.momentumPhase.isEmpty,
+                      sv.bounds.contains(sv.convert(e.locationInWindow, from: nil)) else { return e }
+                self.follow.personBegan()
+                self.wheelEnd?.cancel()
+                let end = DispatchWorkItem { [weak self] in self?.follow.personEnded() }
+                self.wheelEnd = end
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: end)
+                return e
+            }
+        }
+
+        private func stop() {
+            observers.forEach(NotificationCenter.default.removeObserver)
+            observers = []
+            if let wheel { NSEvent.removeMonitor(wheel) }
+            wheel = nil
+        }
+
+        deinit { stop() }
+    }
 }
 
 /// "↓ Latest", over a chat scrolled back from its end.

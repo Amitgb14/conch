@@ -962,15 +962,17 @@ struct AgentChatView: View {
                     }
                     if st.state == "ended" { ended(st) }
                     Color.clear.frame(height: 1).id("end")
-                        .onAppear { follow.set(true) }
-                        .onDisappear { follow.set(false) }
+                        .onAppear { follow.endShown() }
+                        .onDisappear { follow.endHidden() }
                 }
                 .frame(maxWidth: Self.column)
                 .padding(.horizontal, 16).padding(.vertical, 18)
                 .frame(maxWidth: .infinity)
+                // On the content, which the lazy stack never unloads.
+                .background(FollowsPersonScrolling(follow: follow))
             }
             .overlay(alignment: .bottom) {
-                JumpToLatest(follow: follow, new: marker != nil) { withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("end", anchor: .bottom) } }
+                JumpToLatest(follow: follow, new: marker != nil) { follow.jump(); withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo("end", anchor: .bottom) } }
             }
             .overlay(alignment: .topTrailing) {
                 if model.findOpen { ChatFindBar(model: model).padding(10) }
@@ -982,7 +984,7 @@ struct AgentChatView: View {
             // last row appearing), and after a send it was often wrong —
             // the reply streamed in below the fold, to be scrolled to.
             .onChange(of: model.sends) { _ in
-                follow.set(true)
+                follow.jump()
                 proxy.scrollTo("end", anchor: .bottom)
             }
             .onChange(of: model.rows.count) { _ in
