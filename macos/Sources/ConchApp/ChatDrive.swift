@@ -236,6 +236,20 @@ enum ChatDrive {
             v.cacheDisplay(in: v.bounds, to: rep)
             try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: arg))
             return "snapped \(arg)"
+        case "settings":
+            // settings [SECTION]: the Settings window, at that section
+            store.openSettings(arg.isEmpty ? nil : arg)
+            return "settings \(arg)"
+        case "snapwin":
+            // snapwin TITLE PATH: the window whose title has TITLE in it
+            let w2 = arg.split(separator: " ", maxSplits: 1).map(String.init)
+            guard w2.count == 2, let w = NSApp.windows.first(where: { $0.title.localizedCaseInsensitiveContains(w2[0]) }), let v = w.contentView,
+                  let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else {
+                return "no window \(arg); windows: " + NSApp.windows.map { "\($0.title)(\($0.isVisible))" }.joined(separator: ", ")
+            }
+            v.cacheDisplay(in: v.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: w2[1]))
+            return "snapped \(w2[1])"
         case "snapsheet":
             // snapsheet PATH: the sheet open over the window, drawn the same way
             guard let w = NSApp.windows.first(where: { $0.isVisible && $0.isSheet }), let v = w.contentView,
