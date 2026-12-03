@@ -110,6 +110,7 @@ type Server struct {
 	// moment (switch.go).
 	switcher *switcher
 	parker   *parker
+	spares   *spareSet
 
 	limitsMu sync.Mutex
 	limits   map[string]proto.PlanLimits // by agent and account (limitKey)
@@ -194,6 +195,7 @@ func New(sockPath, configDir string) *Server {
 		mover:     newMover(),
 		switcher:  newSwitcher(),
 		parker:    newParker(),
+		spares:    newSpareSet(),
 		usage:     usage.NewHistory(),
 		system:    sysstat.New(systemSource()),
 		sockPath:  sockPath,
@@ -454,6 +456,7 @@ func (s *Server) StopAndWait() {
 }
 
 func (s *Server) shutdown() {
+	s.closeSpares()
 	s.mu.Lock()
 	if s.ln != nil {
 		// Stop serving before closing panes (which can take seconds), so a
@@ -777,7 +780,7 @@ func (s *Server) dispatch(c *client, msg proto.Message) (any, *proto.Error) {
 		if cp, perr = s.launchAllowed(c, cp); perr != nil {
 			return nil, perr
 		}
-		return s.made(c)(s.create(cp))
+		return s.made(c)(s.createAsked(cp))
 
 	case proto.MethodPaneClose:
 		ref, perr := decode[proto.PaneRef](msg)
@@ -933,7 +936,15 @@ func (s *Server) dispatch(c *client, msg proto.Message) (any, *proto.Error) {
 		return nil, nil
 
 	case proto.MethodAgentReport:
-		rp, e, perr := withPane(s, msg, func(p proto.AgentReportParams) string { return p.ID })
+		rp, perr := decode[proto.AgentReportParams](msg)
+		if perr != nil {
+			return nil, perr
+		}
+		// A warm spare's, kept until it is taken (spares.go).
+		if s.holdReport(rp) {
+			return nil, nil
+		}
+		e, perr := s.get(rp.ID)
 		if perr != nil {
 			return nil, perr
 		}
@@ -2153,37 +2164,92 @@ func (s *Server) create(cp proto.PaneCreateParams) (proto.PaneInfo, *proto.Error
 	return s.start(cp, nil, nil)
 }
 
+// createAsked is create for a pane somebody asked for (pane.create): a
+// warm spare of the same kind in the same folder, when one is kept
+// (spares.go), is already running and so on screen at once. The server's
+// own panes — a task's, a review's, a resume — are started as they always
+// were, and leave the spare where it is.
+func (s *Server) createAsked(cp proto.PaneCreateParams) (proto.PaneInfo, *proto.Error) {
+	if info, ok := s.adoptSpare(cp); ok {
+		s.refillSpare(cp)
+		return info, nil
+	}
+	info, perr := s.start(cp, nil, nil)
+	if perr == nil {
+		s.refillSpare(cp)
+	}
+	return info, perr
+}
+
 // start starts a pane's program: a new pane, or with old set a new program
 // in old's place — same id, so the pane stays where every client shows
 // it — which takes over old's clients' views and leaves old's program to
 // end (switch.go). prep, when set, is given the new entry before anybody
 // can see it.
 func (s *Server) start(cp proto.PaneCreateParams, old *entry, prep func(*entry)) (proto.PaneInfo, *proto.Error) {
+	e, token, cp, perr := s.launch(cp, old)
+	if perr != nil {
+		return proto.PaneInfo{}, perr
+	}
+	if prep != nil {
+		prep(e)
+	}
+	id := e.p.ID()
+	if old != nil {
+		info := s.takeOver(old, e, token)
+		log.Printf("pane %s restarted: %v in %s", id, cp.Command, cp.Cwd)
+		return info, nil
+	}
+	info := s.register(e)
+	log.Printf("pane %s created: %v in %s", id, cp.Command, cp.Cwd)
+	return info, nil
+}
+
+// register makes a started pane everybody's: listed, announced and watched.
+func (s *Server) register(e *entry) proto.PaneInfo {
+	id := e.p.ID()
+	s.mu.Lock()
+	s.panes[id] = e
+	s.order = append(s.order, id)
+	s.mu.Unlock()
+	info := e.info()
+	s.broadcast(proto.EventPaneCreated, info)
+	goSafe("pane watch "+id, func() { s.watch(e) })
+	return info
+}
+
+// launch starts a pane's program and makes its entry, which nobody can see
+// yet: start registers it, a warm spare keeps it back (spares.go). It
+// says the pane's token and the parameters as filled in.
+func (s *Server) launch(cp proto.PaneCreateParams, old *entry) (*entry, string, proto.PaneCreateParams, *proto.Error) {
+	fail := func(perr *proto.Error) (*entry, string, proto.PaneCreateParams, *proto.Error) {
+		return nil, "", cp, perr
+	}
 	cp.Name = gitx.Printable(cp.Name) // drawn by every client (entry.info)
 	if cp.SSH != "" {
 		if perr := s.overSSH(&cp); perr != nil {
-			return proto.PaneInfo{}, perr
+			return fail(perr)
 		}
 	}
 	if cp.Agent != "" {
 		if _, known := s.agentManifests()[cp.Agent]; !known {
-			return proto.PaneInfo{}, proto.Errorf(proto.ErrBadRequest, "unknown agent %q", cp.Agent)
+			return fail(proto.Errorf(proto.ErrBadRequest, "unknown agent %q", cp.Agent))
 		}
 	}
 	if len(cp.Command) == 0 && cp.Agent != "" {
 		ad, ok := s.registry().Get(cp.Agent)
 		if !ok {
-			return proto.PaneInfo{}, proto.Errorf(proto.ErrBadRequest, "agent %q cannot be launched by conch", cp.Agent)
+			return fail(proto.Errorf(proto.ErrBadRequest, "agent %q cannot be launched by conch", cp.Agent))
 		}
 		if perr := s.notInstalled(ad); perr != nil {
-			return proto.PaneInfo{}, perr
+			return fail(perr)
 		}
 		// Write what the agent is launched with, every time: the folder can
 		// go between one launch and the next, and Claude started with a
 		// --settings file that is no longer there fails outright.
 		if pr, ok := ad.(adapter.Preparer); ok {
 			if err := pr.Ensure(); err != nil {
-				return proto.PaneInfo{}, proto.Errorf(proto.ErrInternal, "%v", err)
+				return fail(proto.Errorf(proto.ErrInternal, "%v", err))
 			}
 		}
 		// A first message for an agent whose manifest never said how to
@@ -2193,9 +2259,9 @@ func (s *Server) start(cp proto.PaneCreateParams, old *entry, prep func(*entry))
 		// which is about what conch will not pretend to have done.
 		if strings.TrimSpace(cp.Prompt) != "" {
 			if pr, ok := ad.(interface{ CanPrompt() bool }); ok && !pr.CanPrompt() {
-				return proto.PaneInfo{}, proto.Errorf(proto.ErrBadRequest,
+				return fail(proto.Errorf(proto.ErrBadRequest,
 					"%s cannot be given a first message: conch runs it from a manifest, which does not say how to pass one. "+
-						"Start it and type, or add a prompt line to %s.toml", ad.Label(), ad.Name())
+						"Start it and type, or add a prompt line to %s.toml", ad.Label(), ad.Name()))
 			}
 		}
 		if cp.Chat {
@@ -2203,7 +2269,7 @@ func (s *Server) start(cp proto.PaneCreateParams, old *entry, prep func(*entry))
 				Resume: cp.ChatResume, Permission: s.chatPermission(cp.ChatPermission), Fork: cp.ChatFork, ForkAt: cp.ChatForkAt,
 				Model: cp.ChatModel})
 			if err != nil {
-				return proto.PaneInfo{}, proto.Errorf(proto.ErrBadRequest, "%v", err)
+				return fail(proto.Errorf(proto.ErrBadRequest, "%v", err))
 			}
 			cp.Command = cmd
 		} else {
@@ -2228,7 +2294,7 @@ func (s *Server) start(cp proto.PaneCreateParams, old *entry, prep func(*entry))
 		cp.Cwd, _ = os.UserHomeDir()
 	}
 	if st, err := os.Stat(cp.Cwd); err != nil || !st.IsDir() {
-		return proto.PaneInfo{}, proto.Errorf(proto.ErrBadRequest, "directory %q does not exist", cp.Cwd)
+		return fail(proto.Errorf(proto.ErrBadRequest, "directory %q does not exist", cp.Cwd))
 	}
 	dir, err := filepath.EvalSymlinks(cp.Cwd)
 	if err != nil {
@@ -2239,7 +2305,7 @@ func (s *Server) start(cp proto.PaneCreateParams, old *entry, prep func(*entry))
 	// nothing behind.
 	acct, perr := s.chooseAccount(cp.Agent, cp.Account, dir)
 	if perr != nil {
-		return proto.PaneInfo{}, perr
+		return fail(perr)
 	}
 	cp.Env = append(acct.Env(cp.Agent), cp.Env...)
 	var proj *project
@@ -2287,7 +2353,7 @@ func (s *Server) start(cp proto.PaneCreateParams, old *entry, prep func(*entry))
 		} else {
 			s.tokens.dropPane(id)
 		}
-		return proto.PaneInfo{}, proto.Errorf(proto.ErrBadRequest, "start %q: %v", cp.Command[0], err)
+		return fail(proto.Errorf(proto.ErrBadRequest, "start %q: %v", cp.Command[0], err))
 	}
 	e := newEntry(p, dir, detect.NewTracker(s.agentManifests(), cp.Agent), proj)
 	e.launched = cp.Agent
@@ -2297,25 +2363,7 @@ func (s *Server) start(cp proto.PaneCreateParams, old *entry, prep func(*entry))
 		s.chats.room(id, true)
 	}
 	e.account = acct.Account
-	if prep != nil {
-		prep(e)
-	}
-
-	if old != nil {
-		info := s.takeOver(old, e, token)
-		log.Printf("pane %s restarted: %v in %s", id, cp.Command, cp.Cwd)
-		return info, nil
-	}
-	s.mu.Lock()
-	s.panes[id] = e
-	s.order = append(s.order, id)
-	s.mu.Unlock()
-
-	info := e.info()
-	log.Printf("pane %s created: %v in %s", id, cp.Command, cp.Cwd)
-	s.broadcast(proto.EventPaneCreated, info)
-	goSafe("pane watch "+e.p.ID(), func() { s.watch(e) })
-	return info, nil
+	return e, token, cp, nil
 }
 
 // createTask starts an agent on its own branch and worktree.

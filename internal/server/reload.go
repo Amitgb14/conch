@@ -122,6 +122,7 @@ func reloadBinary(path string) (string, *proto.Error) {
 // reload hands everything over to bin. It only returns if the exec failed,
 // after resuming the panes.
 func (s *Server) reload(bin string) {
+	s.dropSpares()
 	s.mu.Lock()
 	defer s.mu.Unlock() // held until exec: no panes come or go meanwhile
 
