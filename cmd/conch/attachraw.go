@@ -116,12 +116,31 @@ func attachRawLoop(c *client.Client, id string, in io.Reader, out io.Writer, siz
 
 // attachRawLoopAs is attachRawLoop, only looking when view is set.
 func attachRawLoopAs(c *client.Client, id string, in io.Reader, out io.Writer, size func() (int, int, bool), winch, quit <-chan os.Signal, hold, view bool) (string, bool, error) {
+	return attachRawLoopWith(c, id, in, out, size, winch, quit, hold, view, nil)
+}
+
+// attachRawLoopWith is attachRawLoopAs taking the app's control messages
+// from ctls as well as pasted (attach -control).
+func attachRawLoopWith(c *client.Client, id string, in io.Reader, out io.Writer, size func() (int, int, bool), winch, quit <-chan os.Signal, hold, view bool, ctls <-chan attachRawControl) (string, bool, error) {
 	if !serverCan(c, proto.CapPaneRaw) {
 		return "", false, nil
 	}
 	s := &rawSession{c: c, id: id, out: out, control: os.Getenv(attachControlEnv), hold: hold, view: view, logf: rawLogger(id), trace: latency.FromEnv()}
 	defer s.trace.Close()
-	s.resize(size)
+	told := false
+	if ctls != nil && !s.view {
+		// The app says the room as soon as it reaches the socket: the
+		// pane is sized to it before anything is drawn.
+		select {
+		case ctl := <-ctls:
+			s.apply(ctl, size)
+			told = s.wantCols > 0
+		case <-time.After(attachFirstRoomWait):
+		}
+	}
+	if !told {
+		s.resize(size)
+	}
 	var start proto.PaneRawStart
 	// The screen alone first, where the server can: it is drawn at once
 	// and the history follows as the first output (a Reset), rather than
@@ -132,7 +151,7 @@ func attachRawLoopAs(c *client.Client, id string, in io.Reader, out io.Writer, s
 	}
 	s.paneCols, s.paneRows = start.Cols, start.Rows
 	s.size = size
-	s.settle(start.Cols, start.Rows, size, winch)
+	s.settle(start.Cols, start.Rows, size, winch, ctls)
 	out.Write(replayed(start.Replay)) //nolint:errcheck
 	s.drew("first replay", size)
 	if why := s.ended(); why != "" {
@@ -196,6 +215,9 @@ func attachRawLoopAs(c *client.Client, id string, in io.Reader, out io.Writer, s
 			if len(held) > 0 {
 				flush.Reset(attachFlush)
 			}
+		case ctl := <-ctls:
+			s.apply(ctl, size)
+			s.release(size)
 		case <-winch:
 			if w, h, ok := size(); ok {
 				s.logf("terminal now %dx%d, pane %dx%d", w, h, s.paneCols, s.paneRows)
@@ -229,7 +251,12 @@ const rawSettlePoll = 20 * time.Millisecond
 // does not bring it back — the pane showed blank rows and a cursor. Run in
 // somebody's own terminal there is nothing to wait for: the pane was just
 // sized to it.
-func (s *rawSession) settle(cols, rows int, size func() (int, int, bool), winch <-chan os.Signal) {
+//
+// The app's control messages by socket (ctls) are taken meanwhile: a room
+// that is not the pane's size resizes the pane, and the waiting ends —
+// the server sends a fresh replay at the new size, which holdReplay holds
+// for the terminal in turn.
+func (s *rawSession) settle(cols, rows int, size func() (int, int, bool), winch <-chan os.Signal, ctls <-chan attachRawControl) {
 	if s.control == "" || cols <= 0 || rows <= 0 {
 		return
 	}
@@ -239,6 +266,11 @@ func (s *rawSession) settle(cols, rows int, size func() (int, int, bool), winch 
 			return
 		}
 		select {
+		case ctl := <-ctls:
+			s.apply(ctl, size)
+			if s.wantCols > 0 && s.wantRows > 0 && (s.wantCols != cols || s.wantRows != rows) && !s.view {
+				return
+			}
 		case <-winch:
 		case <-time.After(20 * time.Millisecond):
 		case <-deadline:

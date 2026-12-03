@@ -580,12 +580,15 @@ final class Store: ObservableObject {
         return snapshots[m]?.port(of: p)
     }
 
-    /// What a pane opened in a tab of its own will measure (fullTabSize).
-    func newPaneSize() -> (cols: Int, rows: Int)? {
-        fullTabSize(layout) { k in
+    /// What a pane opened in a tab of its own will measure (fullTabSize),
+    /// or, split beside the focused pane, half of that pane.
+    func newPaneSize(split axis: SplitNode.Axis? = nil) -> (cols: Int, rows: Int)? {
+        let measured: (String) -> (cols: Int, rows: Int)? = { k in
             guard let p = self.pane(k), let c = p.cols, let r = p.rows else { return nil }
             return (c, r)
         }
+        return ConchKit.newPaneSize(full: fullTabSize(layout, size: measured),
+                                    splitting: layout.focused.flatMap(measured), axis: axis)
     }
 
     func pane(_ k: String) -> PaneInfo? {
@@ -2857,14 +2860,17 @@ final class Store: ObservableObject {
             error = "Could not open a terminal: \(label(machine)) is not connected"
             return
         }
-        struct Create: Encodable { var cwd: String? }
+        struct Create: Encodable { var cwd: String?; var cols: Int?; var rows: Int? }
+        // Made at the size it will be shown at, so the shell never starts
+        // at the server's default and is resized as the window shows it.
+        let size = newPaneSize(split: axis)
         let cwd = at.pane.flatMap { pane($0)?.cwd }
             ?? at.dir
             ?? from.flatMap { changeViews[$0]?.changes?.worktree } // the branch's checkout, not the project's
             ?? at.project.flatMap { snapshots[machine]?.project($0)?.path }
         Task {
             do {
-                let p = try await c.call("pane.create", Create(cwd: cwd), as: PaneInfo.self)
+                let p = try await c.call("pane.create", Create(cwd: cwd, cols: size?.cols, rows: size?.rows), as: PaneInfo.self)
                 snapshots[machine, default: Snapshot()].upsert(p)
                 joinWorkspace(machine: machine, pane: p)
                 let k = key(machine, p.id)
@@ -3703,7 +3709,7 @@ final class Store: ObservableObject {
             var rows: Int?
             var chat: Bool?
         }
-        let size = newPaneSize()
+        let size = newPaneSize(split: split)
         let beside = layout.focused // asked from here, though an install may take a while
         let flip = otherKind
         otherKind = false

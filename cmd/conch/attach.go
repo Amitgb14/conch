@@ -38,7 +38,7 @@ import (
 // (pane.send_mouse) the server sends only if the program wants them.
 // Everything else typed is passed through as it came.
 
-const attachUsage = "usage: conch attach [-hold] [-raw] [-view] PANE"
+const attachUsage = "usage: conch attach [-hold] [-raw] [-view] [-control SOCKET] PANE"
 
 // Escapes this terminal is put into, and taken out of: the alternate
 // screen so whatever was there comes back, no cursor of its own (the
@@ -94,9 +94,18 @@ func runAttach(args []string) error {
 	// where the server can, frames where it cannot.
 	// -view (with -raw) only looks: the pane is never resized or claimed
 	// from here, for the Mac app's preview of a pane in ⌘K.
+	// -control (with -raw) takes the app's control messages from a unix
+	// socket it listens on at SOCKET, as well as pasted (attachsock.go).
 	hold, raw, view := false, false, false
+	control := ""
 	for len(args) > 0 {
 		switch args[0] {
+		case "-control", "--control":
+			if len(args) < 2 || args[1] == "" {
+				return errors.New(attachUsage)
+			}
+			control = args[1]
+			args = args[1:]
 		case "-hold", "--hold":
 			hold = true
 		case "-raw", "--raw":
@@ -115,8 +124,22 @@ named:
 	if view && !raw {
 		return errors.New("conch attach: -view goes with -raw")
 	}
+	if control != "" && !raw {
+		return errors.New("conch attach: -control goes with -raw")
+	}
 	if !term.IsTerminal(os.Stdin.Fd()) || !term.IsTerminal(os.Stdout.Fd()) {
 		return errors.New("conch attach needs a terminal: it shows the pane in the one it runs in")
+	}
+	var ctls <-chan attachRawControl
+	if token := os.Getenv(attachControlEnv); control != "" && token != "" {
+		// Listened on first, so the app's first room is waiting by the
+		// time the pane is asked for.
+		ch, stop, err := listenControl(control, token)
+		if err != nil {
+			return fmt.Errorf("conch attach: %w", err)
+		}
+		defer stop()
+		ctls = ch
 	}
 	c, err := connect(false)
 	if err != nil {
@@ -149,7 +172,7 @@ named:
 		return w, h, err == nil && w > 0 && h > 0
 	}
 	if raw {
-		msg, ok, err := attachRawLoopAs(c, id, os.Stdin, os.Stdout, size, winch, quit, hold, view)
+		msg, ok, err := attachRawLoopWith(c, id, os.Stdin, os.Stdout, size, winch, quit, hold, view, ctls)
 		if ok {
 			if msg != "" {
 				fmt.Fprintln(os.Stderr, msg)

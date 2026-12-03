@@ -83,11 +83,12 @@ Usage:
                                 pane, only into panes running an agent, never a plain shell
                                 ([agents] unrestricted_launch lifts it)
   conch read ID                 print a pane's visible screen
-  conch attach [-hold] [-raw] [-view] ID
+  conch attach [-hold] [-raw] [-view] [-control SOCKET] ID
                                 show a pane in this terminal and type into it (the Mac app's panes);
                                 -hold keeps an ended pane's screen until a key; -raw gives this
                                 terminal the program's own output to draw, not conch's screen;
-                                -view (with -raw) never resizes the pane or takes its size
+                                -view (with -raw) never resizes the pane or takes its size;
+                                -control (with -raw) takes the app's size messages from SOCKET
   conch close ID                close a pane
   conch rename ID [NAME]        name a pane; without NAME it gets its own back. Every
                                 command taking a pane ID takes its name too
