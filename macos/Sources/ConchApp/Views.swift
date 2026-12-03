@@ -203,6 +203,7 @@ enum ACPMarks {
     static var agents: [AgentAvailability] = []
 
     static func shown(_ agent: String) -> String { markAgent(agent, acp: agents) }
+    static func isACP(_ agent: String?) -> Bool { isACPAgent(agent, acp: agents) }
 
     /// Takes a machine's agent list in, keeping the other machines' ACP agents.
     static func note(_ list: [AgentAvailability]) {
@@ -1089,9 +1090,21 @@ struct NodeView: View {
             }
             icon
             RowSplit {
-                Text(node.title).font(isBranch ? .tree(size: 12, design: .monospaced) : .tree(size: 13, weight: inverted ? .semibold : .regular))
-                    .foregroundStyle(inverted ? Theme.window : solid ? Theme.selectedText : isMore ? Theme.muted : isSection || isSessions ? Theme.text2 : Theme.text)
-                    .lineLimit(1).truncationMode(.tail)
+                HStack(spacing: 5) {
+                    Text(node.title).font(isBranch ? .tree(size: 12, design: .monospaced) : .tree(size: 13, weight: inverted ? .semibold : .regular))
+                        .foregroundStyle(inverted ? Theme.window : solid ? Theme.selectedText : isMore ? Theme.muted : isSection || isSessions ? Theme.text2 : Theme.text)
+                        .lineLimit(1).truncationMode(.tail)
+                    if acpTagged {
+                        // It may wear another agent's mark (claude-agent-acp
+                        // Claude's): the tag tells the two rows apart.
+                        Text("ACP").font(.ui(size: 9, weight: .semibold))
+                            .foregroundStyle(solid ? Theme.selectedText.opacity(0.8) : Theme.muted)
+                            .padding(.horizontal, 4).padding(.vertical, 1)
+                            .overlay(RoundedRectangle(cornerRadius: 3).stroke(solid ? Theme.selectedText.opacity(0.5) : Theme.muted.opacity(0.6), lineWidth: 0.8))
+                            .fixedSize()
+                            .help("runs over the Agent Client Protocol")
+                    }
+                }
                 if showButtons, let b = store.rowButtons(for: node) {
                     RowButtonsView(store: store, node: node, buttons: b, color: solid ? Theme.selectedText : cursor ? Theme.text : Theme.text2)
                 } else {
@@ -1161,6 +1174,12 @@ struct NodeView: View {
         // Any other row gives the tree the keyboard, as in the TUI.
         store.focusSidebar()
         activate()
+    }
+
+    /// An agent row whose agent runs over ACP.
+    var acpTagged: Bool {
+        if case .agent(let id) = node.kind { return ACPMarks.isACP(store.pane(id)?.agent?.name) }
+        return false
     }
 
     var isPane: Bool {
