@@ -205,6 +205,25 @@ public struct CellMetrics: Equatable, Sendable {
         let top = min(max(0, (sh - rows * ch) / 2), (2 * ex + cw) / 2)
         return (Double(left) / scale, Double(top) / scale)
     }
+
+    /// gridOrigin for a terminal inset in its pane's box, from the box's
+    /// top left: what draws over the whole box (copy mode) starts here.
+    public func gridOrigin(inBox width: Double, height: Double, scale: Double,
+                           inset: TerminalInset = .pane) -> (x: Double, y: Double) {
+        let g = gridOrigin(width: max(0, width - inset.left - inset.right),
+                           height: max(0, height - inset.top - inset.bottom), scale: scale)
+        return (inset.left + g.x, inset.top + g.y)
+    }
+}
+
+/// The space round a pane's terminal in its box, in points: the box shows
+/// the pane's colour there and the terminal's own padding starts inside.
+public struct TerminalInset: Equatable, Sendable {
+    public var left: Double
+    public var right: Double
+    public var top: Double
+    public var bottom: Double
+    public static let pane = TerminalInset(left: 8, right: 4, top: 6, bottom: 4)
 }
 
 /// The room a raw pane's space holds, kept up to date. The space is what

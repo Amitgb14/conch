@@ -24,10 +24,13 @@ struct CopyModeView: View {
         GeometryReader { geo in
             // Where Ghostty put its first cell: the padding balanced round
             // the grid, so the text lies on the letters it copies.
-            let origin = metrics?.gridOrigin(width: geo.size.width, height: geo.size.height, scale: scale) ?? (x: 8, y: 6)
+            let origin = metrics?.gridOrigin(inBox: geo.size.width, height: geo.size.height, scale: scale) ?? (x: 8, y: 6)
             // The search bar covers the last lines: the cursor stays above it.
             let bar = mode.searching || !mode.query.isEmpty ? 2 : 0
-            let rows = max(1, Int((geo.size.height - 2 * padY) / cell.height) - bar)
+            // As many rows as Ghostty's grid has, in the space inside the inset.
+            let inset = TerminalInset.pane
+            let grid = Int((geo.size.height - inset.top - inset.bottom - 2 * padY) / cell.height)
+            let rows = max(1, grid - bar)
             let shown = mode.shown(rows: rows)
             VStack(alignment: .leading, spacing: 0) {
                 if let r = shown {

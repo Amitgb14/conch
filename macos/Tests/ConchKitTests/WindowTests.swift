@@ -621,3 +621,19 @@ import Testing
     let none = m.gridOrigin(width: 1020, height: 382, scale: 0)
     #expect(none.x == 8 && none.y == 6)
 }
+
+// A pane's terminal sits inset in its box (TerminalHost's DropBox), and
+// copy mode draws over the whole box: its first cell is the inset plus
+// Ghostty's balanced padding in what is left. Measured from the box's
+// edge it sat 8 points left and a line low of Ghostty's text.
+@Test func gridOriginInTheBoxCountsTheInset() {
+    let m = CellMetrics(cellWidth: 8, cellHeight: 17, padX: 8, padY: 6)
+    let i = TerminalInset.pane
+    #expect(i.left == 8 && i.right == 4 && i.top == 6 && i.bottom == 4)
+    // A box whose inner space is the exact fit of the earlier test.
+    let o = m.gridOrigin(inBox: 1000 + i.left + i.right, height: 352 + i.top + i.bottom, scale: 2)
+    #expect(o.x == i.left + 8 && o.y == i.top + 6)
+    // A box smaller than its inset: no negative space, never a crash.
+    let tiny = m.gridOrigin(inBox: 3, height: 2, scale: 2)
+    #expect(tiny.x >= i.left && tiny.y >= i.top)
+}

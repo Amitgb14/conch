@@ -460,7 +460,11 @@ final class DropBox: NSView {
     /// The space a terminal has: the box less a margin, wider on the left
     /// as the cards have always had it.
     static func fill(_ b: NSRect) -> NSRect {
-        NSRect(x: b.minX + 8, y: b.minY + 4, width: max(b.width - 12, 1), height: max(b.height - 10, 1))
+        // Not flipped: the bottom inset is the one added to y. Copy mode
+        // reads the same insets to lay its text on the terminal's.
+        let i = TerminalInset.pane
+        return NSRect(x: b.minX + i.left, y: b.minY + i.bottom,
+                      width: max(b.width - i.left - i.right, 1), height: max(b.height - i.top - i.bottom, 1))
     }
 
     /// The letterbox's edge: a dashed line along the right and bottom of a
