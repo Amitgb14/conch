@@ -124,3 +124,17 @@ func TestWorktreesSectionNothingSaved(t *testing.T) {
 		t.Fatalf("a figure with nothing saved:\n%s", ansi.Strip(got))
 	}
 }
+
+// The project page's Worktrees heading says the total as well.
+func TestProjectPageSaysWhatWorktreesSaved(t *testing.T) {
+	m, _ := a1Fixture(t, false)
+	proj := m.machines[0].projects[0]
+	if got := ansi.Strip(strings.Join(m.projectLines(localMachine, proj, 100), "\n")); strings.Contains(got, "saved") {
+		t.Fatalf("nothing saved, yet:\n%s", got)
+	}
+	proj.Worktrees[1].Saved = 5 << 20
+	got := ansi.Strip(strings.Join(m.projectLines(localMachine, proj, 100), "\n"))
+	if !strings.Contains(got, "Worktrees  2 · 5.0 MB saved by copy-on-write") {
+		t.Fatalf("project page:\n%s", got)
+	}
+}

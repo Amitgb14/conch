@@ -1077,7 +1077,11 @@ func (m Model) projectLines(mid string, proj proto.ProjectInfo, w int) []string 
 	}
 
 	if proj.Git {
-		lines = append(lines, "", styleBold.Render("Worktrees")+styleMuted.Render(fmt.Sprintf("  %d", len(proj.Worktrees))))
+		head := styleBold.Render("Worktrees") + styleMuted.Render(fmt.Sprintf("  %d", len(proj.Worktrees)))
+		if n := worktreesSaved(linkedWorktrees(proj)); n > 0 {
+			head += styleMuted.Render(" · ") + styleOK.Render(savedBytes(n)+" saved by copy-on-write")
+		}
+		lines = append(lines, "", fit(head, w))
 		for _, wt := range proj.Worktrees {
 			name := wt.Branch
 			if wt.Detached && wt.Branch == "" {
