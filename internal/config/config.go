@@ -764,8 +764,8 @@ type UICfg struct {
 // ChatCfg is what a new Chat session starts with (#428).
 type ChatCfg struct {
 	// Permission is what the agent may do unasked: "ask" (the default),
-	// "accept_edits", "auto" or "full" — never more than the agent itself
-	// enforces.
+	// "accept_edits", "auto", "full", or "plan" — Ask, in plan mode, for
+	// an agent that has one — never more than the agent itself enforces.
 	Permission string `toml:"permission,omitempty"`
 	// FollowUp is what Enter does with a message while the agent works:
 	// "queue" (the default) or "steer"; the other key does the other.
@@ -776,6 +776,37 @@ type ChatCfg struct {
 	// QueueMax is how many messages a chat holds while its agent works;
 	// one more is refused until there is room. 0 is DefaultChatQueueMax.
 	QueueMax int `toml:"queue_max,omitempty"`
+	// FullAgents limits Permission "full" to these agents; the rest start
+	// on Ask. None named is every agent.
+	FullAgents []string `toml:"full_agents,omitempty"`
+	// Models is the model a new Chat session of each agent starts on, by
+	// agent; an agent not named starts on its own default.
+	Models map[string]string `toml:"models,omitempty"`
+
+	// How a chat reads, in Conch.app (board 21): Style "geist" (the
+	// default), "plex" or "inter"; TextSize "small", "default" or
+	// "large"; Width "readable" (a centred column, the default) or
+	// "wide"; Thinking "folded" (the default) or "shown".
+	Style    string `toml:"style,omitempty"`
+	TextSize string `toml:"text_size,omitempty"`
+	Width    string `toml:"width,omitempty"`
+	Thinking string `toml:"thinking,omitempty"`
+}
+
+// ChatPermPlan is [chat] permission's "plan": Ask, in plan mode.
+const ChatPermPlan = "plan"
+
+// FullFor says Permission "full" reaches agent.
+func (c ChatCfg) FullFor(agent string) bool {
+	if len(c.FullAgents) == 0 {
+		return true
+	}
+	for _, a := range c.FullAgents {
+		if a == agent {
+			return true
+		}
+	}
+	return false
 }
 
 // DefaultChatQueueMax is a chat's queue when [chat] queue_max is unset.

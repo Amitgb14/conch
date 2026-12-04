@@ -60,6 +60,7 @@ func (s *Server) launchAllowed(c *client, cp proto.PaneCreateParams) (proto.Pane
 	if !ok {
 		return cp, nil
 	}
+	cp = agentChatAsks(cp)
 	args, why := agentLaunch(cp)
 	if why == "" {
 		cp.AgentArgs = args
@@ -69,6 +70,16 @@ func (s *Server) launchAllowed(c *client, cp proto.PaneCreateParams) (proto.Pane
 		return cp, nil
 	}
 	return cp, outOfScope(caller, "%s: an agent may choose which agent to start and its --model, nothing else ([agents] unrestricted_launch in config.toml allows more)", why)
+}
+
+// agentChatAsks is cp started by an agent: a Chat session it did not give
+// a permission starts on Ask, not on [chat] permission — the person's
+// default, which may be Full access, is the person's.
+func agentChatAsks(cp proto.PaneCreateParams) proto.PaneCreateParams {
+	if cp.Chat && cp.ChatPermission == "" {
+		cp.ChatPermission = proto.ChatPermAsk
+	}
+	return cp
 }
 
 // agentLaunch is cp's agent_args as conch will pass them when cp is
