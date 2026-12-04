@@ -94,8 +94,8 @@ extension Store {
     /// The panes put in this window since old, taken out of any other
     /// window that showed them: a pane is in one place.
     func claimPanes(since old: Layout) {
-        let was = Set(old.tabs.flatMap(\.root.panes))
-        for k in layout.tabs.flatMap(\.root.panes) where !was.contains(k) && isPaneKey(k) {
+        let was = Set(old.allPanes)
+        for k in layout.allPanes where !was.contains(k) && isPaneKey(k) {
             AppWindows.shared.holder(of: k, except: self)?.release(k)
         }
     }
@@ -112,14 +112,16 @@ extension Store {
     /// Back on screen after being closed: what another window took in the
     /// meantime is that window's.
     func dropHeldElsewhere() {
-        for k in layout.tabs.flatMap(\.root.panes) where AppWindows.shared.holder(of: k, except: self) != nil { release(k) }
+        for k in layout.allPanes where AppWindows.shared.holder(of: k, except: self) != nil { release(k) }
     }
 
     /// The first window's browsers as they were at the last quit, each
-    /// tab of them back, ahead of what the server's view adds.
+    /// tab of them back, ahead of what the server's view adds — and its
+    /// floating panes, which the TUI's view never has.
     func restoreBrowsers(_ s: SavedLayout) {
         savedBrowsers = s.browsers ?? [:]
         let l = s.layout()
+        layout.addFloats(l.floats)
         guard !l.tabs.isEmpty else { return }
         layout.tabs += l.tabs
     }
