@@ -28,7 +28,7 @@ var helpAliases = map[string]string{
 // whose section is not named after them.
 var helpDocs = map[string]string{
 	"new": "panes", "ssh": "panes", "status": "panes", "read": "panes", "attach": "panes", "send": "panes", "wait": "panes", "close": "panes",
-	"rename": "panes", "redraw": "panes", "view": "panes", "show": "panes",
+	"rename": "panes", "redraw": "panes", "view": "panes", "show": "panes", "browse": "panes", "session": "panes",
 	"schedule": "task", "ticket": "task", "skill": "agent", "acp": "agent", "upload": "machine", "download": "machine",
 }
 
