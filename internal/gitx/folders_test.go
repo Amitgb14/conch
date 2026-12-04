@@ -144,3 +144,22 @@ func TestCloneTree(t *testing.T) {
 		t.Errorf("writing the clone changed the original: %q", s)
 	}
 }
+
+func TestTreeSize(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "a", "12345")
+	write(t, dir, "sub/b", "123")
+	if err := os.Symlink("a", filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	got := TreeSize(dir)
+	if got != (Cloned{Files: 2, Bytes: 8}) {
+		t.Errorf("TreeSize = %+v, want 2 files, 8 bytes (a symlink is neither)", got)
+	}
+	if got := TreeSize(filepath.Join(dir, "missing")); got != (Cloned{}) {
+		t.Errorf("missing folder = %+v", got)
+	}
+	if got := TreeSize(filepath.Join(dir, "a")); got != (Cloned{Files: 1, Bytes: 5}) {
+		t.Errorf("a file = %+v", got)
+	}
+}

@@ -327,3 +327,63 @@ func TestAddWorktreeSparseLeftToGit(t *testing.T) {
 		t.Error("the sparse patterns were not followed")
 	}
 }
+
+// What a worktree was given by clones is counted: each file that cloned
+// and that git then left as it was, by its size.
+func TestAddWorktreeClonedCounts(t *testing.T) {
+	root := cloneRepo(t)
+	watchClones(t, copyBytes)
+	wt := filepath.Join(filepath.Dir(root), "wt")
+	got, err := AddWorktreeCloned(ctx, root, wt, "feat", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want Cloned
+	for _, rel := range []string{"README.md", "run.sh", "src/a.go", "src/deep/b.go", "changes.txt"} {
+		st, err := os.Stat(filepath.Join(root, rel))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want.Files++
+		want.Bytes += st.Size()
+	}
+	if got != want {
+		t.Errorf("cloned %+v, want %+v", got, want)
+	}
+}
+
+// A clone git had to write over is the checkout's, not a clone's, and
+// is not counted.
+func TestAddWorktreeClonedSkipsRewritten(t *testing.T) {
+	root := cloneRepo(t)
+	watchClones(t, func(src, dst string) error {
+		if err := copyBytes(src, dst); err != nil {
+			return err
+		}
+		if filepath.Base(src) == "a.go" {
+			return os.WriteFile(dst, []byte("written meanwhile\n"), 0o644)
+		}
+		return nil
+	})
+	wt := filepath.Join(filepath.Dir(root), "wt")
+	got, err := AddWorktreeCloned(ctx, root, wt, "feat", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Files != 4 {
+		t.Errorf("counted %d files, want 4 (a.go was written over)", got.Files)
+	}
+}
+
+func TestAddWorktreeClonedNothingWithoutClones(t *testing.T) {
+	root := cloneRepo(t)
+	watchClones(t, func(string, string) error { return ErrNoClone })
+	wt := filepath.Join(filepath.Dir(root), "wt")
+	got, err := AddWorktreeCloned(ctx, root, wt, "feat", "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != (Cloned{}) {
+		t.Errorf("counted %+v without clones", got)
+	}
+}

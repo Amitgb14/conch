@@ -296,6 +296,8 @@ func (m Model) rowParts(r row) (glyph string, glyphStyle lipgloss.Style, label s
 		return "◆", styleAccent, proj.Name, styleBold, joinRight(right, m.attentionBadge(r.machine, proj.ID))
 	case kindBranches:
 		return "", glyphStyle, "Branches", styleMuted, styleMuted.Render(fmt.Sprint(r.count))
+	case kindWorktrees:
+		return "", glyphStyle, "Worktrees", styleMuted, worktreesParts(m.project(r.machine, r.projectID), r.count)
 	case kindAgents:
 		u := m.projectUsage(r.machine, r.projectID)
 		if r.projectID == "" {
@@ -364,7 +366,7 @@ func (m Model) rowParts(r row) (glyph string, glyphStyle lipgloss.Style, label s
 		}
 		if p.State == proto.PaneExited {
 			right = style.Render(state)
-		} else if p.Branch != "" {
+		} else if p.Branch != "" && !(p.Agent != nil && m.cfg.Agents.HideBranch) {
 			right = styleMuted.Render(p.Branch)
 		} else if state != "" && p.Agent != nil {
 			right = style.Render(state)
@@ -401,7 +403,7 @@ func (m Model) branchParts(r row) (string, lipgloss.Style, string, lipgloss.Styl
 	}
 	var wt *proto.WorktreeInfo
 	for i := range proj.Worktrees {
-		if proj.Worktrees[i].Branch == r.branch {
+		if proj.Worktrees[i].Branch == r.branch && (r.worktree == "" || proj.Worktrees[i].Path == r.worktree) {
 			wt = &proj.Worktrees[i]
 		}
 	}
@@ -413,6 +415,18 @@ func (m Model) branchParts(r row) (string, lipgloss.Style, string, lipgloss.Styl
 		}
 	}
 
+	// Under Worktrees a row is the checkout: its changes and what its
+	// clones saved, the rest being the same branch's row under Branches.
+	if r.worktree != "" {
+		var parts []string
+		if wt != nil && wt.Status != nil && !wt.Status.Clean() {
+			parts = append(parts, diffStat(wt.Status.Added, wt.Status.Deleted))
+		}
+		if wt != nil && wt.Saved > 0 {
+			parts = append(parts, styleOK.Render(savedShort(wt.Saved)))
+		}
+		return glyph, glyphStyle, r.branch, labelStyle, strings.Join(parts, " ")
+	}
 	var parts []string
 	// Agents working on this branch, worst state first.
 	if g, style, ok := m.branchAgentGlyph(r.machine, proj.ID, r.branch); ok {
@@ -702,6 +716,10 @@ func (m Model) leafTitle(l *leaf) string {
 		if proj := m.project(v.Machine, v.ProjectID); proj != nil {
 			return " branches · " + proj.Name + " "
 		}
+	case kindWorktrees:
+		if proj := m.project(v.Machine, v.ProjectID); proj != nil {
+			return " worktrees · " + proj.Name + " "
+		}
 	case kindAgents, kindTerminals, kindSSH:
 		what := map[nodeKind]string{kindAgents: "agents", kindTerminals: "terminals", kindSSH: "ssh"}[v.Kind]
 		if proj := m.project(v.Machine, v.ProjectID); proj != nil {
@@ -836,6 +854,10 @@ func (m Model) leafBody(l *leaf, w, h int, focused bool) []string {
 	case kindBranches:
 		if proj := m.project(v.Machine, v.ProjectID); proj != nil {
 			return m.branchesLines(v.Machine, *proj, w)
+		}
+	case kindWorktrees:
+		if proj := m.project(v.Machine, v.ProjectID); proj != nil {
+			return m.worktreesLines(v.Machine, *proj, w)
 		}
 	case kindAgents, kindTerminals, kindSSH:
 		return m.sectionLines(v.Machine, v.ProjectID, v.Kind, w)
@@ -1055,7 +1077,11 @@ func (m Model) projectLines(mid string, proj proto.ProjectInfo, w int) []string 
 	}
 
 	if proj.Git {
-		lines = append(lines, "", styleBold.Render("Worktrees")+styleMuted.Render(fmt.Sprintf("  %d", len(proj.Worktrees))))
+		head := styleBold.Render("Worktrees") + styleMuted.Render(fmt.Sprintf("  %d", len(proj.Worktrees)))
+		if n := worktreesSaved(linkedWorktrees(proj)); n > 0 {
+			head += styleMuted.Render(" · ") + styleOK.Render(savedBytes(n)+" saved by copy-on-write")
+		}
+		lines = append(lines, "", fit(head, w))
 		for _, wt := range proj.Worktrees {
 			name := wt.Branch
 			if wt.Detached && wt.Branch == "" {

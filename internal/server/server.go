@@ -84,7 +84,8 @@ type Server struct {
 	// cloud is the cloud agent beside this server, on a Conch Cloud
 	// machine (cloud.go).
 	cloud     cloudAgent
-	ports     *portBook // the ports each worktree is given
+	ports     *portBook  // the ports each worktree is given
+	clones    *cloneBook // what each worktree saved by being cloned
 	schedules *scheduleBook
 	reviews   *reviewBook
 	autopilot *autopilot
@@ -211,6 +212,7 @@ func New(sockPath, configDir string) *Server {
 	s.projects = newProjectManager(s, configDir)
 	s.groups = loadGroups(s, configDir)
 	s.ports = loadPortBook(configDir)
+	s.clones = loadCloneBook(configDir)
 	s.views = newViewBook()
 	s.stars = loadStars(configDir)
 	s.tokens = loadTokens(configDir)

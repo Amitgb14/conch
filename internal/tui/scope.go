@@ -87,7 +87,7 @@ func (m Model) rowScope(r row) tabScope {
 		s := m.groupOf(r.machine, pid)
 		s.section = m.paneSection(r.machine, r.paneID)
 		return s
-	case kindBranches, kindBranch, kindMore:
+	case kindBranches, kindWorktrees, kindBranch, kindMore:
 		// A branch is about its changes: list the tabs showing those, not
 		// the project's agents and terminals.
 		s := m.groupOf(r.machine, r.projectID)
@@ -285,7 +285,7 @@ func (m *Model) pickTab() {
 // of tabs.
 func pageRow(k nodeKind) bool {
 	switch k {
-	case kindProject, kindBranches, kindBranch, kindMore, kindSessions, kindAgents, kindTerminals, kindSSH, kindReviewQueue, kindSavedSSH, kindFiles:
+	case kindProject, kindBranches, kindWorktrees, kindBranch, kindMore, kindSessions, kindAgents, kindTerminals, kindSSH, kindReviewQueue, kindSavedSSH, kindFiles:
 		return true
 	}
 	return false

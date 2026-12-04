@@ -270,12 +270,17 @@ public struct WorktreeInfo: Decodable, Equatable, Sendable {
     /// too: two agents heading for the same conflict. nil from an older
     /// server.
     public var overlaps: [WorktreeOverlap]?
+    /// The bytes this checkout shares with the main one through
+    /// copy-on-write clones, as it was made. nil from an older server,
+    /// for the main checkout, and where nothing clones.
+    public var saved: Int64?
 
-    public init(path: String, branch: String?, main: Bool? = nil, port: Int? = nil) {
+    public init(path: String, branch: String?, main: Bool? = nil, port: Int? = nil, saved: Int64? = nil) {
         self.path = path
         self.branch = branch
         self.main = main
         self.port = port
+        self.saved = saved
     }
 }
 

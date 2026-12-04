@@ -675,6 +675,7 @@ func (pm *projectManager) apply(p *project, info proto.ProjectInfo, stamp string
 	info.Setup = old.Setup
 	for i := range info.Worktrees {
 		info.Worktrees[i].Port = pm.s.ports.of(info.Worktrees[i].Path)
+		info.Worktrees[i].Saved = pm.s.clones.of(info.Worktrees[i].Path)
 	}
 	old.Refreshed, info.Refreshed = time.Time{}, time.Now()
 	changed := !reflect.DeepEqual(old, withoutTime(info))
@@ -1081,10 +1082,12 @@ func (pm *projectManager) addWorktree(p *project, branch, base string) (path str
 		}
 		path = fmt.Sprintf("%s-%d", gitx.WorktreeDir(p.root, branch), i)
 	}
-	if err := gitx.AddWorktree(ctx, p.root, path, branch, base); err != nil {
+	cloned, err := gitx.AddWorktreeCloned(ctx, p.root, path, branch, base)
+	if err != nil {
 		return "", nil, proto.Errorf(proto.ErrBadRequest, "%v", err)
 	}
-	log.Printf("project %s: worktree %s for %s", p.id, path, branch)
+	pm.s.clones.set(path, "", cloned.Bytes)
+	log.Printf("project %s: worktree %s for %s (%d files cloned, %d bytes)", p.id, path, branch, cloned.Files, cloned.Bytes)
 	if res, err := pm.copyLocalFiles(p, path, false); err != nil {
 		log.Printf("project %s: local files: %v", p.id, err)
 	} else if len(res.Copied) > 0 {
@@ -1095,7 +1098,7 @@ func (pm *projectManager) addWorktree(p *project, branch, base string) (path str
 	// checkout can be previewed and its setup told where to listen.
 	port := pm.s.ports.assign(path)
 	p.mu.Lock()
-	p.info.Worktrees = append(p.info.Worktrees, proto.WorktreeInfo{Path: path, Branch: branch, Port: port})
+	p.info.Worktrees = append(p.info.Worktrees, proto.WorktreeInfo{Path: path, Branch: branch, Port: port, Saved: pm.s.clones.of(path)})
 	p.gen++
 	p.mu.Unlock()
 	pm.request(p)
@@ -1132,6 +1135,7 @@ func (pm *projectManager) removeWorktree(wp proto.WorktreeRemoveParams) *proto.E
 	log.Printf("project %s: removed worktree %s", p.id, wp.Path)
 	pm.s.closeDoneReviewers(p.id, target.Branch, wp.Path)
 	pm.s.ports.release(wp.Path)
+	pm.s.clones.forget(wp.Path)
 	pm.request(p)
 	return nil
 }

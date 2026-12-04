@@ -1268,7 +1268,8 @@ struct NodeView: View {
                 .frame(width: 10, height: 10).frame(width: 14)
         case .section(let name):
             // Each group with an icon of its own, as Files and Sessions have.
-            TreeIcon(name == "Agents" ? "bot" : name == "Branches" ? "git-branch" : "square-terminal", look: store.appLook, color: Theme.muted, size: 12)
+            TreeIcon(name == "Agents" ? "bot" : name == "Branches" ? "git-branch" : name == "Worktrees" ? "git-fork" : "square-terminal",
+                     look: store.appLook, color: Theme.muted, size: 12)
         }
     }
 
@@ -1334,8 +1335,9 @@ struct NodeView: View {
                 HStack(spacing: 6) {
                     // Its branch, muted, as the TUI's row has it: what it is
                     // working on, cut in the middle before the state gives
-                    // way — the state is what a glance is for.
-                    if let b = p.branch, !b.isEmpty {
+                    // way — the state is what a glance is for. Settings →
+                    // Agents can leave it off an agent's row ([agents] hide_branch).
+                    if let b = p.branch, !b.isEmpty, store.showAgentBranch || p.agent == nil {
                         Text(b).font(.tree(size: 11, design: .monospaced)).foregroundStyle(dim)
                             .lineLimit(1).truncationMode(.middle)
                             .help(b)
@@ -1413,6 +1415,15 @@ struct NodeView: View {
                 if let pk = sectionProject(node.id) {
                     let c = store.costChip(machine: unkey(pk).machine, project: unkey(pk).id, agentsOnly: true)
                     if !c.isEmpty { muted(c) }
+                }
+                if !node.badge.isEmpty { muted(node.badge) }
+            }.fixedSize()
+        case .section(let name) where name == "Worktrees":
+            // What copy-on-write saved across them, in green, then how many.
+            HStack(spacing: 6) {
+                if !node.detail.isEmpty {
+                    Text(node.detail).font(.tree(size: 11.5, design: .monospaced)).foregroundStyle(Theme.ok)
+                        .help("\(node.detail) saved on disk: these worktrees share their files with the main checkout through copy-on-write clones, as each was made")
                 }
                 if !node.badge.isEmpty { muted(node.badge) }
             }.fixedSize()

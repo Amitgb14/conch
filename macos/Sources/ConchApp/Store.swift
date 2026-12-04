@@ -1143,6 +1143,8 @@ final class Store: ObservableObject {
         if ts != teams { teams = ts }
         let cost = showsCost(toml: toml ?? "")
         if cost != showCost { showCost = cost }
+        let branch = showsAgentBranch(toml: toml ?? "")
+        if branch != showAgentBranch { showAgentBranch = branch }
         // Scenes of your own, read again each time as themes are: one
         // added or changed is offered, and in use, without restarting.
         let scenes = userScenes(in: (conchDir as NSString).appendingPathComponent("scenes"))
@@ -2272,6 +2274,8 @@ final class Store: ObservableObject {
     private(set) var notifySettings = NotifySettings()
     /// [ui] cost: what agents spend, on the tree's rows and in pane headers.
     @Published private(set) var showCost = true
+    /// [agents] hide_branch turned off: an agent's row in the tree shows its branch.
+    @Published private(set) var showAgentBranch = true
     /// config.toml's [app]: where the tabs go, density, glass, ports.
     @Published private(set) var appLook = AppLook()
     /// Told when [app] changes, for what AppKit draws (the toolbar, the

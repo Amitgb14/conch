@@ -707,3 +707,21 @@ func TestParkMinutes(t *testing.T) {
 		t.Fatalf("loaded %+v %v", cfg.Agents, err)
 	}
 }
+
+// hide_branch loads, saves, and is left out of a file that never set it.
+func TestHideBranchRoundTrips(t *testing.T) {
+	t.Setenv("CONCH_HOME", t.TempDir())
+	if err := os.WriteFile(File(), []byte("[agents]\ndefault = \"codex\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load()
+	if err != nil || cfg.Agents.HideBranch {
+		t.Fatalf("unset: %v, %v", cfg.Agents.HideBranch, err)
+	}
+	if err := os.WriteFile(File(), []byte("[agents]\nhide_branch = true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err = Load(); err != nil || !cfg.Agents.HideBranch {
+		t.Fatalf("set: %v, %v", cfg.Agents.HideBranch, err)
+	}
+}

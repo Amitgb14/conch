@@ -720,6 +720,20 @@ extension Snapshot {
                 let count = max(pr.branches?.count ?? 0, listed.count)
                 sections.append(TreeNode(id: "s:\(pk):branches", kind: .section("Branches"), title: "Branches", badge: "\(count)", children: branches, fold: tui + "/branches"))
             }
+            // Each checkout of its own and what clones saved, the TUI's
+            // Worktrees: folded until opened, since its line is the figure
+            // and its rows repeat branches listed just above.
+            let linked = linkedWorktrees(pr)
+            if !linked.isEmpty {
+                let rows = linked.map { w in
+                    TreeNode(id: "w:\(pk):\(w.path)", kind: .branch(project: pk, name: w.branch ?? "", checkedOut: true),
+                             title: w.branch ?? "", parts: worktreeBadgeParts(w))
+                }
+                let total = linked.reduce(Int64(0)) { $0 + ($1.saved ?? 0) }
+                sections.append(TreeNode(id: "s:\(pk):worktrees", kind: .section("Worktrees"), title: "Worktrees",
+                                         detail: total > 0 ? savedShort(total) : "", badge: "\(linked.count)",
+                                         children: rows, fold: tui + "/worktrees", foldDefault: false))
+            }
             if !terminals.isEmpty {
                 sections.append(TreeNode(id: "s:\(pk):terminals", kind: .section("Terminals"), title: "Terminals", badge: "\(terminalPanes.count)", children: terminals, fold: tui + "/terminals"))
             }
@@ -1373,6 +1387,36 @@ public struct BadgePart: Equatable, Sendable {
         self.text = text
         self.tone = tone
     }
+}
+
+/// A project's checkouts other than the main one that are on a branch,
+/// as the TUI lists them under Worktrees: a detached one (a triage run's)
+/// is the server's, not somebody's work.
+public func linkedWorktrees(_ pr: ProjectInfo) -> [WorktreeInfo] {
+    (pr.worktrees ?? []).filter { $0.main != true && !($0.branch ?? "").isEmpty }
+}
+
+/// A worktree's row under Worktrees: its changes, then what its clones
+/// saved, in green — the TUI's.
+public func worktreeBadgeParts(_ w: WorktreeInfo) -> [BadgePart] {
+    var out: [BadgePart] = []
+    if let st = w.status, (st.files ?? 0) > 0 {
+        if let a = st.added, a > 0 { out.append(BadgePart("+\(a)", .added)) }
+        if let d = st.deleted, d > 0 { out.append(BadgePart("−\(d)", .removed)) }
+    }
+    if let n = w.saved, n > 0 { out.append(BadgePart(savedShort(n), .ok)) }
+    return out
+}
+
+/// A size for a tree row, the TUI's savedShort: one decimal only while
+/// it says something.
+public func savedShort(_ n: Int64) -> String {
+    let units: [(Int64, String)] = [(1 << 40, "T"), (1 << 30, "G"), (1 << 20, "M"), (1 << 10, "K")]
+    for (size, unit) in units where n >= size {
+        let v = Double(n) / Double(size)
+        return v < 10 ? String(format: "%.1f%@", v, unit) : String(format: "%.0f%@", v, unit)
+    }
+    return "\(n)B"
 }
 
 /// What git left unfinished, in a word beside the branch (gitx.OperationWord).
