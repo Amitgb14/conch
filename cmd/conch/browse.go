@@ -221,12 +221,13 @@ func runSessionList(args []string) error {
 		if s.PaneID != "" {
 			open = "open in " + s.PaneID
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", s.Agent, firstNonEmpty(s.ID, "-"), s.Updated.Local().Format("Jan 2 15:04"), oneLine(s.Title, 60), open)
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", s.Agent, firstNonEmpty(s.ID, "-"), s.Updated.Local().Format("Jan 2 15:04"), sessionLine(s.Title, 60), open)
 	}
 	return w.Flush()
 }
 
-func oneLine(s string, max int) string {
+// sessionLine is a title on one line, cut to max.
+func sessionLine(s string, max int) string {
 	s = strings.Join(strings.Fields(s), " ")
 	if r := []rune(s); len(r) > max {
 		return string(r[:max-1]) + "…"
