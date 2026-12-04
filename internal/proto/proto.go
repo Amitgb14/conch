@@ -1169,6 +1169,11 @@ type WorktreeInfo struct {
 	// Port is the first of the PortBlock ports given to this checkout, as
 	// CONCH_PORT in every pane started in it; 0 until one has been.
 	Port int `json:"port,omitempty"`
+	// Saved is the bytes this checkout shares with the main one through
+	// copy-on-write clones, as it was made: its tracked files and each
+	// local folder cloned whole. 0 for the main checkout, where nothing
+	// clones, and from older servers.
+	Saved int64 `json:"saved,omitempty"`
 	// Overlaps are the other checkouts of the project that have touched
 	// files this one has too: two agents heading for the same merge
 	// conflict. Conflicts are the files merging this branch into the base

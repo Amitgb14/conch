@@ -139,11 +139,25 @@ func (pm *projectManager) copyLocalFiles(p *project, dst string, overwrite bool)
 		switch why := cp(filepath.Join(p.root, rel), filepath.Join(dst, rel), overwrite); why {
 		case "":
 			res.Copied = append(res.Copied, rel)
+			if strings.HasSuffix(rel, "/") {
+				pm.measureFolder(p, dst, rel)
+			}
 		default:
 			res.Skipped = append(res.Skipped, fmt.Sprintf("%s (%s)", rel, why))
 		}
 	}
 	return res, nil
+}
+
+// measureFolder records what a folder cloned into the worktree at dst
+// saved. A node_modules is tens of thousands of files, so it is counted
+// in the background and the project refreshed when it is, rather than
+// holding up the worktree.
+func (pm *projectManager) measureFolder(p *project, dst, rel string) {
+	goSafe("measure "+rel, func() {
+		pm.s.clones.set(dst, rel, gitx.TreeSize(filepath.Join(dst, rel)).Bytes)
+		pm.request(p)
+	})
 }
 
 // cloneFolder clones the folder src to dst. It never overwrites — a

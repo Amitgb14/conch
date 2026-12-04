@@ -616,3 +616,66 @@ func TestWorktreeLocalFolders(t *testing.T) {
 		t.Fatal("the main checkout's folder must stay")
 	}
 }
+
+// A worktree made of clones says how much it saved: its tracked files
+// and its cloned folders, once the folders have been measured. Where
+// nothing clones it says nothing.
+func TestWorktreeSaved(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	c, dir := startServer(t)
+	repo := filepath.Join(dir, "app")
+	git(t, dir, "init", "-q", "-b", "main", repo)
+	git(t, repo, "config", "user.name", "t")
+	git(t, repo, "config", "user.email", "t@example.com")
+	write(t, filepath.Join(repo, ".gitignore"), "node_modules\n")
+	write(t, filepath.Join(repo, "src/main.go"), "package main\n")
+	git(t, repo, "add", ".")
+	git(t, repo, "commit", "-q", "-m", "init")
+	write(t, filepath.Join(repo, "node_modules/pkg/index.js"), "module.exports = 1\n")
+
+	probe := filepath.Join(dir, "probe")
+	clones := gitx.CloneFile(filepath.Join(repo, ".gitignore"), probe) == nil
+	os.Remove(probe)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	var proj proto.ProjectInfo
+	if err := c.Call(ctx, proto.MethodProjectAdd, proto.ProjectAddParams{Path: repo}, &proj); err != nil {
+		t.Fatal(err)
+	}
+	waitProject(t, c, func(p proto.ProjectInfo) bool { return p.ID == proj.ID && p.Git && len(p.Worktrees) > 0 })
+	var wt proto.WorktreeResult
+	if err := c.Call(ctx, proto.MethodWorktreeAdd, proto.WorktreeAddParams{ProjectID: proj.ID, Branch: "feat"}, &wt); err != nil {
+		t.Fatal(err)
+	}
+	want := int64(0)
+	if clones {
+		want = int64(len("node_modules\n") + len("package main\n") + len("module.exports = 1\n"))
+	}
+	saved := func(p proto.ProjectInfo) (int64, bool) {
+		for _, w := range p.Worktrees {
+			if w.Path == wt.Path {
+				return w.Saved, true
+			}
+		}
+		return 0, false
+	}
+	got := waitProject(t, c, func(p proto.ProjectInfo) bool {
+		n, ok := saved(p)
+		return p.ID == proj.ID && ok && n == want
+	})
+	if n, _ := saved(got); n != want {
+		t.Fatalf("saved %d, want %d", n, want)
+	}
+	for _, w := range got.Worktrees {
+		if w.Main && w.Saved != 0 {
+			t.Fatalf("the main checkout saved %d", w.Saved)
+		}
+	}
+	if err := c.Call(ctx, proto.MethodWorktreeRemove, proto.WorktreeRemoveParams{ProjectID: proj.ID, Path: wt.Path}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "clones.json")); clones && strings.Contains(string(b), wt.Path) {
+		t.Fatalf("removed worktree still in clones.json:\n%s", b)
+	}
+}
