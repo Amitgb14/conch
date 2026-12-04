@@ -2492,6 +2492,13 @@ private func c(_ h: String, _ parents: String...) -> LogCommit { LogCommit(hash:
     #expect(showsCost(toml: ""))
     #expect(showsCost(toml: "[ui]\ncost = true\n"))
     #expect(!showsCost(toml: "[ui]\ncost = false\n"))
+
+    // [agents] hide_branch: shown unless turned on, and only that table's key counts.
+    #expect(showsAgentBranch(toml: ""))
+    #expect(showsAgentBranch(toml: "[agents]\nhide_branch = false\n"))
+    #expect(!showsAgentBranch(toml: "[agents]\nhide_branch = true\n"))
+    #expect(!showsAgentBranch(toml: "[agents]\ndefault = \"codex\"\nhide_branch = true # long names\n"))
+    #expect(showsAgentBranch(toml: "[ui]\nhide_branch = true\n"))
 }
 
 // Sessions: interrupted, then starred, then newest; "resume all" takes the

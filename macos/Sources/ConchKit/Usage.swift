@@ -74,3 +74,7 @@ public func humanCount(_ n: Int) -> String {
 
 /// [ui] cost: whether spending is shown at all. On unless turned off.
 public func showsCost(toml: String) -> Bool { tomlSetting("ui", "cost", in: toml) != "false" }
+
+/// [agents] hide_branch: whether an agent's row in the sidebar leaves its
+/// branch off, for names too long to fit. Shown unless turned off.
+public func showsAgentBranch(toml: String) -> Bool { tomlSetting("agents", "hide_branch", in: toml) != "true" }

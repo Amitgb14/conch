@@ -263,6 +263,8 @@ func Schema(c Choices) []Section {
 					Help: "How long an agent must sit idle before it is parked, when Park idle agents is on."},
 				{Key: "warm", Label: "Keep a spare started", Kind: KindList, Placeholder: "claude",
 					Help: "Agents to keep one spare of, already started in the folder one was last started in, so the next one there opens at once instead of after its start-up. A spare is an idle agent: it holds its memory (often 150–300 MB) and spends nothing until it is given a message. Only a plain start takes it — not a task, a prompt, a chat or another account."},
+				{Key: "hide_branch", Label: "Hide each agent's branch in the sidebar", Kind: KindBool,
+					Help: "Off: an agent's row shows the branch it works on. On: its name has the room and its state shows instead, for branch names too long to fit. The branch is still in the pane's header and under Branches."},
 				{Key: "antigravity_api_key_env", Label: "Antigravity CLI: variable holding a Gemini API key", Kind: KindString, Placeholder: "GEMINI_API_KEY",
 					Help: "The name of a variable your login shell sets, not the key: Antigravity CLI panes conch starts then use that Gemini API key instead of your Google sign-in. conch keeps no key and leaves agy's settings.json alone. Empty: agy signs in as it is."},
 			}},
