@@ -856,9 +856,15 @@ func (s *Server) dispatch(c *client, msg proto.Message) (any, *proto.Error) {
 		return nil, nil
 
 	case proto.MethodPaneRead:
-		_, e, perr := withPane(s, msg, func(p proto.PaneRef) string { return p.ID })
+		rp, e, perr := withPane(s, msg, func(p proto.PaneReadParams) string { return p.ID })
 		if perr != nil {
 			return nil, perr
+		}
+		if rp.History {
+			if rp.Before < 0 || rp.Limit < 0 {
+				return nil, proto.Errorf(proto.ErrBadRequest, "before and limit must not be negative")
+			}
+			return e.p.ReadHistory(rp.Before, rp.Limit), nil
 		}
 		return proto.PaneReadResult{Lines: e.p.PlainLines()}, nil
 

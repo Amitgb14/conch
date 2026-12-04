@@ -193,3 +193,53 @@ func paneOf(t *testing.T, c *client.Client, id string) proto.PaneInfo {
 	t.Fatalf("no pane %s", id)
 	return proto.PaneInfo{}
 }
+
+func TestPaneReadHistoryOverTheProtocol(t *testing.T) {
+	t.Setenv("CONCH_SOCKET", "")
+	t.Setenv("CONCH_PANE_ID", "")
+	c, dir := startServer(t)
+	var info proto.PaneInfo
+	script := `i=1; while [ $i -le 60 ]; do echo "row-$i"; i=$((i+1)); done; echo Done-Mark; sleep 30`
+	if err := call(t, c, proto.MethodPaneCreate, proto.PaneCreateParams{Command: []string{"/bin/sh", "-c", script}, Cwd: dir, NoProject: true, Rows: 10, Cols: 40}, &info); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		var r proto.PaneReadResult
+		if call(t, c, proto.MethodPaneRead, proto.PaneRef{ID: info.ID}, &r) == nil && strings.Contains(strings.Join(r.Lines, "\n"), "Done-Mark") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("never printed its marker: %q", r.Lines)
+		}
+	}
+
+	// An older client sends only the id and gets exactly what it always
+	// did: the screen's rows and nothing else.
+	var raw map[string]json.RawMessage
+	if err := call(t, c, proto.MethodPaneRead, proto.PaneRef{ID: info.ID}, &raw); err != nil {
+		t.Fatal(err)
+	}
+	var screen []string
+	if len(raw) != 1 || json.Unmarshal(raw["lines"], &screen) != nil || len(screen) != 10 {
+		t.Fatalf("old answer changed: %v", raw)
+	}
+
+	var all proto.PaneReadResult
+	if err := call(t, c, proto.MethodPaneRead, proto.PaneReadParams{ID: info.ID, History: true}, &all); err != nil {
+		t.Fatal(err)
+	}
+	if all.Lines[0] != "row-1" || all.History == 0 || all.Total != len(all.Lines) || all.Cursor == nil {
+		t.Fatalf("history read: %+v", all)
+	}
+	var part proto.PaneReadResult
+	if err := call(t, c, proto.MethodPaneRead, proto.PaneReadParams{ID: info.ID, History: true, Before: 20, Limit: 5}, &part); err != nil {
+		t.Fatal(err)
+	}
+	if part.Start != 15 || len(part.Lines) != 5 || part.Lines[0] != all.Lines[15] {
+		t.Fatalf("part: %+v", part)
+	}
+	wantErr(t, call(t, c, proto.MethodPaneRead, proto.PaneReadParams{ID: info.ID, History: true, Limit: -1}, nil), "negative")
+	if err := call(t, c, proto.MethodPaneRead, proto.PaneReadParams{ID: "p404", History: true}, nil); err == nil {
+		t.Fatal("history of an unknown pane")
+	}
+}
