@@ -37,9 +37,15 @@ type agentRun struct {
 	// State is the agent's last (proto.AgentIdle, AgentWorking, …): after
 	// a crash an idle agent comes back parked rather than running. Empty
 	// in a log written before it was kept, which brings it back running.
-	State   string    `json:"state,omitempty"`
-	Started time.Time `json:"started"`
-	Seen    time.Time `json:"seen"`
+	State string `json:"state,omitempty"`
+	// Chat is a Chat session (its program conch chat), and Permission the
+	// mode its host last reported — set from the chat's pill — so that a
+	// crash or a reboot brings it back a chat, in that mode. Older logs
+	// have neither, and bring every agent back in a terminal.
+	Chat       bool      `json:"chat,omitempty"`
+	Permission string    `json:"permission,omitempty"`
+	Started    time.Time `json:"started"`
+	Seen       time.Time `json:"seen"`
 }
 
 // runLog remembers the agents running in panes, on disk, so that after the
@@ -63,6 +69,9 @@ type runLog struct {
 	// resuming is the ended records a resume is under way for, so a
 	// second client asking at the same moment does not start it twice.
 	resuming map[string]bool
+	// modes are each chat's mode as its host last said it, by pane: a host
+	// attaches before its pane may have been noted.
+	modes map[string]string
 }
 
 type runLogFile struct {
@@ -249,15 +258,43 @@ func (l *runLog) note(info proto.PaneInfo, dir string, created time.Time) {
 		}
 		return
 	}
-	next := agentRun{Pane: info.ID, Agent: info.Agent.Name, Dir: dir, Session: info.Agent.SessionID, Account: info.Account, Name: info.Name, Team: info.Team, Parked: info.Parked != nil, State: info.Agent.State, Started: created, Seen: time.Now()}
+	next := agentRun{Pane: info.ID, Agent: info.Agent.Name, Dir: dir, Session: info.Agent.SessionID, Account: info.Account, Name: info.Name, Team: info.Team, Parked: info.Parked != nil, State: info.Agent.State, Chat: info.Chat, Started: created, Seen: time.Now()}
 	if next.Session == "" && cur.Agent == next.Agent {
 		next.Session = cur.Session
 	}
-	if had && cur.Agent == next.Agent && cur.Session == next.Session && cur.Dir == next.Dir && cur.Account == next.Account && cur.Name == next.Name && cur.Team == next.Team && cur.Parked == next.Parked && cur.State == next.State && time.Since(cur.Seen) < time.Minute {
+	if next.Chat {
+		// Kept through a reload until the host attaches again and says it.
+		if m, ok := l.modes[info.ID]; ok {
+			next.Permission = m
+		} else if had && cur.Chat {
+			next.Permission = cur.Permission
+		}
+	}
+	if had && cur.Agent == next.Agent && cur.Session == next.Session && cur.Dir == next.Dir && cur.Account == next.Account && cur.Name == next.Name && cur.Team == next.Team && cur.Parked == next.Parked && cur.State == next.State && cur.Chat == next.Chat && cur.Permission == next.Permission && time.Since(cur.Seen) < time.Minute {
 		return
 	}
 	l.active[info.ID] = next
 	l.saveLocked()
+}
+
+// chatMode notes the mode pane's chat host reports, written at once when
+// it changes: a crash a moment after Full access was chosen must not bring
+// the chat back on Ask.
+func (l *runLog) chatMode(pane, perm string) {
+	if perm == "" {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.modes == nil {
+		l.modes = map[string]string{}
+	}
+	l.modes[pane] = perm
+	if r, ok := l.active[pane]; ok && r.Chat && r.Permission != perm {
+		r.Permission = perm
+		l.active[pane] = r
+		l.saveLocked()
+	}
 }
 
 // forget drops a pane that was closed or whose agent exited on its own,
@@ -265,6 +302,7 @@ func (l *runLog) note(info proto.PaneInfo, dir string, created time.Time) {
 func (l *runLog) forget(pane string) (agentRun, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	delete(l.modes, pane)
 	r, ok := l.active[pane]
 	if ok {
 		delete(l.active, pane)

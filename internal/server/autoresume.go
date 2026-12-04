@@ -2,8 +2,10 @@ package server
 
 import (
 	"log"
+	"os"
 	"time"
 
+	"github.com/Amitgb14/conch/internal/adapter"
 	"github.com/Amitgb14/conch/internal/config"
 	"github.com/Amitgb14/conch/internal/proto"
 )
@@ -67,7 +69,9 @@ func (s *Server) autoResume() {
 		// after_restart = "idle": back parked, holding nothing until it is
 		// opened (park.go). One that cannot be parked — its session id
 		// unknown — still comes back, running.
-		if comesBackParked(r, cfg.Agents.AfterRestart) {
+		// A chat cannot be parked (its program is conch chat): it comes
+		// back a chat, in the mode it had.
+		if !r.Chat && comesBackParked(r, cfg.Agents.AfterRestart) {
 			_, perr := s.parkAgain(r)
 			if perr == nil {
 				continue
@@ -91,8 +95,14 @@ func (s *Server) autoResume() {
 			return
 		default:
 		}
-		info, perr := s.resumeSession(proto.SessionRef{Agent: r.Agent, ID: r.Session, Dir: r.Dir, Account: r.Account,
-			Cols: autoResumeCols, Rows: autoResumeRows})
+		var info proto.PaneInfo
+		var perr *proto.Error
+		if r.Chat {
+			info, perr = s.resumeChatRun(r)
+		} else {
+			info, perr = s.resumeSession(proto.SessionRef{Agent: r.Agent, ID: r.Session, Dir: r.Dir, Account: r.Account,
+				Cols: autoResumeCols, Rows: autoResumeRows})
+		}
 		if perr != nil {
 			log.Printf("resuming %s in %s after the restart: %s (left in Sessions)", r.Agent, r.Dir, perr.Message)
 			s.serverEnded([]agentRun{r})
@@ -116,6 +126,26 @@ func (s *Server) autoResume() {
 	if resumed > 0 {
 		log.Printf("resumed %d agent(s) the previous server was running", resumed)
 	}
+}
+
+// resumeChatRun brings a Chat session back after a restart: a chat again,
+// on its conversation when its id is known, in the mode it last had.
+func (s *Server) resumeChatRun(r agentRun) (proto.PaneInfo, *proto.Error) {
+	if st, err := os.Stat(r.Dir); err != nil || !st.IsDir() {
+		return proto.PaneInfo{}, proto.Errorf(proto.ErrBadRequest, "%s no longer exists (a removed worktree?)", r.Dir)
+	}
+	if !adapter.SessionIDOK(r.Session) {
+		return proto.PaneInfo{}, proto.Errorf(proto.ErrBadRequest, "%q is not a session id", r.Session)
+	}
+	info, perr := s.create(proto.PaneCreateParams{Agent: r.Agent, Account: r.Account, Chat: true, ChatResume: r.Session,
+		ChatPermission: r.Permission, Cwd: r.Dir, Cols: autoResumeCols, Rows: autoResumeRows})
+	if perr != nil {
+		return info, perr
+	}
+	s.runs.resolve(r.Agent, r.Session, r.Dir)
+	s.endedResumed(r.Agent, r.Session, r.Dir, info.ID)
+	log.Printf("pane %s resumed %s chat %q in %s (%s)", info.ID, r.Agent, r.Session, r.Dir, r.Permission)
+	return info, nil
 }
 
 // comesBackParked says whether run r comes back parked after a restart:
