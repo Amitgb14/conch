@@ -292,6 +292,16 @@ final class PaneTerminal: NSObject, ObservableObject, LocalProcessTerminalViewDe
         #endif
     }
 
+    /// What this terminal's cells measure, where Ghostty draws it: copy
+    /// mode draws its text on the same grid.
+    var cellMetrics: CellMetrics? {
+        #if GHOSTTY
+        return (view as? GhosttyPaneView)?.metrics()
+        #else
+        return nil
+        #endif
+    }
+
     private func sayRoomAgain() {
         #if GHOSTTY
         // The cells changed under the same space (a font size): lay it

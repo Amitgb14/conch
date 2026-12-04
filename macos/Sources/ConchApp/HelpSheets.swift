@@ -69,6 +69,10 @@ struct ShortcutsSheet: View {
                         ForEach(browserKeysHelp, id: \.keys) { k, what in line(k, what) }
                     }
                     VStack(alignment: .leading, spacing: 3) {
+                        Text("IN COPY MODE").font(.ui(size: 10.5, weight: .semibold)).foregroundStyle(.secondary)
+                        ForEach(copyModeHelp, id: \.0) { k, what in line(k, what) }
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
                         Text("PANES AND THE MOUSE").font(.ui(size: 10.5, weight: .semibold)).foregroundStyle(.secondary)
                         ForEach(Self.others, id: \.0) { k, what in line(k, what) }
                     }

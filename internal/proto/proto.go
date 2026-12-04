@@ -35,7 +35,7 @@ const ProtocolVersion = 1
 var Capabilities = []string{
 	"pane.v1", "pane.frame.v1", "events.v1", "agent.v1",
 	"project.v1", "pane.scroll.v1", "project.pr.v1", "pane.default_shell.v1",
-	"agent.install.v1", "fs.v1", "shell.omz.v1", "agent.setup.v1", "worktree.files.v1", "session.v1", "agent.limits.v1", "server.reload.v1", "session.delete.v1", "session.search.v1", "session.share.v1", "agent.broadcast.v1", "agent.broadcast.shells.v1", "pane.redraw.v1", "fs.upload.v1", "branch.harvest.v1", "worktree.cleanup.v1", "branch.hunks.v1", "project.resolve.v1", CapSessionHandoff, CapWorktreeWatch, CapPaneSearch, CapPaneMonitor, CapWorktreeMove, CapProjectBundle, CapFSFiles, CapFSRead, CapFSTransfer, CapFSSSH, CapPaneSSH, CapBranchRebase, CapAgentSync, CapAgentSyncUser, CapAgentLibrary, CapLibraryKeychain, CapLibraryPlain, CapCloudAgent, CapAgentPrompt, CapTaskName, CapPaneScope, CapScopeRemote, CapAgentSkill, CapAgentSkillPick, CapLibraryFetch, CapBranchGit, CapAgentTiers, CapWorktreeSetup, CapBranchCILog, CapAgentReply, CapSchedule, CapIssues, CapPermissionRules, CapTaskAfter, CapReviewComments, CapSessionStar, CapView, CapPRMerge, CapAutopilot, CapFrameCursor, CapPaneSizeLatest, CapFSFind, CapProjectLog, CapPaneRaw, CapPaneListening, CapUsageHistory, CapCommitShow, CapPRReview, CapReviewSendTo, CapBranchStage, CapReviewThread, CapFSWrite, CapProjectGroups, CapGroupTask, CapGroupTaskMerge, CapFSSearch, CapFSReplace, CapFSOps, CapFSLines, CapAgentChat, CapProjectGitInit, CapAccounts, CapAccountFailoverAgent, CapAccountKeys, CapUsageAccounts, CapAgentMove, CapAgentBackground, CapSystemStats, CapTickets, CapAgentInterrupt, CapAgentAttach, CapAutopilotIntake, CapTicketCheck, CapTicketOverview, CapAutopilotTriage, CapBranchPrune, CapBranchPruneMerged, CapPaneTeam, CapWorktreeOperation, CapCIStats, CapCIRerun, CapAutopilotActivity, CapBranchRebased, CapBranchResolving, CapCISources, CapPRCheckSource, CapBranchCIRerun, CapIntegrationDetect, CapAutopilotNoteCI, CapIntegrationTeam, CapPRCheckRerun, CapServerHeap, CapBranchPreviews, CapAutopilotReview, CapRuns, CapToken, CapAgentSwitch, CapAgentSwitchLimit, CapPaneEnded, CapProjectRemoveClose, CapArtifactList, CapAgentACPAdd, CapPaneRawResync, CapPaneRawScreenFirst, CapMail, CapChat, CapChatAsk, CapChatSearch, CapChatTask, CapAgentPark,
+	"agent.install.v1", "fs.v1", "shell.omz.v1", "agent.setup.v1", "worktree.files.v1", "session.v1", "agent.limits.v1", "server.reload.v1", "session.delete.v1", "session.search.v1", "session.share.v1", "agent.broadcast.v1", "agent.broadcast.shells.v1", "pane.redraw.v1", "fs.upload.v1", "branch.harvest.v1", "worktree.cleanup.v1", "branch.hunks.v1", "project.resolve.v1", CapSessionHandoff, CapWorktreeWatch, CapPaneSearch, CapPaneMonitor, CapWorktreeMove, CapProjectBundle, CapFSFiles, CapFSRead, CapFSTransfer, CapFSSSH, CapPaneSSH, CapBranchRebase, CapAgentSync, CapAgentSyncUser, CapAgentLibrary, CapLibraryKeychain, CapLibraryPlain, CapCloudAgent, CapAgentPrompt, CapTaskName, CapPaneScope, CapScopeRemote, CapAgentSkill, CapAgentSkillPick, CapLibraryFetch, CapBranchGit, CapAgentTiers, CapWorktreeSetup, CapBranchCILog, CapAgentReply, CapSchedule, CapIssues, CapPermissionRules, CapTaskAfter, CapReviewComments, CapSessionStar, CapView, CapPRMerge, CapAutopilot, CapFrameCursor, CapPaneSizeLatest, CapFSFind, CapProjectLog, CapPaneRaw, CapPaneListening, CapUsageHistory, CapCommitShow, CapPRReview, CapReviewSendTo, CapBranchStage, CapReviewThread, CapFSWrite, CapProjectGroups, CapGroupTask, CapGroupTaskMerge, CapFSSearch, CapFSReplace, CapFSOps, CapFSLines, CapAgentChat, CapProjectGitInit, CapAccounts, CapAccountFailoverAgent, CapAccountKeys, CapUsageAccounts, CapAgentMove, CapAgentBackground, CapSystemStats, CapTickets, CapAgentInterrupt, CapAgentAttach, CapAutopilotIntake, CapTicketCheck, CapTicketOverview, CapAutopilotTriage, CapBranchPrune, CapBranchPruneMerged, CapPaneTeam, CapWorktreeOperation, CapCIStats, CapCIRerun, CapAutopilotActivity, CapBranchRebased, CapBranchResolving, CapCISources, CapPRCheckSource, CapBranchCIRerun, CapIntegrationDetect, CapAutopilotNoteCI, CapIntegrationTeam, CapPRCheckRerun, CapServerHeap, CapBranchPreviews, CapAutopilotReview, CapRuns, CapToken, CapAgentSwitch, CapAgentSwitchLimit, CapPaneEnded, CapProjectRemoveClose, CapArtifactList, CapAgentACPAdd, CapPaneRawResync, CapPaneRawScreenFirst, CapMail, CapChat, CapChatAsk, CapChatSearch, CapChatTask, CapAgentPark, CapPaneReadHistory,
 }
 
 // The tiers an agent can be in, as agent.list reports them. They are in
@@ -165,6 +165,11 @@ const CapProjectBundle = "project.bundle.v1"
 
 // CapPaneSearch is pane.search: finding text in a pane's history.
 const CapPaneSearch = "pane.search.v1"
+
+// CapPaneReadHistory is PaneReadParams.History: pane.read giving a pane's
+// history before its screen, as plain text and a part at a time, for a
+// client's copy mode (Conch.app's ⌘⇧C, conch read -history).
+const CapPaneReadHistory = "pane.read.history.v1"
 
 // CapPaneMonitor is pane.monitor and the Monitor and Alert of PaneInfo.
 const CapPaneMonitor = "pane.monitor.v1"
@@ -4148,9 +4153,47 @@ type PaneSendKeysParams struct {
 	Keys []string `json:"keys"`
 }
 
-// PaneReadResult is the plain-text visible screen of a pane.
+// PaneReadParams is pane.read's parameters. With only ID it is the visible
+// screen, as it always was. History (CapPaneReadHistory) asks for the
+// pane's history too — what scrolled off the main screen, or on the
+// alternate screen the lines conch kept as a full-screen program scrolled —
+// followed by the screen, as plain text, the same lines pane.search counts.
+//
+// Lines are numbered from the oldest kept line, and a read gives at most
+// Limit of them ending just before line Before: 0 means the end, so the
+// first read is the newest part and the next asks Before the last one's
+// Start. Limit 0 is PaneReadLimit, and no read gives more than
+// PaneReadMax, so a long history never goes as one message. A pane that
+// keeps the most history it can drops its oldest line for each new one,
+// which moves every number down: a client paging back while output arrives
+// may see a line twice or miss one at a part's edge.
+type PaneReadParams struct {
+	ID      string `json:"id"`
+	History bool   `json:"history,omitempty"`
+	Before  int    `json:"before,omitempty"`
+	Limit   int    `json:"limit,omitempty"`
+}
+
+// PaneReadLimit is how many lines a history read gives when it names no
+// Limit, and PaneReadMax the most it gives whatever it names.
+const (
+	PaneReadLimit = 2000
+	PaneReadMax   = 10000
+)
+
+// PaneReadResult is the plain-text visible screen of a pane; with
+// PaneReadParams.History, the part of its history and screen asked for.
 type PaneReadResult struct {
 	Lines []string `json:"lines"`
+	// Start is the number of Lines[0], Total how many lines there are in
+	// all, and History how many of them come before the screen.
+	Start   int `json:"start,omitempty"`
+	Total   int `json:"total,omitempty"`
+	History int `json:"history,omitempty"`
+	// Alt says the history is the alternate screen's, Cursor where the
+	// cursor is on the screen (row 0 is line History).
+	Alt    bool         `json:"alt,omitempty"`
+	Cursor *FrameCursor `json:"cursor,omitempty"`
 }
 
 // PaneSearchParams looks for Query in a pane's history and screen, from

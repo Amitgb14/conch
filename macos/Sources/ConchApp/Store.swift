@@ -202,6 +202,11 @@ final class Store: ObservableObject {
     @Published var find: PaneFind?
     /// Bumped to put the keyboard in the find bar's field.
     @Published var findFocus = 0
+    /// Copy mode (⌘⇧C) on the focused pane, while it is on
+    /// (CopyMode+Store.swift), and what its last copy said, for a moment.
+    @Published var copyMode: CopyMode?
+    @Published var copyToast: (pane: String, text: String)?
+    var copyWatch: Timer?
     @Published var sidebarVisible = true
     /// What the status bar says for a moment (say), and the long jobs
     /// running (job), oldest first.
@@ -358,6 +363,7 @@ final class Store: ObservableObject {
         watchQuestions()
         watchTreeKeys()
         watchBrowserKeys()
+        watchCopyKeys()
         watchAppearance()
     }
 
@@ -3082,6 +3088,7 @@ final class Store: ObservableObject {
         case "closeSplit": closeSplit()
         case "nextWaiting": nextWaiting()
         case "activity": activityOpen.toggle()
+        case "copyMode": toggleCopyMode()
         case "chatTerminal": flipChatTerminal()
         case "find": if let f = focusedFiles { f.findInFile(replace: false) } else if let c = focusedChat { c.findOpen = true } else { openFind() }
         case "replaceInFile": if let f = focusedFiles { f.findInFile(replace: true) } else { NSSound.beep() }

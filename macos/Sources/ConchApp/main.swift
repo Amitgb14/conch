@@ -435,6 +435,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item("Find and Replace in File…", "f", [.command, .option], "replaceInFile"),
             item("Find Older", "g", .command, "findOlder"),
             item("Find Newer", "g", [.command, .shift], "findNewer"),
+            .separator(),
+            item("Copy Mode", "c", [.command, .shift], "copyMode"),
         ])
         var go = [
             item("Search…", "k", .command, "palette"),

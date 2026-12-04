@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -114,8 +115,8 @@ func TestA4UsageErrors(t *testing.T) {
 	}{
 		{"send none", func() error { return runSend(nil) }, "usage: conch send"},
 		{"send bad flag", func() error { return runSend([]string{"-nope"}) }, "flag provided but not defined"},
-		{"read none", func() error { return runRead(nil) }, "usage: conch read ID"},
-		{"read two", func() error { return runRead([]string{"a", "b"}) }, "usage: conch read ID"},
+		{"read none", func() error { return runRead(nil) }, "usage: conch read [-history] ID"},
+		{"read two", func() error { return runRead([]string{"a", "b"}) }, "usage: conch read [-history] ID"},
 		{"close none", func() error { return runClose(nil) }, "usage: conch close ID"},
 		{"new bad flag", func() error { return runNew([]string{"-bogus"}) }, "flag provided but not defined"},
 		{"server reload bad flag", func() error { return runServer([]string{"reload", "-x"}) }, "flag provided but not defined"},
@@ -836,6 +837,10 @@ func TestA4RealServerPanes(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitScreen("got-abc")
+	out, _ = a4Capture(t, "", func() { err = runRead([]string{"-history", id}) })
+	if err != nil || !strings.Contains(out, "ready-42\n") || !strings.Contains(out, "got-abc\n") || strings.HasSuffix(out, "\n\n") {
+		t.Fatalf("read -history: %q %v", out, err)
+	}
 
 	out, _ = a4Capture(t, "", func() { err = runStatus(nil) })
 	if err != nil || !strings.Contains(out, id) || !strings.Contains(out, "a4pane") || !strings.Contains(out, "running") {
@@ -1208,5 +1213,47 @@ func TestShortUsage(t *testing.T) {
 		if !strings.Contains(shortUsage, want) {
 			t.Errorf("does not say %q", want)
 		}
+	}
+}
+
+func TestReadHistoryPagesAndOlderServer(t *testing.T) {
+	a4Env(t)
+	srv := startA4Server(t, config.SocketPath())
+	// 25 lines given back ten at a time, newest first.
+	all := make([]string, 25)
+	for i := range all {
+		all[i] = "l" + strconv.Itoa(i)
+	}
+	srv.setHandle(func(msg proto.Message, _ *proto.Conn) (any, *proto.Error) {
+		var p proto.PaneReadParams
+		_ = json.Unmarshal(msg.Params, &p)
+		end := len(all)
+		if p.Before > 0 {
+			end = p.Before
+		}
+		start := max(0, end-10)
+		return proto.PaneReadResult{Lines: all[start:end], Start: start, Total: len(all)}, nil
+	})
+	dial := func() *client.Client {
+		c, err := client.Dial(config.SocketPath(), "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { c.Close() })
+		return c
+	}
+	srv.setHello(currentHello)
+	got, err := readHistory(dial(), "p1")
+	if err != nil || !slices.Equal(got, all) {
+		t.Fatalf("paged: %q %v", got, err)
+	}
+
+	srv.setHello(func(n int) proto.HelloResult {
+		h := currentHello(n)
+		h.Capabilities = slices.DeleteFunc(slices.Clone(h.Capabilities), func(c string) bool { return c == proto.CapPaneReadHistory })
+		return h
+	})
+	if _, err := readHistory(dial(), "p1"); err == nil || !strings.Contains(err.Error(), "older") {
+		t.Fatalf("older server: %v", err)
 	}
 }
