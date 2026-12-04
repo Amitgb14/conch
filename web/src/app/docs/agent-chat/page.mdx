@@ -4,7 +4,7 @@ export const metadata = { title: "Agent Chat", description: "Claude Code, Codex 
 
 In Conch.app an agent opens as a **Terminal**, its own interface, or a **Chat**: conch speaks its protocol and draws the conversation. Closing it stops nothing.
 
-<Callout type="note">Chat needs Claude Code 2.1.332 or newer, Codex 0.171.0 or newer, or an agent with an ACP mode of its own (Gemini CLI, Copilot CLI, Goose, OpenCode, Cursor and more). Other agents' Chat is greyed out, with the reason.</Callout>
+<Callout type="note">Chat needs Claude Code 2.1.332+, Codex 0.171.0+, or an agent with an ACP mode (Gemini CLI, Copilot CLI, Goose, OpenCode, Cursor and more). Other agents' Chat is greyed out, with the reason.</Callout>
 
 ## Start one
 
@@ -12,7 +12,7 @@ In Conch.app an agent opens as a **Terminal**, its own interface, or a **Chat**:
 
 **Always:** **Settings → Agents › Chat**, or `[agents.opens_as]` in [config.toml](/docs/configuration#agent-chat). A new task follows it too; `conch task -chat` asks for one.
 
-**Switch:** ⌘⇧J flips between the chat and the agent's own terminal, a Chat session after its turn.
+**Switch:** ⌘⇧J flips between the chat and the agent's own terminal, a Chat session after its turn. **Continue as Chat** waits too.
 
 ## A turn
 

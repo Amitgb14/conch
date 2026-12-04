@@ -442,6 +442,13 @@ func (s *Server) importTranscript(j interface {
 	conv := &termRoom{lastTime: map[int]time.Time{}, firstTime: map[int]time.Time{}, files: map[int]map[string]bool{}}
 	items := conv.convert(up.Turns)
 	if end, ok := conv.end(len(conv.userSeqs), false); ok {
+		// A command still running in the last turn was cut by the terminal
+		// closing: the turn says it was interrupted, not that it finished.
+		for _, it := range items {
+			if it.Turn == end.Turn && it.Tool != nil && it.Tool.Status == "running" {
+				end.End.Stop = proto.ChatStopInterrupted
+			}
+		}
 		items = append(items, end)
 	}
 	for _, it := range items {

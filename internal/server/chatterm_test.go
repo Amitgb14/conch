@@ -213,3 +213,44 @@ func TestChatContinuedFromTheTerminalKeepsTheConversation(t *testing.T) {
 		t.Fatalf("%d items", len(again.Items))
 	}
 }
+
+// TestChatContinuedMidTurnSaysItWasCut: a conversation continued as a chat
+// while its terminal was still running a command was cut there. Its last
+// turn says so — not "Worked for …" as if it had finished — and the
+// command is marked ended with the terminal rather than left running.
+func TestChatContinuedMidTurnSaysItWasCut(t *testing.T) {
+	s, home, work := shareFixture(t)
+	f := filepath.Join(home, ".claude", "projects", claudeProjectName(work), "c2.jsonl")
+	os.WriteFile(f, []byte(strings.Join([]string{
+		`{"type":"user","cwd":"` + work + `","timestamp":"2026-09-14T10:00:00Z","message":{"role":"user","content":"run the tests"}}`,
+		`{"type":"assistant","cwd":"` + work + `","timestamp":"2026-09-14T10:00:05Z","message":{"content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"go test ./...","description":"Run the tests"}}]}}`,
+	}, "\n")+"\n"), 0o644)
+	e := agentPane(t, s, "p1", "claude", work, "exec sleep 30")
+	t.Cleanup(func() { e.p.Close(); s.chats.drop("p1") })
+	c, _ := chatPipeClient(t)
+	c.pane = "p1"
+	if _, perr := s.chatHostAttach(c, proto.ChatHostAttachParams{ID: "p1", Fresh: true,
+		State: proto.ChatState{Agent: "claude", Session: "c2", State: proto.ChatStarting}}); perr != nil {
+		t.Fatal(perr)
+	}
+	b, perr := s.chatSubscribe(c, proto.ChatSubscribeParams{ID: "p1"})
+	if perr != nil {
+		t.Fatal(perr)
+	}
+	var end *proto.ChatTurnEnd
+	ran := false
+	for _, it := range b.Items {
+		if it.Kind == proto.ChatKindTurn {
+			end = it.End
+		}
+		if it.Tool != nil {
+			ran = true
+			if it.Tool.Status == "running" && it.EndedAs == "" {
+				t.Fatalf("the command is left running: %+v", it)
+			}
+		}
+	}
+	if !ran || end == nil || end.Stop != proto.ChatStopInterrupted {
+		t.Fatalf("ran %v, end %+v in %+v", ran, end, b.Items)
+	}
+}

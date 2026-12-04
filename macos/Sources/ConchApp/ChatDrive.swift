@@ -70,6 +70,11 @@ enum ChatDrive {
             d.prompt = w[1]
             store.startTask(d)
             return "task started on \(pr.name)"
+        case "continuechat":
+            // continuechat: the focused Terminal session's Continue as Chat
+            guard let f = store.layout.focused else { return "no pane" }
+            store.continueAsChat(f)
+            return "continue as chat \(store.terminalAfterTurn.contains(f) ? "after the turn" : "now")"
         case "flip":
             store.flipChatTerminal()
             return "flipped"

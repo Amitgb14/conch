@@ -338,6 +338,8 @@ func (s *Server) chatHostAttach(c *client, p proto.ChatHostAttachParams) (proto.
 	r := s.chats.room(p.ID, true)
 	title := ""
 	defer func() { s.titleChat(p.ID, title) }() // after the room's lock, as in chatHostEvent
+	// Its mode, for the run log: a crash brings the chat back in it.
+	defer s.runs.chatMode(p.ID, p.State.Permission)
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	key := attachJournal(p)
@@ -433,6 +435,9 @@ func (s *Server) chatHostEvent(c *client, p proto.ChatHostEventParams) *proto.Er
 	// go: the entry's lock is not taken under the room's.
 	title := ""
 	defer func() { s.titleChat(p.ID, title) }()
+	if p.State != nil {
+		defer s.runs.chatMode(p.ID, p.State.Permission)
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.host != c {

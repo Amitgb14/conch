@@ -830,6 +830,11 @@ func (s *Server) dispatch(c *client, msg proto.Message) (any, *proto.Error) {
 				return nil, perr
 			}
 		}
+		// A terminal's answer to a parked agent has nobody to read it: the
+		// placeholder is a sleep, and its pty would only fill.
+		if tp.Reply && e.parkedOf() != nil {
+			return nil, nil
+		}
 		if err := e.p.SendText(tp.Text, tp.Paste); err != nil {
 			return nil, proto.Errorf(proto.ErrBadRequest, "%v", err)
 		}
