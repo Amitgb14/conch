@@ -11,6 +11,10 @@ import ConchKit
 extension Store {
     func showRequested(_ machine: String, _ event: String, _ data: Data) {
         guard let r = try? JSONDecoder().decode(ShowRequest.self, from: data) else { return }
+        if event == "browser.open", let action = r.action, !action.isEmpty {
+            browserAction(action, r)
+            return
+        }
         let beside = r.beside.flatMap { $0.isEmpty ? nil : key(machine, $0) }
         let target = beside.flatMap { AppWindows.shared.store(forPane: $0) } ?? AppWindows.shared.frontStore
         guard target === self else { return }
@@ -33,4 +37,55 @@ extension Store {
         }
         AppWindows.shared.bringForward(self)
     }
+
+    /// go, reload or close on a browser the server picked by its ID: the
+    /// window holding it acts, every other window has nothing to do.
+    private func browserAction(_ action: String, _ r: ShowRequest) {
+        guard let id = r.browser, let k = layout.browserKey(id: id, window: windowID) else { return }
+        let who = r.why.flatMap { $0.isEmpty ? nil : $0 } ?? "An agent"
+        switch action {
+        case "close":
+            closeBrowser(k)
+            say("\(who) closed a browser")
+            publishBrowsers()
+            return
+        case "reload":
+            if let m = browser(for: k), let t = m.tabs.active { m.reload(t.id) }
+            say("\(who) reloaded the browser")
+        case "go":
+            guard let url = r.url, !url.isEmpty, let m = browser(for: k) else { return }
+            m.go(url)
+            say("\(who) opened \(url)")
+        default:
+            return
+        }
+        layout.focus(k)
+        terminalHasKeyboard = false
+        AppWindows.shared.bringForward(self)
+    }
+
+    /// Tells each server which browsers this window holds (browser.state),
+    /// once a turn however many changes asked, and only what changed: a
+    /// browser's ID, page and the panes beside it are how a command names
+    /// it (conch browse ls, -here).
+    func publishBrowsers() {
+        guard !browsersPending else { return }
+        browsersPending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.browsersPending = false
+            for (machine, c) in self.conns where c.hello?.capabilities?.contains(capBrowserList) == true {
+                let list = self.layout.browsers(window: self.windowID, machine: machine) { k in
+                    self.browserViews[k].map { (url: $0.address, title: $0.title) }
+                }
+                if self.browsersSent[machine] == list { continue }
+                self.browsersSent[machine] = list
+                c.notify("browser.state", BrowserStatePayload(browsers: list))
+            }
+        }
+    }
+}
+
+private struct BrowserStatePayload: Encodable {
+    var browsers: [BrowserInfo]
 }

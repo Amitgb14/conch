@@ -317,7 +317,10 @@ final class BrowserPage: NSObject, ObservableObject, WKNavigationDelegate, WKUID
 final class BrowserModel: ObservableObject {
     let key: String
     unowned let store: Store
-    @Published var tabs: BrowserTabs
+    @Published var tabs: BrowserTabs {
+        // Its address or title moved: what `conch browse ls` says, too.
+        didSet { if tabs.active?.address != oldValue.active?.address || tabs.active?.title != oldValue.active?.title { store.publishBrowsers() } }
+    }
     /// Pages are made when a tab is first shown, so a pane of twenty saved
     /// tabs does not load twenty pages at launch.
     var pages: [Int: BrowserPage] = [:]

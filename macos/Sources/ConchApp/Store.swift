@@ -127,8 +127,13 @@ final class Store: ObservableObject {
             // After this turn: a move takes a pane out and puts it back,
             // and a workspace's tabs are put away, all within one.
             if !browserViews.isEmpty { DispatchQueue.main.async { [weak self] in self?.endClosedBrowsers() } }
+            publishBrowsers()
         }
     }
+    /// browser.state: one send a turn is waiting, and what each machine's
+    /// server was last told (ShowRequest+Store.swift).
+    var browsersPending = false
+    var browsersSent: [String: [BrowserInfo]] = [:]
     @Published var workspaces: [Workspace] = [Workspace(name: "")]
     /// The workspace on screen. Each has tabs of its own, as in the TUI:
     /// switching puts this one's away and brings that one's back.
@@ -1560,6 +1565,8 @@ final class Store: ObservableObject {
                 agentStatus[machine] = a.agents ?? []
             }
             loadArtifacts(machine)
+            browsersSent[machine] = nil // a new connection has been told nothing
+            publishBrowsers()
             // The tabs the TUI is showing here, once a launch: the window
             // opens on the same work, with nothing given the keyboard.
             if primary, !viewAdopted.contains(machine), c.hello?.capabilities?.contains("view.v1") == true,

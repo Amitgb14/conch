@@ -20,14 +20,22 @@ public struct ShowRequest: Decodable, Equatable, Sendable {
     /// The pane to split beside — the asking agent's, usually.
     public var beside: String?
     public var why: String?
+    /// browser.open on a browser already open: "go", "reload", "close";
+    /// nil opens one.
+    public var action: String?
+    /// The browser it is for, by browserID: the server has picked it.
+    public var browser: String?
 
-    public init(panes: [String]? = nil, url: String? = nil, name: String? = nil, split: String? = nil, beside: String? = nil, why: String? = nil) {
+    public init(panes: [String]? = nil, url: String? = nil, name: String? = nil, split: String? = nil, beside: String? = nil, why: String? = nil,
+                action: String? = nil, browser: String? = nil) {
         self.panes = panes
         self.url = url
         self.name = name
         self.split = split
         self.beside = beside
         self.why = why
+        self.action = action
+        self.browser = browser
     }
 
     /// The direction asked for: right is side by side, down stacked.
@@ -63,5 +71,73 @@ extension Layout {
         }
         if let n = name, !n.isEmpty, keys.count > 1, tabs.indices.contains(active) { tabs[active].name = n }
         if let last = keys.last { focus(last) }
+    }
+}
+
+/// The capability a server names when it keeps the browsers windows hold
+/// (proto.CapBrowserList).
+public let capBrowserList = "browser.list.v1"
+
+/// One browser a window holds, as told to a server (browser.state).
+public struct BrowserInfo: Codable, Equatable, Sendable {
+    public var id: String
+    public var url: String
+    public var title: String?
+    public var panes: [String]?
+    public var window: String?
+    public var shown: Bool?
+
+    public init(id: String, url: String, title: String? = nil, panes: [String]? = nil, window: String? = nil, shown: Bool? = nil) {
+        self.id = id
+        self.url = url
+        self.title = title
+        self.panes = panes
+        self.window = window
+        self.shown = shown
+    }
+}
+
+/// A browser's ID for commands: short, the same for as long as the browser
+/// is open in that window — so `conch browse ls` and the next command
+/// agree — and different in another window that happens to hold the same
+/// address. FNV-1a, since Swift's own hash changes every launch.
+public func browserID(window: String, key: String) -> String {
+    var h: UInt64 = 0xcbf2_9ce4_8422_2325
+    for b in (window + "\u{0}" + key).utf8 {
+        h ^= UInt64(b)
+        h = h &* 0x100_0000_01b3
+    }
+    return "b" + String(String(h, radix: 16).suffix(6))
+}
+
+extension Layout {
+    /// The browsers in these tabs as one machine's server is told of them:
+    /// each with the panes of that machine in the same tab, which is what
+    /// "the browser beside an agent" means there. `page` gives a browser's
+    /// address and title when it has loaded one.
+    public func browsers(window: String, machine: String, page: (String) -> (url: String, title: String)?) -> [BrowserInfo] {
+        var out: [BrowserInfo] = []
+        for (i, t) in tabs.enumerated() {
+            let leaves = t.root.panes
+            let panes = leaves.compactMap { k -> String? in
+                guard isPaneKey(k) else { return nil }
+                let (m, id) = unkey(k)
+                return m == machine ? id : nil
+            }
+            for k in leaves {
+                guard let address = parseBrowserKey(k) else { continue }
+                let p = page(k)
+                let url = p.map { $0.url.isEmpty ? address : $0.url } ?? address
+                let title = p?.title ?? ""
+                out.append(BrowserInfo(id: browserID(window: window, key: k), url: url, title: title.isEmpty ? nil : title,
+                                       panes: panes.isEmpty ? nil : panes, window: window, shown: i == active ? true : nil))
+            }
+        }
+        return out
+    }
+
+    /// The browser key in these tabs with that ID, if this window holds it.
+    public func browserKey(id: String, window: String) -> String? {
+        tabs.flatMap(\.root.panes).first { parseBrowserKey($0) != nil && browserID(window: window, key: $0) == id }
     }
 }
