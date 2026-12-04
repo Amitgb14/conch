@@ -566,6 +566,7 @@ func (p *Pane) resize(cols, rows int, startRaw bool) error {
 	p.emuMu.Lock()
 	same := cols == p.emu.Width() && rows == p.emu.Height()
 	if !same {
+		p.scrollForShrinkLocked(rows)
 		p.emu.Resize(cols, rows)
 		if startRaw {
 			p.resetRawLocked()
@@ -582,6 +583,33 @@ func (p *Pane) resize(cols, rows int, startRaw bool) error {
 	}
 	p.notify()
 	return nil
+}
+
+// scrollForShrinkLocked keeps the cursor's line on screen when the pane is
+// made shorter, as xterm, tmux and Ghostty do: rows above it that no
+// longer fit scroll into history. The emulator on its own keeps the top
+// rows and drops the bottom ones, so a shell's prompt — and the output
+// just above it — went from the screen and never reached history. Only
+// on the main screen with no scroll region of the program's own: a
+// full-screen program repaints at the new size, and scrolling a region
+// would move the wrong rows. Called with emuMu held.
+func (p *Pane) scrollForShrinkLocked(rows int) {
+	h := p.emu.Height()
+	if rows >= h || p.emu.IsAltScreen() {
+		return
+	}
+	if _, _, region := scrollRegion(p.emu); region {
+		return
+	}
+	cur := p.emu.CursorPosition()
+	n := cur.Y - (rows - 1)
+	if n <= 0 {
+		return
+	}
+	// To the last row, n line feeds there to scroll, and back to where the
+	// cursor was, now n rows higher.
+	p.fed([]byte(fmt.Sprintf("\x1b[%d;1H%s\x1b[%d;%dH", h, strings.Repeat("\n", n), cur.Y-n+1, cur.X+1)))
+	p.takeScrollback()
 }
 
 // Repaint clears the screen conch keeps for the pane and asks the program
