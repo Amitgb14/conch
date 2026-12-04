@@ -286,7 +286,7 @@ func TestScopeAgentInAPane(t *testing.T) {
 		// one in its project gets as far as being told so.
 		{proto.MethodBrowserOpen, inB, proto.ErrOutOfScope},
 		{proto.MethodBrowserOpen, inA, proto.ErrNotFound},
-		{"browsergo", "bA", proto.ErrNotFound}, // no window holds one yet
+		{"browsergo", "bA", proto.ErrNotFound},             // no window holds one yet
 		{proto.MethodPaneClose, "p999", proto.ErrNotFound}, // nothing there: its own error
 		{proto.MethodServerStop, "", proto.ErrOutOfScope},
 		{proto.MethodServerReload, "", proto.ErrOutOfScope},
