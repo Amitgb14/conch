@@ -56,11 +56,18 @@ func Worktrees(ctx context.Context, root string) ([]Worktree, error) {
 // AddWorktree checks out branch at path, creating the branch from base when
 // it does not exist locally.
 func AddWorktree(ctx context.Context, root, path, branch, base string) error {
+	_, err := AddWorktreeCloned(ctx, root, path, branch, base)
+	return err
+}
+
+// AddWorktreeCloned is AddWorktree, saying what the new worktree was
+// given by clones of the main checkout's files.
+func AddWorktreeCloned(ctx context.Context, root, path, branch, base string) (Cloned, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("gitx: create worktree parent: %w", err)
+		return Cloned{}, fmt.Errorf("gitx: create worktree parent: %w", err)
 	}
 	if err := seedUnborn(ctx, root, base); err != nil {
-		return err
+		return Cloned{}, err
 	}
 	if localBranchExists(ctx, root, branch) {
 		return addCloned(ctx, root, path, branch, nil, branch)
@@ -210,5 +217,6 @@ func CheckoutDetached(ctx context.Context, root, path, ref string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return fmt.Errorf("gitx: create worktree parent: %w", err)
 	}
-	return addCloned(ctx, root, path, ref, []string{"--detach", "--force"}, ref)
+	_, err := addCloned(ctx, root, path, ref, []string{"--detach", "--force"}, ref)
+	return err
 }

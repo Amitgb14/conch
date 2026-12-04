@@ -104,7 +104,7 @@ func fixture() -> Snapshot {
     #expect(top[0].children?.map(\.title) == ["api"])
     let api = top[0].children![0]
     #expect(api.badge == "⠋1 ⚑1") // working and waiting, as the TUI counts them
-    #expect(api.children?.map(\.title) == ["Agents", "Branches", "Terminals", "Files"]) // the TUI's order, Files after
+    #expect(api.children?.map(\.title) == ["Agents", "Branches", "Worktrees", "Terminals", "Files"]) // the TUI's order, Files after
     #expect(agents0(api)?.kind == .agent("local|p1"))
     let agents = api.children?[0].children ?? []
     #expect(agents.map(\.title) == ["Add health check", "codex"])
@@ -592,14 +592,15 @@ final class FakeServer: @unchecked Sendable {
     #expect(t.fold == "m:local")
     let api = projects(t)[0]
     #expect(api.fold == "p:r1" && api.foldDefault) // a project with panes starts open
-    #expect(api.children!.map(\.fold) == ["p:r1/agents", "p:r1/branches", "p:r1/terminals", nil]) // Files folds nothing
+    #expect(api.children!.map(\.fold) == ["p:r1/agents", "p:r1/branches", "p:r1/worktrees", "p:r1/terminals", nil]) // Files folds nothing
     #expect(t.children![1].fold == "m:local/cli")
     #expect(projects(Snapshot(projects: s.projects).tree())[0].foldDefault == false) // none: folded
     #expect(projects(s.tree(machine: "box"))[0].fold == "p:box~r1")
 
     let tui = loadFolds(uiJSON: Data(#"{"expanded":{"p:r1/terminals":false,"m:local":true},"tabs":[]}"#.utf8))
-    let terminals = api.children![2]
+    let terminals = api.children![3]
     #expect(!isOpen(terminals, app: [:], tui: tui))
+    #expect(!isOpen(api.children![2], app: [:], tui: tui)) // Worktrees: folded until opened, as the TUI has it
     #expect(isOpen(terminals, app: ["p:r1/terminals": true], tui: tui))
     #expect(isOpen(api.children![0], app: [:], tui: tui)) // nothing saved: the default
     #expect(loadFolds(uiJSON: nil).isEmpty && loadFolds(uiJSON: Data("x".utf8)).isEmpty)
@@ -1106,7 +1107,7 @@ final class FakeServer: @unchecked Sendable {
     let api = projects(t)[0]
     var open: Set<String> = [t.id, "ws:local", api.id, api.children![0].id] // machine, Workspace, project, Agents
     let nav = TreeNav([t], isOpen: { open.contains($0.id) })
-    #expect(nav.rows.map(\.title) == ["local", "Workspace", "api", "Agents", "Add health check", "codex", "Branches", "Terminals", "Files", "CLI"])
+    #expect(nav.rows.map(\.title) == ["local", "Workspace", "api", "Agents", "Add health check", "codex", "Branches", "Worktrees", "Terminals", "Files", "CLI"])
     #expect(nav.step(from: nil, by: 1) == t.id)
     #expect(nav.step(from: t.id, by: -1) == t.id) // kept at the top
     #expect(nav.step(from: "pane:local|p1", by: 1) == "pane:local|p4")

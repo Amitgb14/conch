@@ -1799,7 +1799,7 @@ func (m Model) placeOf(r row) place {
 		if root, branch, _ := m.filesCheckout(mid, r.projectID, r.branch); root != "" {
 			return place{machine: mid, projectID: r.projectID, dir: root, branch: branch}
 		}
-	case kindProject, kindBranches, kindAgents, kindTerminals, kindSSH, kindMore, kindSessions, kindTab:
+	case kindProject, kindBranches, kindWorktrees, kindAgents, kindTerminals, kindSSH, kindMore, kindSessions, kindTab:
 		if proj := m.project(mid, r.projectID); proj != nil {
 			return place{machine: mid, projectID: proj.ID, dir: proj.Path}
 		}
