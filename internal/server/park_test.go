@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -327,5 +328,35 @@ func TestParkedAgentWakesOnItsModel(t *testing.T) {
 	report(t, c, proto.AgentReportParams{ID: p.ID, Agent: "claude", Event: "Stop", SessionID: sid})
 	if again := waitPane(t, c, p.ID, "parked again", isParked); again.Parked.Args != "--model opus" {
 		t.Fatalf("parked again with args %q", again.Parked.Args)
+	}
+}
+
+// TestParkedAgentTakesNoTerminalReplies: a raw client's terminal still
+// holding the agent's mouse modes sends each move of the pointer as a
+// reply. A parked pane neither wakes on it nor shows it.
+func TestParkedAgentTakesNoTerminalReplies(t *testing.T) {
+	t.Cleanup(server.SetParkTiming(50*time.Millisecond, 20*time.Millisecond, time.Hour, 10*time.Second))
+	home, log := switchHome(t)
+	c, dir := startServer(t)
+	parkOn(t, dir, 1)
+	p, _ := startIdleClaude(t, c, home, dir, "")
+	waitPane(t, c, p.ID, "parked", isParked)
+	waitScreenHas(t, c, p.ID, "parked to save memory")
+
+	for i := range 20 {
+		move := fmt.Sprintf("\x1b[<35;%d;7MREPLY-%d", i+1, i)
+		if err := c.Call(t.Context(), proto.MethodPaneSendText, proto.PaneSendTextParams{ID: p.ID, Text: move, Reply: true}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	time.Sleep(300 * time.Millisecond)
+	if s := readPane(t, c, p.ID); strings.Contains(s, "REPLY-") || strings.Contains(s, "<35;") {
+		t.Fatalf("a parked pane shows the replies it was sent:\n%s", s)
+	}
+	if got := panesNow(t, c)[p.ID]; got.Parked == nil {
+		t.Fatal("a terminal's reply woke a parked agent")
+	}
+	if got := launches(t, log, 1); len(got) != 1 {
+		t.Fatalf("a reply started %q", got)
 	}
 }
