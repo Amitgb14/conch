@@ -815,8 +815,9 @@ struct AgentChatView: View {
     @State private var dropping = 0
     @State private var marker: String?
 
-    /// The chat reads as a column, as the mock has it, however wide the pane.
-    static let column = CGFloat(ChatType.column)
+    /// The chat reads as a column, as the mock has it, however wide the
+    /// pane — unless [chat] width is wide.
+    static var column: CGFloat { Theme.chat.column.map { CGFloat($0) } ?? .infinity }
 
     var body: some View {
         GeometryReader { geo in
@@ -832,6 +833,24 @@ struct AgentChatView: View {
         .onAppear { model.git.watchConflicts() }
         .onChange(of: model.git.conflicts) { _ in model.git.watchConflicts() }
         .onChange(of: model.git.operation) { _ in model.git.watchConflicts() }
+    }
+
+    /// Board 22's band over a chat in Full access, in board 23's quieter
+    /// red: what it means, and the way back to Ask.
+    var fullAccessBand: some View {
+        HStack(spacing: 8) {
+            LucideIcon("shield-alert", color: Theme.full, size: 12)
+            Text("Full access · runs every command and edit without asking").font(.chat(size: 12.5)).foregroundStyle(Theme.full)
+            Spacer(minLength: 6)
+            if model.state.caps?.permissions?.contains("ask") == true {
+                Button("Ask from Now On") { model.set(permission: "ask") }
+                    .buttonStyle(.link).font(.chat(size: 12)).foregroundStyle(Theme.text2)
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 7)
+        .frame(maxWidth: .infinity)
+        .background(Theme.fullTint)
+        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
     }
 
     /// The strip over the box while a switch waits for the turn to end.
@@ -897,6 +916,7 @@ struct AgentChatView: View {
         let st = model.state
         return VStack(spacing: 0) {
             RaceStrip(store: store, pane: model.key)
+            if st.permission == "full" { fullAccessBand }
             messages(st)
                 .overlay {
                     if dropping > 0 {
@@ -1501,10 +1521,13 @@ struct AgentChatView: View {
         let failed = tool?.status == "failed"
         let running = it.running
         let out = model.outputs[it.id] ?? (it.kind == "reasoning" ? it.text : tool?.output) ?? ""
-        let open = model.opened.contains(it.id)
+        // [chat] thinking = "shown" opens thinking unless it was closed:
+        // opened then holds the rows flipped from how they start.
+        let starts = Theme.chat.thinkingShown && it.kind == "reasoning"
+        let open = model.opened.contains(it.id) != starts
         return VStack(alignment: .leading, spacing: 4) {
             Button {
-                if open { model.opened.remove(it.id) } else if !out.isEmpty { model.opened.insert(it.id) }
+                if model.opened.contains(it.id) { model.opened.remove(it.id) } else if open || !out.isEmpty { model.opened.insert(it.id) }
             } label: {
                 HStack(spacing: 8) {
                     if running {
@@ -1877,7 +1900,7 @@ struct AgentChatView: View {
             } label: {
                 let tone = permissionTone(current)
                 pill(chatPermissionLabel(current), icon: current == "ask" ? "shield-check" : current == "full" ? "shield-alert" : "shield",
-                     tint: tone, menu: true)
+                     tint: tone, menu: true, quiet: current == "full")
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             .help("What the agent may do without asking: \(chatPermissionDetail(current))")
@@ -1917,20 +1940,21 @@ struct AgentChatView: View {
         switch p {
         case "accept_edits": return Theme.accent
         case "auto": return Theme.warn
-        case "full": return Theme.err
+        case "full": return Theme.full
         default: return Theme.ok
         }
     }
 
-    func pill(_ s: String, icon: String? = nil, tint: Color? = nil, filled: Bool = false, menu: Bool = false) -> some View {
+    func pill(_ s: String, icon: String? = nil, tint: Color? = nil, filled: Bool = false, menu: Bool = false, quiet: Bool = false) -> some View {
         HStack(spacing: 4) {
             if let icon { LucideIcon(icon, color: tint ?? Theme.text2, size: 11) }
-            Text(s).font(.chat(size: 12, weight: tint != nil ? .medium : .regular)).foregroundStyle(tint ?? Theme.text)
+            Text(s).font(.chat(size: 12, weight: tint != nil && !quiet ? .medium : .regular)).foregroundStyle(tint ?? Theme.text)
             if menu { LucideIcon("chevron-down", color: Theme.muted, size: 9) }
         }
         .padding(.horizontal, 8).padding(.vertical, 3)
-        .background(RoundedRectangle(cornerRadius: 6).fill(filled ? (tint ?? Theme.accent).opacity(0.12) : Theme.window))
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(tint.map { $0.opacity(filled ? 0.55 : 0.35) } ?? Theme.line))
+        // quiet: Full access, told apart by its fill rather than its colour (board 23, B).
+        .background(RoundedRectangle(cornerRadius: 6).fill(quiet ? Theme.fullTint : filled ? (tint ?? Theme.accent).opacity(0.12) : Theme.window))
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(tint.map { $0.opacity(quiet ? 0.22 : filled ? 0.55 : 0.35) } ?? Theme.line))
         // A pill is its words whole: in a narrow chat the row is the one to
         // give, not Plan's text (it went blank beside the git panel).
         .fixedSize()

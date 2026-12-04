@@ -5,7 +5,7 @@ import Testing
 
 // Every section icon the schema names (internal/configweb/schema.go), and
 // the Skills & MCP servers page's own.
-let sectionIcons = ["palette", "keyboard", "bell", "bot", "shield-check", "git-merge", "sparkles", "terminal",
+let sectionIcons = ["palette", "keyboard", "bell", "bot", "message-square", "shield-check", "git-merge", "sparkles", "terminal",
                     "square-terminal", "server", "refresh-cw", "smartphone", "laptop", "box", "blocks", "cloud", "zap", "lock", "ticket", SettingsNav.skillsIcon]
 
 @Test func settingsIconChoice() {

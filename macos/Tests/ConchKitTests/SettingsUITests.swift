@@ -164,3 +164,16 @@ private func section(_ key: String, _ fields: [SettingsField], title: String = "
     #expect(SkillCoverage(name: "x", have: 0, of: 0).everywhere == false)
     #expect(conchSkillBlurbs.count == 11 && conchSkillBlurbs["conch-manage"] != nil && conchSkillBlurbs["conch-qa"] != nil && conchSkillBlurbs["conch-autopilot"] != nil)
 }
+
+@Test func chatIsUnderAgents() throws {
+    // Board 21: Chat is a page under Agents, right after it, indented.
+    let side = SettingsNav.sidebar(["ui", "agents", "chat", "brain"])
+    let g = SettingsNav.grouped(side)
+    #expect(g.first(where: { $0.0 == "Agents" })?.1 == ["agents", "chat", "skills", "brain"])
+    #expect(SettingsNav.subOf["chat"] == "agents" && SettingsNav.subOf["agents"] == nil)
+    // Found by what moved onto it, under its old names too.
+    let schema = [section("chat", [try field("style", "select")], title: "Chat", description: "How a chat reads"),
+                  section("agents", [try field("opens_as", "map")], title: "Agents", description: "")]
+    #expect(SettingsNav.search("agent chat", in: schema).contains("chat"))
+    #expect(SettingsNav.search("switching", in: schema) == ["chat"])
+}

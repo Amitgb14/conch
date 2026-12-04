@@ -262,6 +262,24 @@ enum ChatDrive {
             v.cacheDisplay(in: v.bounds, to: rep)
             try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: w2[1]))
             return "snapped \(w2[1])"
+        case "sizewin":
+            // sizewin TITLE W H: the window whose title has TITLE in it, at W×H
+            let w3 = arg.split(separator: " ").map(String.init)
+            guard w3.count == 3, let w = NSApp.windows.first(where: { $0.title.localizedCaseInsensitiveContains(w3[0]) }),
+                  let wd = Double(w3[1]), let ht = Double(w3[2]) else { return "sizewin TITLE W H" }
+            var f = w.frame
+            f.origin.y += f.height - ht
+            f.size = CGSize(width: wd, height: ht)
+            w.setFrame(f, display: true)
+            return "sized \(w.title) \(Int(wd))x\(Int(ht))"
+        case "scrollwin":
+            // scrollwin TITLE: the tallest scroll view in that window, to its end
+            let w4 = arg.split(separator: " ").map(String.init)
+            guard let t = w4.first, let w = NSApp.windows.first(where: { $0.title.localizedCaseInsensitiveContains(t) }), let v = w.contentView else { return "scrollwin TITLE" }
+            func scrolls(_ v: NSView) -> [NSScrollView] { (v as? NSScrollView).map { [$0] } ?? [] + v.subviews.flatMap(scrolls) }
+            guard let sv = scrolls(v).max(by: { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) }), let d = sv.documentView else { return "no scroll view" }
+            d.scroll(NSPoint(x: 0, y: d.isFlipped ? d.frame.height - sv.contentSize.height : 0))
+            return "scrolled \(w.title)"
         case "showlog":
             // showlog: a Chat session's terminal, conch chat's log (⋯ → Show Its Log)
             guard let f = store.layout.focused else { return "nothing focused" }

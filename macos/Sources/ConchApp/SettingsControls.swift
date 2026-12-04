@@ -110,6 +110,7 @@ struct Segments: View {
                 let on = o.value == value
                 Button { withAnimation(.spring(response: 0.28, dampingFraction: 0.8)) { value = o.value } } label: {
                     Text(o.label).font(.ui(size: 12, weight: on ? .medium : .regular))
+                        .lineLimit(1).fixedSize()
                         .foregroundStyle(on ? Theme.text : Theme.text2)
                         .padding(.horizontal, 12).padding(.vertical, 5)
                         .background {
