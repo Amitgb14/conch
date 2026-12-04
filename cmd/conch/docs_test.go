@@ -163,7 +163,7 @@ var guides = []string{
 	"page.mdx", "installation/page.mdx", "quick-start/page.mdx", "why/page.mdx",
 	"interface/page.mdx", "tasks/page.mdx", "agents/page.mdx", "agents-together/page.mdx", "skills/page.mdx",
 	"sessions/page.mdx", "remote-machines/page.mdx", "sandboxes/page.mdx",
-	"mac-app/page.mdx", "mac-app-settings/page.mdx", "mac-app-review/page.mdx", "mac-app-browser/page.mdx", "agent-chat/page.mdx", "mobile-preview/page.mdx", "phone/page.mdx", "iphone/page.mdx",
+	"mac-app/page.mdx", "mac-app-settings/page.mdx", "mac-app-review/page.mdx", "mac-app-browser/page.mdx", "mac-app-terminal/page.mdx", "agent-chat/page.mdx", "mobile-preview/page.mdx", "phone/page.mdx", "iphone/page.mdx",
 	"brain/page.mdx",
 }
 

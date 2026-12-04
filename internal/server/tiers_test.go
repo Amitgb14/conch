@@ -307,3 +307,58 @@ sleep 30`
 		t.Errorf("the state came from %q, not from the program", agent.Source)
 	}
 }
+
+// A working agent that says how far along it is (OSC 7501's progress)
+// has that on its pane, for the Mac app's Activity list to draw as a bar;
+// one that says nothing of it has none, rather than a 0.
+func TestAnAgentReportsItsProgress(t *testing.T) {
+	c, _ := startServerWithAgents(t, map[string]string{
+		"talker": "agent = \"talker\"\nlabel = \"Talker\"\nprocess_names = [\"sh\"]\n\n[run]\nbinary = \"sh\"\n",
+	})
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	// Each waits for a line before going on, so the test sees one state
+	// at a time.
+	script := `stty -icanon -echo min 0 time 30 2>/dev/null
+printf '\033]7501;?\033\\'
+dd bs=1 count=10 >/dev/null 2>&1
+printf '\033]7501;state=working:progress=40\033\\'
+read a
+printf '\033]7501;state=working\033\\'
+read b
+printf '\033]7501;state=working:progress=0\033\\'
+sleep 30`
+	var info proto.PaneInfo
+	if err := c.Call(ctx, proto.MethodPaneCreate, proto.PaneCreateParams{
+		Agent: "talker", Command: []string{"/bin/sh", "-c", script},
+		Cols: 80, Rows: 24, NoProject: true}, &info); err != nil {
+		t.Fatalf("starting it: %v", err)
+	}
+	wait := func(what string, ok func(*proto.AgentStatus) bool) {
+		t.Helper()
+		deadline := time.Now().Add(20 * time.Second)
+		for time.Now().Before(deadline) {
+			var list proto.PaneList
+			if err := c.Call(ctx, proto.MethodPaneList, nil, &list); err != nil {
+				t.Fatal(err)
+			}
+			for _, p := range list.Panes {
+				if p.ID == info.ID && p.Agent != nil && p.Agent.State == proto.AgentWorking && ok(p.Agent) {
+					return
+				}
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		t.Fatalf("never saw %s", what)
+	}
+	wait("progress 40", func(a *proto.AgentStatus) bool { return a.Progress != nil && *a.Progress == 40 })
+	if err := c.Call(ctx, proto.MethodPaneSendText, proto.PaneSendTextParams{ID: info.ID, Text: "\n"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	wait("no progress", func(a *proto.AgentStatus) bool { return a.Progress == nil })
+	if err := c.Call(ctx, proto.MethodPaneSendText, proto.PaneSendTextParams{ID: info.ID, Text: "\n"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	wait("progress 0", func(a *proto.AgentStatus) bool { return a.Progress != nil && *a.Progress == 0 })
+}

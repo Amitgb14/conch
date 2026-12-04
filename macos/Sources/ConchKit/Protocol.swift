@@ -92,9 +92,15 @@ public struct AgentStatus: Decodable, Equatable, Sendable {
     /// The conversation it is in, once it has said: what Continue as Chat
     /// and Continue in Terminal resume (#428).
     public var sessionID: String?
+    /// How far along a working agent said it is, 0 to 100 (OSC 7501's
+    /// progress); nil when it gave none, and from an older server.
+    public var progress: Int?
+    /// Why conch decided its state: "program:permission" when the program
+    /// said so itself (OSC 7501), a hook's or a screen rule's otherwise.
+    public var reason: String?
 
     enum CodingKeys: String, CodingKey {
-        case name, state, message, failed, since, tokens, subagents, background, jobs
+        case name, state, message, failed, since, tokens, subagents, background, jobs, progress, reason
         case sessionID = "session_id"
     }
 
@@ -110,7 +116,7 @@ public struct AgentStatus: Decodable, Equatable, Sendable {
 
     public static func == (a: AgentStatus, b: AgentStatus) -> Bool {
         a.name == b.name && a.state == b.state && a.message == b.message && a.failed == b.failed && a.tokens == b.tokens
-            && a.background == b.background && a.jobs == b.jobs
+            && a.background == b.background && a.jobs == b.jobs && a.progress == b.progress
     }
 }
 
@@ -487,6 +493,12 @@ public struct Choice: Decodable, Equatable, Sendable {
     public var choice: String
     public var label: String
     public var `default`: Bool?
+
+    public init(choice: String, label: String, default: Bool? = nil) {
+        self.choice = choice
+        self.label = label
+        self.default = `default`
+    }
 }
 
 /// What a waiting agent asks (internal/phone.Question).
@@ -494,6 +506,12 @@ public struct Question: Decodable, Equatable, Sendable {
     public var id: String
     public var text: String
     public var choices: [Choice]
+
+    public init(id: String, text: String, choices: [Choice]) {
+        self.id = id
+        self.text = text
+        self.choices = choices
+    }
 }
 
 /// A time as Go writes it (RFC 3339), with or without fractional seconds

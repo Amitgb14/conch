@@ -19,6 +19,8 @@ struct ShortcutsSheet: View {
         ("drag in an agent's pane", "select and copy; ⌥-drag is the agent's"),
         ("drag a split's edge", "resize the splits"),
         ("drag a tab onto another", "move it there"),
+        ("drag a floating pane's title", "move it; with ⌘ held, drop it on a half or the middle to dock it; esc keeps it floating"),
+        ("drag a floating pane's edge", "resize it"),
         ("⏎  ← →  ↑ ↓", "in the sidebar: open, fold, move"),
     ]
 
@@ -65,6 +67,10 @@ struct ShortcutsSheet: View {
                         // a terminal keeps ⌘T and ⌘W.
                         Text("IN A BROWSER").font(.ui(size: 10.5, weight: .semibold)).foregroundStyle(.secondary)
                         ForEach(browserKeysHelp, id: \.keys) { k, what in line(k, what) }
+                    }
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("IN COPY MODE").font(.ui(size: 10.5, weight: .semibold)).foregroundStyle(.secondary)
+                        ForEach(copyModeHelp, id: \.0) { k, what in line(k, what) }
                     }
                     VStack(alignment: .leading, spacing: 3) {
                         Text("PANES AND THE MOUSE").font(.ui(size: 10.5, weight: .semibold)).foregroundStyle(.secondary)

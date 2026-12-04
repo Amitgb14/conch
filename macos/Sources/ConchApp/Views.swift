@@ -569,16 +569,19 @@ struct Counts: View {
     /// environment: given the theme here, for the views it holds.
     var body: some View { content.environment(\.conchTheme, store.themeLook).noFocusRings() }
 
-    /// Waiting, done, parked and to review, always there — quieter at nothing, so the
+    /// Waiting, working, done, parked and to review, always there — quieter at nothing, so the
     /// corner says "nothing needs you" rather than looking unfinished. Each
     /// is filled and none is disabled: AppKit dims a disabled toolbar
     /// control a second time, and text bare on the toolbar takes its glass's
     /// tint, which together left "0 waiting", "0 done", "N to review" and
     /// the machine's name unreadable, most of all in a light theme
-    /// (2026-11-16). At zero a click does nothing: nextWaiting and nextDone
-    /// find none to go to.
+    /// (2026-11-16). Waiting, working and done are one button: Activity
+    /// (⇧⌘.), the list of them on every machine; ⌘. still goes straight
+    /// to the next waiting agent. Their counts are Activity's own, so the
+    /// pills and the list never disagree.
     @ViewBuilder var content: some View {
-        let (w, d) = store.inbox
+        let c = store.activity.counts
+        let (w, k, d) = (c.waiting, c.working, c.done)
         let r = store.reviewItems.count
         let p = store.parkedCount
         HStack(spacing: 8) {
@@ -586,25 +589,31 @@ struct Counts: View {
             // chip that grew with a longer name would be cut off.
             MachineChip(place: store.selectedPlace, look: store.appLook)
                 .frame(width: 190, alignment: .trailing)
-            Button { store.nextWaiting() } label: {
-                if Theme.ink {
-                    BurstCount(text: "\(w) waiting\(w > 0 ? "!" : "")", loud: w > 0, ink: w > 0 ? Theme.inkLine : Theme.muted)
-                } else {
-                    Pill(text: "\(Theme.meadow ? "☀" : "⚑") \(w) waiting", fg: w > 0 ? Theme.onWarn : Theme.text2, bg: w > 0 ? Theme.warn : Theme.raise)
+            Button { store.activityOpen.toggle() } label: {
+                HStack(spacing: 6) {
+                    if Theme.ink {
+                        BurstCount(text: "\(w) waiting\(w > 0 ? "!" : "")", loud: w > 0, ink: w > 0 ? Theme.inkLine : Theme.muted)
+                        BurstCount(text: "\(k) working", loud: false, ink: k > 0 ? Theme.inkLine : Theme.muted)
+                        BurstCount(text: "\(d) done", loud: false, ink: d > 0 ? Theme.inkLine : Theme.muted)
+                    } else {
+                        Pill(text: "\(Theme.meadow ? "☀" : "⚑") \(w) waiting", fg: w > 0 ? Theme.onWarn : Theme.text2, bg: w > 0 ? Theme.warn : Theme.raise)
+                        Pill(text: "\(k) working", fg: k > 0 ? Theme.work : Theme.text2,
+                             bg: k > 0 ? Theme.work.opacity(Theme.meadow ? 0.22 : 0.16) : Theme.raise)
+                        Pill(text: "\(Theme.meadow ? "✿" : "✓") \(d) done", fg: d > 0 ? Theme.ok : Theme.text2,
+                             bg: d > 0 ? Theme.ok.opacity(Theme.meadow ? 0.22 : 0.16) : Theme.raise)
+                    }
                 }
+                .padding(2)
+                .overlay(RoundedRectangle(cornerRadius: Theme.corner(20, meadow: 20, cel: 9))
+                    .strokeBorder(store.activityOpen ? Theme.accent : .clear, lineWidth: 2))
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(w > 0 ? "Go to the next agent waiting for you (⌘.)" : "No agent is waiting for you")
-            Button { store.nextDone() } label: {
-                if Theme.ink {
-                    BurstCount(text: "\(d) done", loud: false, ink: d > 0 ? Theme.inkLine : Theme.muted)
-                } else {
-                    Pill(text: "\(Theme.meadow ? "✿" : "✓") \(d) done", fg: d > 0 ? Theme.ok : Theme.text2,
-                         bg: d > 0 ? Theme.ok.opacity(Theme.meadow ? 0.22 : 0.16) : Theme.raise)
-                }
+            .help("Activity: \(w) waiting, \(k) working, \(d) done on every machine — what each is doing, answered from here (⇧⌘.)")
+            .accessibilityLabel("Activity: \(w) waiting, \(k) working, \(d) done")
+            .popover(isPresented: $store.activityOpen, arrowEdge: .bottom) {
+                ActivityPopover(store: store) { store.activityOpen = false }
             }
-            .buttonStyle(.plain)
-            .help(d > 0 ? "Go to the next agent that finished — each click the next" : "No agent has finished")
             // Asleep, not waiting on anybody: nothing to click through,
             // since opening one wakes it.
             HStack(spacing: 3) {
@@ -779,18 +788,24 @@ struct MainView: View {
                         }
                         // Over a scene, the tabs are frosted as the sidebar is.
                         .background { if store.appLook.scene.on { Frost(color: Theme.chrome) } }
-                        if store.connected, let tab = store.layout.current {
-                            if tab.benchAgent != nil {
-                                // A workbench: its bar above, or IntelliJ's strips.
-                                BenchFrame(store: store, tab: tab) {
+                        ZStack {
+                            if store.connected, let tab = store.layout.current {
+                                if tab.benchAgent != nil {
+                                    // A workbench: its bar above, or IntelliJ's strips.
+                                    BenchFrame(store: store, tab: tab) {
+                                        SplitArea(store: store, node: tab.zoomed ? .leaf(tab.focused) : tab.root).padding(store.gutter)
+                                    }
+                                } else {
+                                    // Zoomed: the focused split alone, filling the tab.
                                     SplitArea(store: store, node: tab.zoomed ? .leaf(tab.focused) : tab.root).padding(store.gutter)
                                 }
                             } else {
-                                // Zoomed: the focused split alone, filling the tab.
-                                SplitArea(store: store, node: tab.zoomed ? .leaf(tab.focused) : tab.root).padding(store.gutter)
+                                Empty(store: store)
                             }
-                        } else {
-                            Empty(store: store)
+                            // Floating panes, the scratch layer one of them,
+                            // over the splits only: the tab bar, sidebar and
+                            // status bar stay as they are.
+                            if store.connected { FloatingLayer(store: store) }
                         }
                     }
                     // The gaps between splits: the scene's, when there is one.
@@ -802,12 +817,6 @@ struct MainView: View {
                     if Theme.style.roster && AppStyle.celSideFits(width: size.width) { CelSide(store: store).background(Theme.window) }
                 }
                 StatusBar(store: store)
-            }
-            if let k = store.scratch {
-                // Over the splits only: the toolbar, sidebar and status bar
-                // stay as they are.
-                ScratchLayer(store: store, pane: k, terminal: store.terminal(for: k))
-                    .padding(.leading, store.sidebarVisible ? shownSidebar + 1 : 0).padding(.bottom, 26)
             }
             if let t = store.artifactToast {
                 ArtifactToastView(store: store, toast: t)
@@ -2350,6 +2359,11 @@ struct PaneCard: View {
                     Text(b).font(.ui(size: 11, design: .monospaced)).foregroundStyle(Theme.text2)
                         .padding(.horizontal, 6).padding(.vertical, 1).background(RoundedRectangle(cornerRadius: 5).fill(Theme.raise))
                 }
+                // Copy mode (⌘⇧C): the badge, and where its cursor is.
+                if let m = store.copyMode, m.pane == pane {
+                    CopyBadge()
+                    Text(m.status).font(.ui(size: 11.5)).foregroundStyle(Theme.muted).lineLimit(1)
+                }
                 // Its context against the model's window, output and cost,
                 // as the TUI's pane header has them.
                 if store.showCost, let t = p?.agent?.tokens {
@@ -2484,6 +2498,18 @@ struct PaneCard: View {
             TerminalHost(terminal: terminal, paneSize: p.flatMap { i in i.cols.flatMap { c in i.rows.map { CellSize(cols: c, rows: $0) } } })
                 .overlay(alignment: .topTrailing) {
                     if store.find?.pane == pane { FindBar(store: store, terminal: terminal).padding(8) }
+                }
+                .overlay {
+                    // Copy mode's snapshot over the terminal, which goes on
+                    // underneath.
+                    if let m = store.copyMode, m.pane == pane { CopyModeView(store: store, mode: m, terminal: terminal) }
+                }
+                .overlay(alignment: .top) {
+                    if let t = store.copyToast, t.pane == pane { CopyToast(text: t.text).padding(.top, 40) }
+                }
+                .onChange(of: focused) { _, now in
+                    // Copy mode is the focused pane's: it ends when focus moves on.
+                    if !now, store.copyMode?.pane == pane { store.closeCopyMode() }
                 }
                 .overlay(alignment: .bottomTrailing) {
                     if let size = terminal.letterbox { LetterboxNote(size: size) { terminal.take() }.padding(10) }
@@ -2680,7 +2706,10 @@ struct StatusBar: View {
     @State private var monitorHover = false
 
     static let treeKeys = [("⏎", "open"), ("t", "task"), ("c", "agent"), ("n", "terminal"), ("⌘D", "split")]
-    static let paneKeys = [("⌘D", "split"), ("⌥Space", "layer"), ("⌘F", "find"), ("⌘K", "go to"), ("⌘.", "next waiting")]
+    static let paneKeys = [("⌘D", "split"), ("⌥Space", "layer"), ("⌥⌘L", "float"), ("⌘F", "find"), ("⌘K", "go to"), ("⌘.", "next waiting")]
+    /// While a floating pane's title bar is dragged: with ⌘, where it docks.
+    static let dockKeys = [("drop", "dock here"), ("esc", "keep floating")]
+    static let moveKeys = [("⌘", "show where to dock"), ("esc", "put it back")]
 
     var body: some View {
         HStack(spacing: 16) {
@@ -2690,8 +2719,10 @@ struct StatusBar: View {
             // The mode as a small chip, as the TUI's: the accent's for the
             // tree, green for a pane.
             let armed = store.prefixKeys.armed
-            let mode = armed ? Theme.warn : inPane ? Theme.ok : Theme.accent
-            Text(armed ? "PREFIX" : inPane ? "PANE" : "TREE").font(.ui(size: 10.5, weight: .bold)).tracking(0.6)
+            // Copy mode (⌘⇧C) has the keyboard while it is on.
+            let copying = store.copyMode != nil && store.copyMode?.pane == store.layout.focused
+            let mode = armed ? Theme.warn : copying ? Theme.accent : inPane ? Theme.ok : Theme.accent
+            Text(armed ? "PREFIX" : copying ? "COPY" : inPane ? "PANE" : "TREE").font(.ui(size: 10.5, weight: .bold)).tracking(0.6)
                 .foregroundStyle(mode)
                 .padding(.horizontal, 6).padding(.vertical, 1.5)
                 .background(RoundedRectangle(cornerRadius: 4).fill(mode.opacity(0.16)))
@@ -2712,6 +2743,29 @@ struct StatusBar: View {
                         .fixedSize()
                     }
                 }
+            } else if let d = store.floatDrag, !d.cancelled {
+                // A floating pane dragged: what a drop does, ahead of
+                // anything else said.
+                HStack(spacing: 12) {
+                    ForEach(d.docking ? Self.dockKeys : Self.moveKeys, id: \.0) { key, what in
+                        HStack(spacing: 5) {
+                            Keycap(key)
+                            Text(what).foregroundStyle(Theme.muted)
+                        }
+                        .fixedSize()
+                    }
+                }
+            } else if copying {
+                HStack(spacing: 12) {
+                    ForEach(copyModeKeys, id: \.0) { key, what in
+                        HStack(spacing: 5) {
+                            Keycap(key)
+                            Text(what).foregroundStyle(Theme.muted)
+                        }
+                        .fixedSize()
+                    }
+                }
+                .lineLimit(1)
             } else if let f = store.flash {
                 Text(f.text).foregroundStyle(f.tone == .err ? Theme.err : f.tone == .ok ? Theme.ok : Theme.text2)
                     .lineLimit(1).truncationMode(.tail)

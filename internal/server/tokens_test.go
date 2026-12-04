@@ -119,6 +119,8 @@ func TestTokenLevels(t *testing.T) {
 	}{
 		{read(inA), [4]string{ok, ok, ok, ok}},
 		{read(inB), [4]string{no, no, no, no}}, // another project, even to read
+		{call{"read history " + inA, proto.MethodPaneRead, proto.PaneReadParams{ID: inA, History: true}}, [4]string{ok, ok, ok, ok}},
+		{call{"read history " + inB, proto.MethodPaneRead, proto.PaneReadParams{ID: inB, History: true}}, [4]string{no, no, no, no}},
 		{call{"list panes", proto.MethodPaneList, nil}, [4]string{ok, ok, ok, ok}},
 		{fsRead(a, "notes.txt"), [4]string{ok, ok, ok, ok}},
 		{fsRead(b, "secret.txt"), [4]string{no, no, no, no}},

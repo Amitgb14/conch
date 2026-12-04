@@ -188,6 +188,42 @@ public struct CellMetrics: Equatable, Sendable {
     public func points(for s: CellSize) -> (width: Double, height: Double) {
         (Double(s.cols) * cellWidth + 2 * padX, Double(s.rows) * cellHeight + 2 * padY)
     }
+
+    /// Where Ghostty draws the first cell in a space of this many points:
+    /// with window-padding-balance = true the space a whole cell does not
+    /// fill is split each side rather than left on the right, and the top
+    /// is capped at the side padding plus half a cell (Ghostty 1.4's
+    /// balancePadding, worked in pixels and floored as it does). Whatever
+    /// draws over the grid — copy mode — starts here.
+    public func gridOrigin(width: Double, height: Double, scale: Double) -> (x: Double, y: Double) {
+        guard scale > 0, cellWidth > 0, cellHeight > 0 else { return (padX, padY) }
+        let px = { (v: Double) in Int((v * scale).rounded()) }
+        let sw = px(width), sh = px(height), cw = max(1, px(cellWidth)), ch = max(1, px(cellHeight))
+        let ex = px(padX), ey = px(padY)
+        let cols = max(1, max(0, sw - 2 * ex) / cw), rows = max(1, max(0, sh - 2 * ey) / ch)
+        let left = max(0, (sw - cols * cw) / 2)
+        let top = min(max(0, (sh - rows * ch) / 2), (2 * ex + cw) / 2)
+        return (Double(left) / scale, Double(top) / scale)
+    }
+
+    /// gridOrigin for a terminal inset in its pane's box, from the box's
+    /// top left: what draws over the whole box (copy mode) starts here.
+    public func gridOrigin(inBox width: Double, height: Double, scale: Double,
+                           inset: TerminalInset = .pane) -> (x: Double, y: Double) {
+        let g = gridOrigin(width: max(0, width - inset.left - inset.right),
+                           height: max(0, height - inset.top - inset.bottom), scale: scale)
+        return (inset.left + g.x, inset.top + g.y)
+    }
+}
+
+/// The space round a pane's terminal in its box, in points: the box shows
+/// the pane's colour there and the terminal's own padding starts inside.
+public struct TerminalInset: Equatable, Sendable {
+    public var left: Double
+    public var right: Double
+    public var top: Double
+    public var bottom: Double
+    public static let pane = TerminalInset(left: 8, right: 4, top: 6, bottom: 4)
 }
 
 /// The room a raw pane's space holds, kept up to date. The space is what

@@ -82,7 +82,8 @@ Usage:
   conch send ID TEXT            type TEXT into a pane (-keys to send key names); from an agent's
                                 pane, only into panes running an agent, never a plain shell
                                 ([agents] unrestricted_launch lifts it)
-  conch read ID                 print a pane's visible screen
+  conch read [-history] ID      print a pane's visible screen (-history: its history first,
+                                the lines a full-screen agent scrolled away included)
   conch attach [-hold] [-raw] [-view] [-control SOCKET] ID
                                 show a pane in this terminal and type into it (the Mac app's panes);
                                 -hold keeps an ended pane's screen until a key; -raw gives this
@@ -1039,29 +1040,63 @@ func runSend(args []string) error {
 }
 
 func runRead(args []string) error {
-	if len(args) != 1 {
-		return errors.New("usage: conch read ID")
+	fs := flag.NewFlagSet("read", flag.ContinueOnError)
+	history := fs.Bool("history", false, "print the pane's history before its screen")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() != 1 {
+		return errors.New("usage: conch read [-history] ID")
 	}
 	c, err := connect(false)
 	if err != nil {
 		return err
 	}
 	defer c.Close()
-	id, err := resolvePane(c, args[0])
+	id, err := resolvePane(c, fs.Arg(0))
 	if err != nil {
 		return err
 	}
-	var res proto.PaneReadResult
-	if err := call(c, proto.MethodPaneRead, proto.PaneRef{ID: id}, &res); err != nil {
-		return err
+	var lines []string
+	if *history {
+		if lines, err = readHistory(c, id); err != nil {
+			return err
+		}
+	} else {
+		var res proto.PaneReadResult
+		if err := call(c, proto.MethodPaneRead, proto.PaneRef{ID: id}, &res); err != nil {
+			return err
+		}
+		lines = res.Lines
 	}
 	// Drop trailing blank rows.
-	end := len(res.Lines)
-	for end > 0 && res.Lines[end-1] == "" {
+	end := len(lines)
+	for end > 0 && lines[end-1] == "" {
 		end--
 	}
-	_, err = io.WriteString(os.Stdout, strings.Join(res.Lines[:end], "\n")+"\n")
+	_, err = io.WriteString(os.Stdout, strings.Join(lines[:end], "\n")+"\n")
 	return err
+}
+
+// readHistory is a pane's whole history and screen, read back a part at a
+// time from the newest, as the server gives it (pane.read.history.v1).
+func readHistory(c *client.Client, id string) ([]string, error) {
+	if len(c.MissingCapabilities([]string{proto.CapPaneReadHistory})) > 0 {
+		return nil, errors.New("this machine's conch is older and reads only the screen: upgrade it (conch machine upgrade) for -history")
+	}
+	var lines []string
+	before := 0
+	for {
+		var part proto.PaneReadResult
+		if err := call(c, proto.MethodPaneRead, proto.PaneReadParams{ID: id, History: true, Before: before, Limit: proto.PaneReadMax}, &part); err != nil {
+			return nil, err
+		}
+		lines = append(part.Lines, lines...)
+		if part.Start <= 0 || len(part.Lines) == 0 {
+			return lines, nil
+		}
+		before = part.Start
+	}
 }
 
 func runRedraw(args []string) error {
