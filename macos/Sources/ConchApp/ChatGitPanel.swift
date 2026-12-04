@@ -297,7 +297,7 @@ struct ChatGitButton: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(open ? "Close the git panel" : "Changes, pull request and checks beside the chat")
+        .help(open ? "Close the git panel" : "Changes, pull request and checks beside the chat or terminal")
     }
 }
 
@@ -318,7 +318,7 @@ struct ChatGitPanel: View {
                 tabButton("Changes", .changes, mark: !git.conflicts.isEmpty || git.operation != nil)
                 tabButton("PR & CI", .pr, mark: git.pr?.checks == "fail" || git.pr?.conflicting == true)
                 Spacer()
-                if git.tab == .changes, !chat.terminal {
+                if git.tab == .changes, !noTurns {
                     Picker("", selection: $git.scope) {
                         ForEach(ChatGitScope.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
@@ -355,19 +355,24 @@ struct ChatGitPanel: View {
         .background(Theme.side)
         .onAppear {
             // A Terminal session keeps no checkpoints: its branch, not its turns.
-            if chat.terminal { git.scope = .branch } else if git.turn == 0 { git.loadTurn(git.latestTurn(chat.t.list)) }
+            if noTurns { git.scope = .branch } else if git.turn == 0 { git.loadTurn(git.latestTurn(chat.t.list)) }
         }
         .onChange(of: git.scope) { s in if s == .turn { git.loadTurn(git.turn == 0 ? git.latestTurn(chat.t.list) : git.turn) } }
         // Opened before the conversation was read: its turn once it is.
         .onChange(of: chat.t.list.count) { _ in
-            if git.turn == 0, !chat.terminal, git.scope == .turn, git.latestTurn(chat.t.list) > 0 { git.loadTurn(git.latestTurn(chat.t.list)) }
+            if git.turn == 0, !noTurns, git.scope == .turn, git.latestTurn(chat.t.list) > 0 { git.loadTurn(git.latestTurn(chat.t.list)) }
         }
     }
+
+    /// A Terminal session keeps no checkpoints, drawn as a chat or as its
+    /// terminal: its branch, not its turns.
+    var noTurns: Bool { chat.terminal || store.pane(chat.key)?.chat != true }
 
     func tabButton(_ title: String, _ t: ChatGitModel.Tab, mark: Bool) -> some View {
         Button { git.tab = t } label: {
             HStack(spacing: 4) {
                 Text(title).font(.ui(size: 12.5, weight: git.tab == t ? .semibold : .regular))
+                    .lineLimit(1).fixedSize()
                 if mark { Circle().fill(Theme.warn).frame(width: 6, height: 6) }
             }
             .foregroundStyle(git.tab == t ? Theme.text : Theme.muted)
@@ -768,5 +773,42 @@ struct TurnDiffRow: View {
         .padding(.horizontal, 6).padding(.vertical, 0.5)
         .background(bg)
         .onHover { hover = $0 }
+    }
+}
+
+/// A terminal with the git panel beside it, as a chat has it: opened by the
+/// same button in the pane's header, at the same width.
+struct GitBeside<Content: View>: View {
+    @ObservedObject var store: Store
+    @ObservedObject var chat: AgentChatSession
+    let shown: Bool
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if shown {
+            GitBesideOpen(store: store, chat: chat, git: chat.git, content: content)
+        } else {
+            content()
+        }
+    }
+}
+
+private struct GitBesideOpen<Content: View>: View {
+    @ObservedObject var store: Store
+    @ObservedObject var chat: AgentChatSession
+    @ObservedObject var git: ChatGitModel
+    let content: () -> Content
+
+    var body: some View {
+        GeometryReader { geo in
+            HStack(spacing: 0) {
+                content()
+                if chat.gitOpen {
+                    Rectangle().fill(Theme.line).frame(width: 1)
+                    ChatGitPanel(store: store, git: git, chat: chat) { chat.gitOpen = false }
+                        .frame(width: chatPanelWidth(total: geo.size.width, wide: git.wide))
+                }
+            }
+        }
     }
 }

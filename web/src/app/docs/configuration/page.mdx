@@ -129,11 +129,19 @@ warm = []                    # agents to keep one spare of, started where the la
 # claude_idle_compaction = false  # Claude panes conch starts don't compact while idle; unset is Claude's default, ~/.claude/settings.json is untouched
 # antigravity_api_key_env = "GEMINI_API_KEY"  # Antigravity CLI uses the Gemini API key in this variable, not your Google sign-in
 
-[chat]  # Agent Chat in Conch.app
-permission = "ask"     # what a new Chat session may do unasked: ask, accept_edits, auto or full
+[chat]  # Agent Chat in Conch.app (Settings → Agents › Chat)
+style = "geist"        # what a chat is set in: geist, plex (IBM Plex) or inter (Inter + JetBrains Mono)
+text_size = "default"  # small, default or large: answers at 14, 15 or 17 points
+width = "readable"     # readable (a 720-point column) or wide (the whole pane)
+thinking = "folded"    # folded or shown: the agent's reasoning
+permission = "ask"     # what a new Chat session may do unasked: ask, accept_edits, auto, plan or full
+# full_agents = ["claude"]  # full only for these agents; the rest start on ask. A chat an agent starts gets ask
 follow_up = "queue"    # ⏎ while the agent works: queue (for when the turn ends) or steer; ⌘⏎ does the other
 no_checkpoints = false # true stops saving the worktree before each turn (Restore files, Edit and Fork from here)
 queue_max = 10         # messages a chat holds while its agent works; one more is refused until there is room
+
+[chat.models]  # the model a new chat of each agent starts on; unnamed agents use their own default
+# claude = "claude-haiku-5-5"
 
 [agents.opens_as]  # how a new session of each agent opens in Conch.app: "chat" or "terminal" (the default)
 # claude = "chat"

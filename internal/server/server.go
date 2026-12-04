@@ -2271,9 +2271,14 @@ func (s *Server) launch(cp proto.PaneCreateParams, old *entry) (*entry, string, 
 			}
 		}
 		if cp.Chat {
+			perm, plan, model := s.chatDefaults(ad.Name(), cp.ChatPermission, cp.ChatModel)
+			if cp.ChatResume != "" {
+				// A conversation going on keeps its own model, out of plan mode.
+				plan, model = false, cp.ChatModel
+			}
 			cmd, err := adapter.ChatCommand(ad, config.DefaultShell(), adapter.ChatLaunch{Args: cp.AgentArgs, Prompt: cp.Prompt,
-				Resume: cp.ChatResume, Permission: s.chatPermission(cp.ChatPermission), Fork: cp.ChatFork, ForkAt: cp.ChatForkAt,
-				Model: cp.ChatModel})
+				Resume: cp.ChatResume, Permission: perm, Plan: plan, Fork: cp.ChatFork, ForkAt: cp.ChatForkAt,
+				Model: model})
 			if err != nil {
 				return fail(proto.Errorf(proto.ErrBadRequest, "%v", err))
 			}

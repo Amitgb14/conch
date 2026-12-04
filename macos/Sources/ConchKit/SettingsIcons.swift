@@ -75,7 +75,7 @@ public func sfSymbol(lucide name: String) -> String {
 }
 
 let sfSymbols: [String: String] = [
-    "palette": "paintpalette", "keyboard": "keyboard", "bell": "bell", "bot": "cpu",
+    "palette": "paintpalette", "keyboard": "keyboard", "bell": "bell", "bot": "cpu", "message-square": "bubble.left",
     "shield-check": "checkmark.shield", "git-merge": "arrow.triangle.merge", "sparkles": "sparkles",
     "terminal": "terminal", "square-terminal": "apple.terminal", "server": "server.rack",
     "refresh-cw": "arrow.clockwise", "smartphone": "iphone", "tablet-smartphone": "ipad.and.iphone", "laptop": "laptopcomputer",
@@ -100,7 +100,7 @@ public func settingsTileGradient(lucide name: String) -> (top: RGB, bottom: RGB)
 }
 
 let tileColors: [String: String] = [
-    "palette": "#e05aa0", "keyboard": "#8e8e93", "bell": "#ff453a", "bot": "#ff9f0a",
+    "palette": "#e05aa0", "keyboard": "#8e8e93", "bell": "#ff453a", "bot": "#ff9f0a", "message-square": "#2c8c93",
     "book-open": "#bf5af2", "shield-check": "#30d158", "sparkles": "#5e5ce6", "git-merge": "#f05033",
     "terminal": "#636366", "square-terminal": "#64748b", "laptop": "#0a84ff", "server": "#0a84ff",
     "smartphone": "#32ade6", "tablet-smartphone": "#00a3a3", "box": "#ac8e68", "blocks": "#34c759", "refresh-cw": "#30b0a6", "zap": "#e6b800", "lock": "#8e8e93", "users": "#ff9500", "ticket": "#5e5ce6",

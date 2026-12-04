@@ -899,16 +899,35 @@ func (s *Server) chatDispatch(c *client, msg proto.Message) (any, *proto.Error, 
 	return nil, nil, false
 }
 
-// chatPermission is what a new Chat session runs with: what was asked
-// for, else [chat] permission in config.toml, else Ask.
-func (s *Server) chatPermission(asked string) string {
-	if asked != "" {
-		return asked
+// chatDefaults is what a new Chat session of agent starts with (chatStart),
+// [chat] read from config.toml now.
+func (s *Server) chatDefaults(agent, perm, model string) (string, bool, string) {
+	cfg, _ := config.Load()
+	return chatStart(cfg.Chat, agent, perm, model)
+}
+
+// chatStart is what a new Chat session of agent runs with: the permission
+// and model asked for, else [chat]'s — "plan" being Ask in plan mode,
+// "full" only for the agents full_agents names — else Ask and the
+// agent's own model.
+func chatStart(c config.ChatCfg, agent, perm, model string) (string, bool, string) {
+	plan := false
+	if perm == "" {
+		perm = c.Permission
+		switch {
+		case perm == config.ChatPermPlan:
+			perm, plan = proto.ChatPermAsk, true
+		case perm == proto.ChatPermFull && !c.FullFor(agent):
+			perm = proto.ChatPermAsk
+		}
 	}
-	if cfg, err := config.Load(); err == nil && cfg.Chat.Permission != "" {
-		return cfg.Chat.Permission
+	if perm == "" {
+		perm = proto.ChatPermAsk
 	}
-	return proto.ChatPermAsk
+	if model == "" {
+		model = c.Models[agent]
+	}
+	return perm, plan, model
 }
 
 // holdQueue holds pane's chat queue while a switch waits for the turn to

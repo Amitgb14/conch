@@ -10,7 +10,7 @@ In Conch.app an agent opens as a **Terminal**, its own interface, or a **Chat**:
 
 **How:** hold ⌥ on the agent menu → **New Chat Session**, or `conch new -agent claude -chat`. The tree marks a Chat session with 💬.
 
-**Always:** **Settings → Agents → Opens as**, or `[agents.opens_as]` in [config.toml](/docs/configuration#agent-chat). A new task follows it too; `conch task -chat` asks for one.
+**Always:** **Settings → Agents › Chat**, or `[agents.opens_as]` in [config.toml](/docs/configuration#agent-chat). A new task follows it too; `conch task -chat` asks for one.
 
 **Switch:** ⌘⇧J flips between the chat and the agent's own terminal, a Chat session after its turn.
 
@@ -43,7 +43,7 @@ Your message, the streaming answer, a line per tool, a card per command and per 
 
 ## Git beside the chat
 
-The git button shows **+16 −5 · #130**, a red dot for failing checks, or **⚠ 2 conflicts**, and opens a panel.
+The git button shows **+16 −5 · #130**, a red dot for failing checks, or **⚠ 2 conflicts**, and opens a panel. A terminal has it too.
 
 - **Changes:** **This Turn** (checkpoint to checkpoint), or **Branch** with the Git tab's files, notes and commit box. **Review Changes** on a turn's line and **Open in Panel** on an edit open it.
 - **PR & CI:** the pull request, its checks, a failure or review notes sent to the agent.
@@ -53,7 +53,7 @@ The git button shows **+16 −5 · #130**, a red dot for failing checks, or **�
 
 The agent pill in the box hands the conversation to another agent that can be a chat. After the turn ends, the same pane carries on with it, a divider marked **Switch Back** where it changed hands.
 
-A character carries it across: **Settings → Mac App → Switching Agents**.
+A character carries it across: **Settings → Agents › Chat**.
 
 ## Rewind and fork
 
