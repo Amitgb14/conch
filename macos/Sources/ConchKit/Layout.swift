@@ -172,16 +172,28 @@ public struct Tab: Identifiable, Equatable, Sendable {
 public struct Layout: Equatable, Sendable {
     public var tabs: [Tab] = []
     public var active = 0
+    /// Panes floating over the splits, back to front (Floating.swift). A
+    /// pane is shown in one place, so none of these is in a tab.
+    public var floats: [FloatingPane] = []
+    /// The floating pane the keyboard is on; nil when it is in the splits.
+    /// Always one of floats, and never a hidden one.
+    public var floatFocus: String?
 
     public init() {}
 
     public var current: Tab? { tabs.indices.contains(active) ? tabs[active] : nil }
-    public var focused: String? { current?.focused }
+    /// The pane the keyboard is on: a floating one, else the tab's.
+    public var focused: String? { floatFocus ?? current?.focused }
 
     public func tab(showing pane: String) -> Int? { tabs.firstIndex { $0.root.panes.contains(pane) } }
 
     /// Shows a pane: where it already is, or in a tab of its own.
     public mutating func open(_ pane: String) {
+        if isFloating(pane) {
+            showFloat(pane)
+            return
+        }
+        floatFocus = nil
         if let i = tab(showing: pane) {
             active = i
             reveal(pane, in: i)
@@ -205,6 +217,7 @@ public struct Layout: Equatable, Sendable {
         if let name, !name.isEmpty { tab.name = name }
         tabs.append(tab)
         active = tabs.count - 1
+        floatFocus = nil
     }
 
     /// Puts a pane beside another — the focused one unless beside names
@@ -213,6 +226,9 @@ public struct Layout: Equatable, Sendable {
     /// moved into a split. With no tab yet, or beside shown nowhere, it is
     /// a tab of its own. A pane beside itself stays where it is.
     public mutating func split(_ axis: SplitNode.Axis, with new: String, beside: String? = nil, before: Bool = false) {
+        // A floating pane put in a split stops floating.
+        removeFloat(new)
+        floatFocus = nil
         guard let at = beside ?? current?.focused, let ti = tab(showing: at) else {
             open(new)
             return
@@ -253,6 +269,7 @@ public struct Layout: Equatable, Sendable {
         tabs[into].zoomed = false
         tabs[into].hidden.formUnion(moved.hidden)
         tabs[into].focused = moved.focused
+        floatFocus = nil
         let keep = tabs[into].id
         tabs.remove(at: from)
         active = tabs.firstIndex { $0.id == keep } ?? 0
@@ -281,7 +298,7 @@ public struct Layout: Equatable, Sendable {
     /// they are named: the tree, the focus, what is hidden. A name another
     /// leaf already has is left alone, since a pane is in one place.
     public mutating func rename(leaves names: [String: String]) {
-        let have = Set(tabs.flatMap(\.root.panes))
+        let have = Set(allPanes)
         var ok: [String: String] = [:]
         var taken = have
         for (from, to) in names.sorted(by: { $0.key < $1.key }) where from != to && have.contains(from) && !taken.contains(to) {
@@ -298,11 +315,14 @@ public struct Layout: Equatable, Sendable {
             tabs[i].hidden = Set(tabs[i].hidden.map { ok[$0] ?? $0 })
             if let a = tabs[i].benchAgent { tabs[i].benchAgent = ok[a] ?? a }
         }
+        for i in floats.indices { floats[i].pane = ok[floats[i].pane] ?? floats[i].pane }
+        if let f = floatFocus { floatFocus = ok[f] ?? f }
     }
 
     /// Takes a pane out of the window — closed, or gone from the server.
     /// Its split closes, and its tab when it was the last.
     public mutating func close(_ pane: String) {
+        removeFloat(pane)
         if let i = tab(showing: pane) { remove(pane, from: i) }
     }
 
@@ -329,10 +349,18 @@ public struct Layout: Equatable, Sendable {
         for t in tabs {
             for p in t.root.panes where !alive.contains(p) { close(p) }
         }
+        for f in floats where !alive.contains(f.pane) { removeFloat(f.pane) }
     }
 
+    /// The keyboard to a pane where it is shown: a floating one comes to
+    /// the front, a split's takes the keyboard back from any floating one.
     public mutating func focus(_ pane: String) {
+        if isFloating(pane) {
+            showFloat(pane)
+            return
+        }
         if let i = tab(showing: pane) {
+            floatFocus = nil
             active = i
             reveal(pane, in: i)
             tabs[i].focused = pane
@@ -352,11 +380,15 @@ public struct Layout: Equatable, Sendable {
 
     public mutating func step(_ by: Int) {
         guard !tabs.isEmpty else { return }
+        floatFocus = nil
         active = ((active + by) % tabs.count + tabs.count) % tabs.count
     }
 
     public mutating func select(_ i: Int) {
-        if tabs.indices.contains(i) { active = i }
+        if tabs.indices.contains(i) {
+            active = i
+            floatFocus = nil
+        }
     }
 
     /// A tab moved to another place in the bar, the one on screen staying
@@ -386,6 +418,11 @@ public struct Layout: Equatable, Sendable {
     /// the last — tmux's ctrl+b o.
     public mutating func nextSplit() {
         guard tabs.indices.contains(active) else { return }
+        // From a floating pane, back to the split the keyboard left.
+        if floatFocus != nil {
+            floatFocus = nil
+            return
+        }
         let panes = tabs[active].root.panes
         guard panes.count > 1, let i = panes.firstIndex(of: tabs[active].focused) else { return }
         tabs[active].focused = panes[(i + 1) % panes.count]
@@ -399,6 +436,11 @@ public struct Layout: Equatable, Sendable {
     /// The keyboard to the split beside the focused one; nothing at an edge.
     @discardableResult
     public mutating func move(_ d: Tab.Direction) -> Bool {
+        // From a floating pane, back to the split the keyboard left.
+        if floatFocus != nil, tabs.indices.contains(active) {
+            floatFocus = nil
+            return true
+        }
         guard tabs.indices.contains(active), let n = tabs[active].neighbor(d) else { return false }
         tabs[active].focused = n
         return true
@@ -458,7 +500,7 @@ extension Layout {
     public mutating func adopt(_ view: ViewState, machine: String, alive: Set<String>) {
         let hadTabs = !tabs.isEmpty
         let focus = view.focus.map { key(machine, $0) }
-        var shown = Set(tabs.flatMap(\.root.panes))
+        var shown = Set(allPanes) // a floating pane too: it is shown already
         for t in view.tabs ?? [] {
             var keys: [String] = []
             for id in t.panes ?? [] {
