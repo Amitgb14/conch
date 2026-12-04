@@ -213,6 +213,9 @@ func (e *entry) info() proto.PaneInfo {
 			Message: gitx.Printable(st.Message), SessionID: st.SessionID, Since: st.Since, Tokens: tokens, Failed: st.Failed,
 			Turn: turns, Subagents: subs, Background: len(jobs), Jobs: jobs,
 		}
+		if st.State == detect.StateWorking {
+			info.Agent.Progress = programProgress(e.p)
+		}
 	}
 	// A parked pane is its agent's still, idle or done as it was parked,
 	// under the title it gave itself: older clients show it so, and
@@ -305,11 +308,12 @@ type shown struct {
 	cols, rows int
 	listening  string
 	jobs       string
+	progress   int // -1 for none
 }
 
 func shownOf(info proto.PaneInfo) shown {
 	sh := shown{title: info.Title, name: info.Name, branch: info.Branch, alert: info.Alert, ssh: info.SSH,
-		cols: info.Cols, rows: info.Rows, listening: fmt.Sprint(info.Listening)}
+		cols: info.Cols, rows: info.Rows, listening: fmt.Sprint(info.Listening), progress: -1}
 	if info.Monitor != nil {
 		sh.monitor = *info.Monitor
 	}
@@ -321,6 +325,9 @@ func shownOf(info proto.PaneInfo) shown {
 		sa := subagents{list: a.Subagents}
 		sh.subagents = sa.key()
 		sh.jobs = jobsKey(a.Jobs)
+		if a.Progress != nil {
+			sh.progress = *a.Progress
+		}
 	}
 	return sh
 }
@@ -817,6 +824,17 @@ func programReport(p *pane.Pane) *detect.ProgramReport {
 		return nil
 	}
 	return &detect.ProgramReport{State: rec.State, Kind: rec.Kind, App: rec.App, Msg: rec.Msg, At: rec.At}
+}
+
+// programProgress is how far along the pane's program said it is, while
+// what it last said is that it is working; nil when it gave no number.
+func programProgress(p *pane.Pane) *int {
+	rec, ok := p.ProgramStatus()
+	if !ok || rec.State != pane.StatusWorking || rec.Progress < 0 || rec.Progress > 100 {
+		return nil
+	}
+	n := rec.Progress
+	return &n
 }
 
 // antigravityAuth says how Antigravity CLI is signed in. A variable, so

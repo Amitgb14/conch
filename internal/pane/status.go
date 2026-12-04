@@ -25,7 +25,8 @@ import (
 //
 // Spec: https://mitchellh.com/writing/program-status-osc7501 (rev 0.3).
 // What conch does not do yet is said in the docs rather than guessed at:
-// `progress` and `title` are kept but nothing draws them.
+// `progress` goes out on a working agent's pane (AgentStatus.Progress)
+// for the Mac app's Activity list; `title` is kept but nothing draws it.
 
 // The states a report carries. `clear` is not a state: it removes
 // records.

@@ -3196,6 +3196,10 @@ type AgentStatus struct {
 	// works, since then its children are the work, and from older servers.
 	Background int             `json:"background,omitempty"`
 	Jobs       []BackgroundJob `json:"jobs,omitempty"`
+	// Progress is how far along a working agent said it is, 0 to 100,
+	// through the Program Status Protocol's progress; nil when it said
+	// nothing of it, and from older servers.
+	Progress *int `json:"progress,omitempty"`
 }
 
 // BackgroundJob is one program an agent left running: the process below
