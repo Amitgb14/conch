@@ -58,11 +58,20 @@ const parkedScreenEnv = "CONCH_PARKED_SCREEN"
 // parkedNote is the line under the last screen.
 const parkedNote = "parked to save memory: open or type here to resume it"
 
+// parkedModesOff turns off what the agent asked of the terminal and a
+// sleep has no use for: mouse reports (every encoding), focus events and
+// bracketed paste. A client drawing the raw stream (Conch.app's Ghostty)
+// keeps the modes the agent set until something says otherwise, and went
+// on sending each move of the pointer, which the placeholder's tty echoed
+// as ^[[<35;12;34M across its screen.
+const parkedModesOff = `\033[?1000l\033[?1002l\033[?1003l\033[?1005l\033[?1006l\033[?1015l\033[?1004l\033[?2004l`
+
 // parkedCommand is the placeholder: the last screen, the note, and a
 // sleep that takes about a megabyte. It is /bin/sh, not the person's
 // shell, so nothing of theirs runs and the screen is printed as it was.
+// Its tty echoes nothing, so whatever does reach it stays off the screen.
 func parkedCommand() []string {
-	script := `printf '\033[?25l%s\n\n\033[2m— ` + parkedNote + ` —\033[0m' "$` + parkedScreenEnv + `"; unset ` + parkedScreenEnv + `; exec sleep 2147483647`
+	script := `stty -echo 2>/dev/null; printf '` + parkedModesOff + `\033[?25l%s\n\n\033[2m— ` + parkedNote + ` —\033[0m' "$` + parkedScreenEnv + `"; unset ` + parkedScreenEnv + `; exec sleep 2147483647`
 	return []string{"/bin/sh", "-c", script}
 }
 
