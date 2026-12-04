@@ -3935,10 +3935,12 @@ func sshPane(_ id: String, _ host: String, args: [String] = []) -> PaneInfo {
         return src[start.upperBound..<end.lowerBound]
     }
     let counts = try body(of: "struct Counts: View {")
-    #expect(counts.contains("store.nextWaiting()") && counts.contains("store.nextDone()"))
+    // Waiting, working and done open Activity together (⌘. is still the
+    // next waiting agent, from the menu).
+    #expect(counts.contains("store.activityOpen.toggle()") && counts.contains("ActivityPopover("))
     #expect(!counts.contains(".disabled("), "a count disabled at zero is dimmed past reading")
     let pills = counts.components(separatedBy: "\n").filter { $0.contains("Pill(text:") }
-    #expect(pills.count == 2)
+    #expect(pills.count == 3)
     for p in pills { #expect(!p.contains("Theme.muted"), "a count drawn in the muted colour: \(p)") }
     let review = try #require(counts.range(of: "to review\")"))
     let reviewLabel = counts[review.lowerBound...].prefix(600)

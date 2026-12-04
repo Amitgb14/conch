@@ -95,9 +95,12 @@ public struct AgentStatus: Decodable, Equatable, Sendable {
     /// How far along a working agent said it is, 0 to 100 (OSC 7501's
     /// progress); nil when it gave none, and from an older server.
     public var progress: Int?
+    /// Why conch decided its state: "program:permission" when the program
+    /// said so itself (OSC 7501), a hook's or a screen rule's otherwise.
+    public var reason: String?
 
     enum CodingKeys: String, CodingKey {
-        case name, state, message, failed, since, tokens, subagents, background, jobs, progress
+        case name, state, message, failed, since, tokens, subagents, background, jobs, progress, reason
         case sessionID = "session_id"
     }
 

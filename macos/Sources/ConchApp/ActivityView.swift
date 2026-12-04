@@ -36,6 +36,9 @@ struct ActivityPopover: View {
             if !sections.isEmpty { footer }
         }
         .padding(12).frame(width: 460)
+        // The sidebar's colour, as the mock draws it, rather than the
+        // system's grey, which read as another app's panel in a dark theme.
+        .presentationBackground(Theme.side)
         .environment(\.conchTheme, store.themeLook)
         .onAppear { watchKeys() }
         .onDisappear { unwatchKeys() }
@@ -102,7 +105,7 @@ struct ActivityPopover: View {
             Text("\(s.rows.count)").font(.ui(size: 11, weight: .medium)).foregroundStyle(Theme.muted)
             Spacer(minLength: 4)
             if s.group == .done {
-                Button("Mark all seen") { store.markSeen(s.rows.map(\.key)) }
+                Button("Mark All Seen") { store.markSeen(s.rows.map(\.key)) }
                     .buttonStyle(.plain).font(.ui(size: 11, weight: .medium)).foregroundStyle(Theme.accent)
                     .help("Take every finished agent as seen without opening it")
             } else if s.group == .unknown {
@@ -228,9 +231,12 @@ struct ActivityPopover: View {
 
 /// A key as the popover's header names its shortcut.
 struct KeyCap: View {
+    /// Read so this is drawn again when the theme changes (ThemeLook).
+    @Environment(\.conchTheme) private var look
     let text: String
     var body: some View {
-        Text(text).font(.ui(size: 10.5, weight: .medium)).foregroundStyle(Theme.text2)
+        let _ = look
+        return Text(text).font(.ui(size: 10.5, weight: .medium)).foregroundStyle(Theme.text2)
             .padding(.horizontal, 4)
             .overlay(RoundedRectangle(cornerRadius: 4).stroke(Theme.line2))
     }
@@ -310,9 +316,12 @@ struct ActivityRowView: View {
 
 /// A working agent's reported progress.
 struct ProgressBar: View {
+    /// Read so this is drawn again when the theme changes (ThemeLook).
+    @Environment(\.conchTheme) private var look
     let value: Int
     var body: some View {
-        GeometryReader { g in
+        let _ = look
+        return GeometryReader { g in
             ZStack(alignment: .leading) {
                 Capsule().fill(Theme.line)
                 Capsule().fill(Theme.work).frame(width: g.size.width * CGFloat(value) / 100)

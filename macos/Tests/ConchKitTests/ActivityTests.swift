@@ -89,6 +89,9 @@ private let local = ActivityMachine(id: "local", label: "local")
     let none = ActivityAway(id: "s", label: "s", state: "offline", lastSeen: nil, agents: 0)
     #expect(none.headline(now: t0) == "can't be reached")
     #expect(none.detail == "What runs there shows here once it answers.")
+    // Never reached, so no snapshot at all: still said.
+    let never = ActivityBoard(machines: [ActivityMachine(id: "bb", label: "busybox", state: "offline")], snapshots: [:])
+    #expect(never.away == [ActivityAway(id: "bb", label: "busybox", state: "offline", lastSeen: nil, agents: 0)])
     // Connecting is not unreachable: it is on its way.
     let c = ActivityBoard(machines: [ActivityMachine(id: "bb", label: "busybox", state: "connecting")], snapshots: ["bb": stale])
     #expect(c.away.isEmpty)
@@ -196,4 +199,27 @@ private let local = ActivityMachine(id: "local", label: "local")
     // ⌘. stays the next waiting agent.
     #expect(paletteCommands.first { $0.id == "nextWaiting" }?.keys == "⌘.")
     #expect(paletteCommands.filter { $0.keys == "⇧⌘." }.count == 1)
+}
+
+@Test func activitySaysWhatAWaitingAgentWants() throws {
+    let dec = JSONDecoder()
+    func status(_ json: String) throws -> AgentStatus { try dec.decode(AgentStatus.self, from: Data(json.utf8)) }
+    // The program said permission itself; its message says nothing of it.
+    #expect(activityKind(try status(#"{"name":"claude","state":"blocked","reason":"program:permission","message":"Run swift test?"}"#)) == "permission")
+    #expect(activityKind(try status(#"{"name":"claude","state":"blocked","reason":"program:question"}"#)) == "question")
+    // A hook's reason, or a program's that is not a kind: the message decides.
+    #expect(activityKind(try status(#"{"name":"claude","state":"blocked","reason":"hook:notification","message":"Claude needs your permission"}"#)) == "permission")
+    #expect(activityKind(try status(#"{"name":"claude","state":"blocked","reason":"program:blocked","message":"hm"}"#)) == "waiting")
+    // An older server sends no reason.
+    #expect(activityKind(try status(#"{"name":"claude","state":"blocked"}"#)) == "waiting")
+    #expect(activityKind(nil) == "waiting")
+    // The progress decodes, and is clamped on the row.
+    let p = try status(#"{"name":"codex","state":"working","progress":140}"#)
+    #expect(p.progress == 140)
+    var pane = PaneInfo(id: "p1", name: "x", agent: p)
+    let b = ActivityBoard(machines: [ActivityMachine(id: "local", label: "local")], snapshots: ["local": Snapshot(panes: [pane])])
+    #expect(b.rows.first?.progress == 100)
+    pane.agent?.state = .blocked
+    let w = ActivityBoard(machines: [ActivityMachine(id: "local", label: "local")], snapshots: ["local": Snapshot(panes: [pane])])
+    #expect(w.rows.first?.progress == nil) // only a working agent's
 }

@@ -122,7 +122,7 @@ public struct ActivityRow: Equatable, Identifiable, Sendable {
     public func detail(now: Date = Date()) -> String {
         let age = activityDuration(since, now: now)
         switch group {
-        case .waiting: return [questionKind(pane.agent?.message), age].filter { !$0.isEmpty }.joined(separator: " · ")
+        case .waiting: return [activityKind(pane.agent), age].filter { !$0.isEmpty }.joined(separator: " · ")
         case .working: return age
         case .done: return agoText(since, now: now)
         case .unknown: return "state unknown"
@@ -183,7 +183,8 @@ public struct ActivityBoard: Equatable, Sendable {
     public init(machines: [ActivityMachine], snapshots: [String: Snapshot], in ws: Workspace? = nil) {
         var found: [(row: ActivityRow, order: Int)] = []
         for (i, m) in machines.enumerated() {
-            guard let snap = snapshots[m.id] else { continue }
+            // One never reached has no snapshot: still said, with no agents.
+            let snap = snapshots[m.id] ?? Snapshot()
             let agents = snap.shown(in: ws, machine: m.id).filter { $0.running && $0.agent != nil }
             guard m.reachable else {
                 away.append(ActivityAway(id: m.id, label: m.label, state: m.state, lastSeen: m.lastSeen, agents: agents.count))
@@ -266,4 +267,15 @@ public func activityDuration(_ since: Date?, now: Date = Date()) -> String {
         return m == 0 ? "\(s / 3600)h" : "\(s / 3600)h \(m)m"
     default: return "\(s / 86400)d"
     }
+}
+
+/// What a waiting agent wants: what it said itself when it reports its
+/// own state (OSC 7501's blocked kind), else read from its message as the
+/// Needs you card does.
+public func activityKind(_ a: AgentStatus?) -> String {
+    if let r = a?.reason, r.hasPrefix("program:") {
+        let k = String(r.dropFirst("program:".count))
+        if ["permission", "question", "auth"].contains(k) { return k }
+    }
+    return questionKind(a?.message)
 }
