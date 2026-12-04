@@ -27,14 +27,6 @@ public enum ChatType {
     }
 }
 
-/// The face a chat's text is set in: Geist for what is said and Geist
-/// Mono for code — both bundled with the app (OFL) — or nil for the
-/// system's own where they are not there, as under `swift run`. The
-/// Terminal style is monospace everywhere, the chat included.
-public func chatFace(monospaced: Bool, terminalStyle: Bool, available: Set<String>) -> String? {
-    if monospaced || terminalStyle { return available.contains("Geist Mono") ? "Geist Mono" : nil }
-    return available.contains("Geist") ? "Geist" : nil
-}
 
 /// A failed command's exit code, from the line Claude Code puts first in
 /// its output ("Exit code 1"); nil when the first line says nothing of it.

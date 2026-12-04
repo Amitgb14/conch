@@ -18,6 +18,8 @@ enum Theme {
     static var style = AppStyle.standard
     /// The window's own text, as a scale ([app] text_size).
     static var textScale = 1.0
+    /// How a chat reads ([chat] style, text_size, width, thinking).
+    static var chat = ChatLook()
 
     static func ns(_ c: RGB) -> NSColor { NSColor(srgbRed: c.r, green: c.g, blue: c.b, alpha: 1) }
     static func color(_ c: RGB) -> Color { Color(nsColor: ns(c)) }
@@ -46,6 +48,11 @@ enum Theme {
     static var warn: Color { color(current.warn) }
     static var onWarn: Color { color(current.onWarn) }
     static var err: Color { color(current.err) }
+    /// Full access in a chat (board 23, B): a deep red on a faint tint at
+    /// regular weight — a setting, not an alarm, which keeps err for
+    /// failures. A dark theme's dark red would vanish, so there a muted rose.
+    static var full: Color { color(RGB(current.light ? "#8E2A21" : "#C9877F")) }
+    static var fullTint: Color { color(RGB(current.light ? "#FBF3F1" : "#2B201F")) }
     static var work: Color { color(current.work) }
     /// A merge, and a range compared in the graph: the theme's own purple.
     static var merged: Color { color(RGB("#A371F7")) }
@@ -2128,19 +2135,19 @@ extension Font {
     /// with the style and the window's Text Size on top as everywhere —
     /// set in Geist (or Geist Mono for code) where the app bundles them.
     @MainActor static func chat(size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
-        .chatFace(size: CGFloat(chatFontSize(Double(size))), weight: weight, design: design)
+        .chatFace(size: CGFloat(chatFontSize(Double(size)) * Theme.chat.size.scale), weight: weight, design: design)
     }
 
     /// A chat's lines about its work — what it ran, a turn's line, what was
     /// allowed, a reply's actions — at the window's size, under the body.
     @MainActor static func chatMeta(size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
-        .chatFace(size: CGFloat(chatFontSize(Double(size), .meta)), weight: weight, design: design)
+        .chatFace(size: CGFloat(chatFontSize(Double(size), .meta) * Theme.chat.size.scale), weight: weight, design: design)
     }
 
     /// Commands, paths and output in a chat, at the size given: board 18's
     /// sizes are already a chat's (ChatType), so no scale on top.
     @MainActor static func chatCode(size: Double, weight: Font.Weight = .regular) -> Font {
-        .chatFace(size: CGFloat(size), weight: weight, design: .monospaced)
+        .chatFace(size: CGFloat(size * Theme.chat.size.scale), weight: weight, design: .monospaced)
     }
 
     /// The families installed, read once: the bundled Geist faces are
@@ -2149,7 +2156,7 @@ extension Font {
 
     @MainActor static func chatFace(size: CGFloat, weight: Font.Weight, design: Font.Design) -> Font {
         let st = Theme.style
-        guard let face = ConchKit.chatFace(monospaced: design == .monospaced, terminalStyle: st.mono, available: families) else {
+        guard let face = ConchKit.chatFace(monospaced: design == .monospaced, terminalStyle: st.mono, available: families, style: Theme.chat.style) else {
             return .ui(size: size, weight: weight, design: design)
         }
         return .custom(face, fixedSize: CGFloat(st.fontSize(Double(size)) * Theme.textScale)).weight(weight)
@@ -2405,8 +2412,9 @@ struct PaneCard: View {
                     .buttonStyle(.plain).foregroundStyle(Theme.text2)
                     .help(shown ? "Show its terminal (⌘⇧J)" : "Show it as a chat, read from its conversation (⌘⇧J)")
                 }
-                // Git beside the chat: changes, pull request, conflicts.
-                if store.showsChat(pane), p?.projectID != nil, !store.showsChatTerminal(pane) {
+                // Git beside the chat or the terminal: changes, pull
+                // request, conflicts.
+                if paneShowsGitButton(inProject: p?.projectID != nil, agent: p?.agent != nil, chatSession: p?.chat == true) {
                     ChatGitHeader(store: store, chat: store.agentChat(for: pane))
                 }
                 // What a Claude agent published, beside it (artifact.list.v1),
@@ -2460,6 +2468,8 @@ struct PaneCard: View {
                 // A Chat session: the chat, its terminal (the host's log) ⌘⇧J away.
                 AgentChatView(store: store, model: store.agentChat(for: pane))
             } else {
+            GitBeside(store: store, chat: store.agentChat(for: pane),
+                      shown: paneShowsGitButton(inProject: p?.projectID != nil, agent: p?.agent != nil, chatSession: p?.chat == true)) {
             TerminalHost(terminal: terminal, paneSize: p.flatMap { i in i.cols.flatMap { c in i.rows.map { CellSize(cols: c, rows: $0) } } })
                 .overlay(alignment: .topTrailing) {
                     if store.find?.pane == pane { FindBar(store: store, terminal: terminal).padding(8) }
@@ -2476,6 +2486,7 @@ struct PaneCard: View {
                     if let ask = store.switchCard, ask.pane == pane { SwitchCardView(store: store, ask: ask) }
                     if let offer = store.limitCard, offer.pane == pane { LimitCardView(store: store, card: offer) }
                 }
+            }
             }
         }
         // As far as [app] background_through lets the scene in: solid

@@ -81,6 +81,13 @@ public func conflictSides(_ b: ConflictBlock, operation: String?, branch: String
             b.theirsLabel.isEmpty ? base : b.theirsLabel)
 }
 
+/// Whether a pane's header carries the git button (lines changed, its pull
+/// request, a conflict): an agent's or a Chat session's pane in a project's
+/// checkout, drawn as a chat or as its terminal alike.
+public func paneShowsGitButton(inProject: Bool, agent: Bool, chatSession: Bool) -> Bool {
+    inProject && (agent || chatSession)
+}
+
 /// The git panel's width in a pane of total: 520 points, or most of the
 /// pane when widened — the chat keeping 560, what its composer's row of
 /// pills needs whole (measured: about 540), and the panel never under 300.
