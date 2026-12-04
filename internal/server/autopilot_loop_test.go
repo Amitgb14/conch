@@ -154,7 +154,12 @@ func TestAutopilotTimedOutRebaseWaits(t *testing.T) {
 			s, p, _, _, _ := resolveFixture(t, "other.txt", "theirs\n")
 			key := branchKey(p.id, "api/model")
 			old := resolveTimeout
-			resolveTimeout = 500 * time.Millisecond
+			// Room for the git calls before the hung one — reading the
+			// branch's remote, the fetch, the diff — which under a loaded
+			// suite took longer than half a second between them, so the
+			// attempt ran out before it fetched at all and the test saw no
+			// fetch. The hang outlasts it by far either way.
+			resolveTimeout = 3 * time.Second
 			t.Cleanup(func() { resolveTimeout = old })
 			g := spyGit(t)
 			// In front of the spy: the one command hangs past the deadline.
@@ -165,7 +170,7 @@ func TestAutopilotTimedOutRebaseWaits(t *testing.T) {
 			}
 			dir := t.TempDir()
 			hung := filepath.Join(dir, "hung")
-			script := "#!/bin/sh\ncase \"$*\" in *api-model\" " + hang + " \"*) echo " + hang + " >> '" + hung + "'; exec sleep 3 ;; esac\nexec '" + real + "' \"$@\"\n"
+			script := "#!/bin/sh\ncase \"$*\" in *api-model\" " + hang + " \"*) echo " + hang + " >> '" + hung + "'; exec sleep 10 ;; esac\nexec '" + real + "' \"$@\"\n"
 			if err := os.WriteFile(filepath.Join(dir, "git"), []byte(script), 0o755); err != nil {
 				t.Fatal(err)
 			}
