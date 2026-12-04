@@ -182,18 +182,27 @@ func TestWarmSpareTerminal(t *testing.T) {
 		t.Fatalf("o2 runs %s, the moved spare was %s", got, moved)
 	}
 
-	// Every pane announced once, and no spare ever.
-	created := 0
-	col.mu.Lock()
-	msgs := append([]proto.Message(nil), col.msgs...)
-	col.mu.Unlock()
-	for _, m := range msgs {
-		if m.Event == proto.EventPaneCreated {
-			created++
+	// Every pane announced once, and no spare ever. Events reach the
+	// collector on their own goroutine, so the last pane's may still be on
+	// its way when create returns: wait for five, then make sure no sixth
+	// follows.
+	created := func() int {
+		col.mu.Lock()
+		defer col.mu.Unlock()
+		n := 0
+		for _, m := range col.msgs {
+			if m.Event == proto.EventPaneCreated {
+				n++
+			}
 		}
+		return n
 	}
-	if created != 5 {
-		t.Fatalf("%d pane.created events for 5 panes", created)
+	for end := time.Now().Add(10 * time.Second); created() < 5 && time.Now().Before(end); {
+		time.Sleep(20 * time.Millisecond)
+	}
+	time.Sleep(300 * time.Millisecond)
+	if n := created(); n != 5 {
+		t.Fatalf("%d pane.created events for 5 panes", n)
 	}
 }
 

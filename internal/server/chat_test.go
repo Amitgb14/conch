@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"slices"
 	"strings"
@@ -303,13 +304,26 @@ func TestChatSessionEndToEnd(t *testing.T) {
 	}
 
 	// Subscribing again from where a client was sends only what is new.
+	// The agent may still be ending its turn, so something new can arrive
+	// in between: what must not come back is anything this view already had.
+	v.mu.Lock()
 	epoch, seq := v.epoch, v.seq
+	had := make(map[string]proto.ChatItem, len(v.items))
+	for id, it := range v.items {
+		had[id] = it
+	}
+	v.mu.Unlock()
 	var again proto.ChatBatch
 	if err := chatCall(t, other, proto.MethodChatSubscribe, proto.ChatSubscribeParams{ID: info.ID, Epoch: epoch, Seq: seq}, &again); err != nil {
 		t.Fatal(err)
 	}
-	if again.Reset || len(again.Items) != 0 {
-		t.Fatalf("%d items, reset %v", len(again.Items), again.Reset)
+	if again.Reset || len(again.Items) >= len(had) {
+		t.Fatalf("%d items of %d, reset %v", len(again.Items), len(had), again.Reset)
+	}
+	for _, it := range again.Items {
+		if old, ok := had[it.ID]; ok && reflect.DeepEqual(old, it) {
+			t.Fatalf("sent again unchanged: %+v", it)
+		}
 	}
 
 	// A client that is not the pane's program cannot speak for it.
