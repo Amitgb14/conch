@@ -1,6 +1,7 @@
 package server
 
 import (
+	"strings"
 	"sync"
 	"time"
 
@@ -82,6 +83,9 @@ func (s *Server) viewShow(p proto.ViewShowParams) (proto.ViewShowResult, *proto.
 	if len(p.Panes) == 0 {
 		return proto.ViewShowResult{}, proto.Errorf(proto.ErrBadRequest, "name at least one pane to show")
 	}
+	if perr := checkSplit(p.Split, p.Beside, s); perr != nil {
+		return proto.ViewShowResult{}, perr
+	}
 	seen := map[string]bool{}
 	panes := make([]string, 0, len(p.Panes))
 	for _, id := range p.Panes {
@@ -97,4 +101,62 @@ func (s *Server) viewShow(p proto.ViewShowParams) (proto.ViewShowResult, *proto.
 	p.Panes = panes
 	s.broadcast(proto.EventViewShow, p)
 	return proto.ViewShowResult{Panes: panes}, nil
+}
+
+// browserOpen passes a request for a web page to the clients that show a
+// browser — Conch.app's windows — and to nobody else: a TUI has no
+// browser to open it in. With none connected the asker is told so, which
+// is the difference between an agent saying "opened it" and saying "open
+// Conch.app first".
+func (s *Server) browserOpen(p proto.BrowserOpenParams) (proto.BrowserOpenResult, *proto.Error) {
+	p.URL = strings.TrimSpace(p.URL)
+	if p.URL == "" {
+		return proto.BrowserOpenResult{}, proto.Errorf(proto.ErrBadRequest, "name a page to open")
+	}
+	// The address is what the app's address bar would be given, so
+	// "localhost:3000" stands; a script or a page made of its own
+	// address is not something to open on an agent's word.
+	low := strings.ToLower(p.URL)
+	if strings.ContainsAny(p.URL, " \t\r\n") || strings.HasPrefix(low, "javascript:") || strings.HasPrefix(low, "data:") {
+		return proto.BrowserOpenResult{}, proto.Errorf(proto.ErrBadRequest, "%q is not an address to open", p.URL)
+	}
+	if perr := checkSplit(p.Split, p.Beside, s); perr != nil {
+		return proto.BrowserOpenResult{}, perr
+	}
+	s.mu.Lock()
+	var shows []*client
+	for c := range s.clients {
+		c.mu.Lock()
+		if c.browser {
+			shows = append(shows, c)
+		}
+		c.mu.Unlock()
+	}
+	s.mu.Unlock()
+	if len(shows) == 0 {
+		return proto.BrowserOpenResult{}, proto.Errorf(proto.ErrNotFound,
+			"no Conch.app window is connected to this machine's server to open %s in; the browser is Conch.app's", p.URL)
+	}
+	msg := proto.Message{Event: proto.EventBrowserOpen, Data: proto.Marshal(p)}
+	for _, c := range shows {
+		c.send(msg)
+	}
+	return proto.BrowserOpenResult{Clients: len(shows)}, nil
+}
+
+// checkSplit refuses a direction the clients do not know and a pane to
+// split beside that is not there, so the asker is told rather than a
+// window quietly doing something else.
+func checkSplit(split, beside string, s *Server) *proto.Error {
+	switch split {
+	case "", "right", "down":
+	default:
+		return proto.Errorf(proto.ErrBadRequest, "split is right or down, not %q", split)
+	}
+	if beside != "" {
+		if _, err := s.get(beside); err != nil {
+			return err
+		}
+	}
+	return nil
 }

@@ -123,6 +123,9 @@ var scoped = map[string]scopeKind{
 	// and nothing else. Reading the layout (view.get) is left open, as
 	// reading always is.
 	proto.MethodViewShow: scopePanes,
+	// Opening a page beside a pane rearranges the screen around it, as
+	// view.show does: the agent's own panes only.
+	proto.MethodBrowserOpen: scopePanes,
 
 	proto.MethodProjectRemove:  scopeProjID,
 	proto.MethodProjectGitInit: scopeProjID,
@@ -197,9 +200,11 @@ type scopeRef struct {
 	IDs []string `json:"ids"`
 	// Panes is view.show's list, named panes rather than ids because it
 	// is a request about what to put on screen.
-	Panes     []string `json:"panes"`
-	PaneID    string   `json:"pane_id"`
-	ProjectID string   `json:"project_id"`
+	Panes []string `json:"panes"`
+	// Beside is browser.open's pane, which the page is opened next to.
+	Beside    string `json:"beside"`
+	PaneID    string `json:"pane_id"`
+	ProjectID string `json:"project_id"`
 	// SSH is the pane whose ssh host an fs method reaches (fs.ssh.v1).
 	SSH string `json:"ssh"`
 	// Shells is agent.broadcast typing into terminals too.
@@ -255,7 +260,11 @@ func (s *Server) inScope(c *client, msg proto.Message) *proto.Error {
 	case scopeProject:
 		return s.projectInScope(caller, msg.Method, ref.ProjectID)
 	case scopePanes:
-		for _, id := range append(append([]string{}, ref.IDs...), ref.Panes...) {
+		ids := append(append([]string{}, ref.IDs...), ref.Panes...)
+		if ref.Beside != "" {
+			ids = append(ids, ref.Beside)
+		}
+		for _, id := range ids {
 			if perr := s.paneInScope(caller, msg.Method, id); perr != nil {
 				return perr
 			}
@@ -467,7 +476,7 @@ var verbs = map[string]string{
 	proto.MethodPaneSendMouse: "click in", proto.MethodPaneResize: "resize", proto.MethodPaneRename: "rename", proto.MethodPaneTeam: "put in a team",
 	proto.MethodPaneMarkSeen: "mark as seen", proto.MethodPaneMonitor: "set monitoring on",
 	proto.MethodAgentReport: "report the state of", proto.MethodAgentPrompt: "prompt", proto.MethodAgentMove: "move to another account", proto.MethodAgentMoveCancel: "call off the move of", proto.MethodAgentSwitch: "switch to another agent", proto.MethodAgentSwitchCancel: "call off the switch of", proto.MethodAgentSwitchUndo: "undo a switch", proto.MethodAgentBackgroundStop: "stop a background job of", proto.MethodAgentInterrupt: "stop", proto.MethodAgentAttach: "attach files to",
-	proto.MethodAgentBroadcast: "send a message to", proto.MethodViewShow: "put on screen", proto.MethodSessionShare: "hand a session to",
+	proto.MethodAgentBroadcast: "send a message to", proto.MethodViewShow: "put on screen", proto.MethodBrowserOpen: "open a page beside", proto.MethodSessionShare: "hand a session to",
 	proto.MethodAgentPermission:  "answer a permission request for",
 	proto.MethodPaneEndedDismiss: "dismiss an ended agent", proto.MethodPaneEndedResume: "resume an ended agent",
 	proto.MethodServerStop: "stop", proto.MethodServerReload: "reload",

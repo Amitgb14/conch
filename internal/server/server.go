@@ -157,6 +157,10 @@ type client struct {
 	grant     *tokenRec
 	paneToken bool
 
+	// browser is the client saying in its hello that it shows a browser
+	// (proto.ClientCapBrowser), guarded by mu: browser.open goes to these.
+	browser bool
+
 	mu   sync.Mutex
 	subs map[string]*subscription // by pane ID
 }
@@ -623,6 +627,11 @@ func (s *Server) dispatch(c *client, msg proto.Message) (any, *proto.Error) {
 			return nil, proto.Errorf(proto.ErrBadRequest,
 				"protocol mismatch: client %d, server %d", hp.Protocol, proto.ProtocolVersion)
 		}
+		if c != nil {
+			c.mu.Lock()
+			c.browser = slices.Contains(hp.Capabilities, proto.ClientCapBrowser)
+			c.mu.Unlock()
+		}
 		host, _ := os.Hostname()
 		home, _ := os.UserHomeDir()
 		return proto.HelloResult{
@@ -995,6 +1004,13 @@ func (s *Server) dispatch(c *client, msg proto.Message) (any, *proto.Error) {
 			return nil, perr
 		}
 		return s.viewShow(sp)
+
+	case proto.MethodBrowserOpen:
+		bp, perr := decode[proto.BrowserOpenParams](msg)
+		if perr != nil {
+			return nil, perr
+		}
+		return s.browserOpen(bp)
 
 	case proto.MethodFSFind:
 		fp, perr := decode[proto.FSFindParams](msg)

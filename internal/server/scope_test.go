@@ -118,6 +118,8 @@ func TestScopeHelper(t *testing.T) {
 			params = proto.AgentBroadcastParams{IDs: strings.Split(arg, ","), Text: "from-helper"}
 		case proto.MethodViewShow:
 			params = proto.ViewShowParams{Panes: strings.Split(arg, ",")}
+		case proto.MethodBrowserOpen:
+			params = proto.BrowserOpenParams{URL: "http://localhost:3000", Split: "right", Beside: arg}
 		case proto.MethodPaneCreate:
 			// A plain shell: all an agent may start without naming an
 			// agent (launchrule.go).
@@ -277,6 +279,10 @@ func TestScopeAgentInAPane(t *testing.T) {
 		{proto.MethodViewShow, inA, "ok"},
 		{proto.MethodViewShow, inB, proto.ErrOutOfScope},
 		{proto.MethodViewShow, inA + "," + inB, proto.ErrOutOfScope},
+		// So is opening a page beside one; with no Conch.app connected,
+		// one in its project gets as far as being told so.
+		{proto.MethodBrowserOpen, inB, proto.ErrOutOfScope},
+		{proto.MethodBrowserOpen, inA, proto.ErrNotFound},
 		{proto.MethodPaneClose, "p999", proto.ErrNotFound}, // nothing there: its own error
 		{proto.MethodServerStop, "", proto.ErrOutOfScope},
 		{proto.MethodServerReload, "", proto.ErrOutOfScope},
