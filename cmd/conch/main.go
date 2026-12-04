@@ -77,10 +77,10 @@ Usage:
                                 fitted to the terminal (-wide: every column, as piped); BACKGROUND
                                 is what an idle agent left running (-json: agent.background, agent.jobs);
                                 -team: only that team's agents
-  conch new [-cwd DIR] [-name N] [-show] [-right | -down] [-beside ID] -- CMD [ARGS...]
-                                start a pane (with -m, default: that machine's home); -show puts it
-                                in front of the person, -right/-down split it in beside -beside
-                                (default: the pane this runs in)
+  conch new [-cwd DIR] [-name N] [-agent A] [-show] [-right | -down] [-beside ID] -- CMD [ARGS...]
+                                start a pane (with -m, default: that machine's home) or, with -agent,
+                                an agent (below); -show puts it in front of the person, -right/-down
+                                split it in beside -beside (default: the pane this runs in)
   conch send ID TEXT            type TEXT into a pane (-keys to send key names); from an agent's
                                 pane, only into panes running an agent, never a plain shell
                                 ([agents] unrestricted_launch lifts it)
