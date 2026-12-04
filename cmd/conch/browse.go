@@ -95,14 +95,31 @@ func showPane(c *client.Client, ids []string, name string, at placement) error {
 	return nil
 }
 
+const browseUsage = `usage:
+  conch browse [-right | -down] [-beside ID] URL   open a page in Conch.app's browser
+  conch browse -here URL                          load it in the browser beside this pane
+  conch browse -in BROWSER URL                    load it in that browser (conch browse ls)
+  conch browse ls [-json]                         the browsers Conch.app has open
+  conch browse reload [BROWSER] | close [BROWSER] (default: the one beside this pane)`
+
 func runBrowse(args []string) error {
+	if len(args) > 0 {
+		switch args[0] {
+		case "ls", "list":
+			return runBrowseList(args[1:])
+		case "reload", "close":
+			return runBrowseAct(args[0], args[1:])
+		}
+	}
 	fs := flag.NewFlagSet("browse", flag.ContinueOnError)
 	at := addPlacement(fs)
+	here := fs.Bool("here", false, "load it in the browser beside this pane (or -beside), opening one to the right when there is none")
+	in := fs.String("in", "", "load it in this browser, by its ID from conch browse ls")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
-	if fs.NArg() != 1 {
-		return errors.New("usage: conch browse [-right | -down] [-beside ID] URL")
+	if fs.NArg() != 1 || (*here && *in != "") {
+		return errors.New(browseUsage)
 	}
 	c, err := connect(false)
 	if err != nil {
@@ -112,19 +129,125 @@ func runBrowse(args []string) error {
 	if len(c.MissingCapabilities([]string{proto.CapBrowserOpen})) > 0 {
 		return errors.New("the server here predates `conch browse`; reload it with `conch server reload`")
 	}
-	split, beside, err := at.resolve(c)
+	p := proto.BrowserOpenParams{URL: fs.Arg(0), Why: mcpWho()}
+	if *here || *in != "" {
+		if len(c.MissingCapabilities([]string{proto.CapBrowserList})) > 0 {
+			return errors.New("the server here predates `conch browse -here`; reload it with `conch server reload`")
+		}
+		p.Action, p.Browser = "go", *in
+		if *here && !*at.down {
+			*at.right = true // nothing beside it to load in: one opens to the right
+		}
+	}
+	if *in == "" {
+		if p.Split, p.Beside, err = at.resolve(c); err != nil {
+			return err
+		}
+	}
+	var res proto.BrowserOpenResult
+	if err := call(c, proto.MethodBrowserOpen, p, &res); err != nil {
+		return err
+	}
+	url := strings.TrimSpace(fs.Arg(0))
+	switch {
+	case res.Browser != "":
+		fmt.Fprintf(os.Stderr, "asked Conch.app to load %s in browser %s\n", url, res.Browser)
+	case p.Split != "":
+		fmt.Fprintf(os.Stderr, "asked Conch.app to open %s %s of %s\n", url, p.Split, firstNonEmpty(p.Beside, "the focused pane"))
+	default:
+		fmt.Fprintf(os.Stderr, "asked Conch.app to open %s in a tab of its own\n", url)
+	}
+	return nil
+}
+
+// browseClient connects to a server that can name browsers.
+func browseClient() (*client.Client, error) {
+	c, err := connect(false)
+	if err != nil {
+		return nil, err
+	}
+	if len(c.MissingCapabilities([]string{proto.CapBrowserList})) > 0 {
+		c.Close()
+		return nil, errors.New("the server here predates `conch browse ls`; reload it with `conch server reload`")
+	}
+	return c, nil
+}
+
+func runBrowseList(args []string) error {
+	fs := flag.NewFlagSet("browse ls", flag.ContinueOnError)
+	asJSON := fs.Bool("json", false, "print them as JSON")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 0 {
+		return errors.New(browseUsage)
+	}
+	c, err := browseClient()
 	if err != nil {
 		return err
 	}
-	var res proto.BrowserOpenResult
-	if err := call(c, proto.MethodBrowserOpen, proto.BrowserOpenParams{URL: fs.Arg(0), Split: split, Beside: beside, Why: mcpWho()}, &res); err != nil {
+	defer c.Close()
+	var st proto.BrowserState
+	if err := call(c, proto.MethodBrowserList, nil, &st); err != nil {
 		return err
 	}
-	where := "in a tab of its own"
-	if split != "" {
-		where = split + " of " + firstNonEmpty(beside, "the focused pane")
+	if *asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		return enc.Encode(st.Browsers)
 	}
-	fmt.Fprintf(os.Stderr, "asked Conch.app to open %s %s\n", strings.TrimSpace(fs.Arg(0)), where)
+	if len(st.Browsers) == 0 {
+		fmt.Println("no browser is open in Conch.app")
+		return nil
+	}
+	w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
+	for _, b := range st.Browsers {
+		mark := " "
+		if b.Shown {
+			mark = "*"
+		}
+		beside := "-"
+		if len(b.Panes) > 0 {
+			beside = "beside " + strings.Join(b.Panes, " ")
+		}
+		fmt.Fprintf(w, "%s %s\t%s\t%s\t%s\n", mark, b.ID, sessionLine(b.URL, 60), sessionLine(b.Title, 40), beside)
+	}
+	return w.Flush()
+}
+
+// runBrowseAct reloads or closes a browser: the one named, else the one
+// beside the pane this runs in.
+func runBrowseAct(action string, args []string) error {
+	fs := flag.NewFlagSet("browse "+action, flag.ContinueOnError)
+	beside := fs.String("beside", "", "the browser beside this pane (default: the pane this runs in)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if fs.NArg() > 1 {
+		return errors.New(browseUsage)
+	}
+	c, err := browseClient()
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	p := proto.BrowserOpenParams{Action: action, Browser: fs.Arg(0), Why: mcpWho()}
+	if p.Browser == "" {
+		right := false
+		at := placement{right: &right, down: new(bool), beside: beside}
+		*at.right = true // only to be told the caller's pane
+		if _, p.Beside, err = at.resolve(c); err != nil {
+			return err
+		}
+		if p.Beside == "" {
+			return errors.New("say which browser: conch browse ls lists them")
+		}
+	}
+	var res proto.BrowserOpenResult
+	if err := call(c, proto.MethodBrowserOpen, p, &res); err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stderr, "asked Conch.app to %s browser %s\n", action, res.Browser)
 	return nil
 }
 

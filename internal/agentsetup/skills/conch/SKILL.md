@@ -182,6 +182,9 @@ conch show -right tester         # split it in beside your own pane
 conch new -right -name logs      # a new terminal beside you (-down: below)
 conch new -agent claude -right   # an agent beside you
 conch browse -right localhost:3000   # a page in Conch.app's browser, beside you
+conch browse -here localhost:3000/login   # the browser beside you, somewhere else
+conch browse ls                  # the browsers open, with their IDs
+conch browse reload              # reload the one beside you (or close; or name an ID)
 conch session ls                 # this project's saved conversations
 conch session resume -right ID   # open one again, beside you
 ```

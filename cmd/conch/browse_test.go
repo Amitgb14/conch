@@ -203,3 +203,74 @@ func TestSessionListAndResume(t *testing.T) {
 		}
 	}
 }
+
+// conch browse -here sends the browser beside the caller's pane to the
+// page — with a direction for when there is none — and -in names one; ls
+// lists what the windows reported, and reload and close act on the one
+// beside the caller unless one is named.
+func TestBrowseActsOnAnOpenBrowser(t *testing.T) {
+	a4Env(t)
+	srv := startA4Server(t, config.SocketPath())
+	srv.setHandle(func(msg proto.Message, _ *proto.Conn) (any, *proto.Error) {
+		switch msg.Method {
+		case proto.MethodPaneCaller:
+			return proto.CallerInfo{Pane: "p60"}, nil
+		case proto.MethodBrowserOpen:
+			return proto.BrowserOpenResult{Clients: 1, Browser: "b1a2b3"}, nil
+		case proto.MethodBrowserList:
+			return proto.BrowserState{Browsers: []proto.BrowserInfo{
+				{ID: "b1a2b3", URL: "https://google.com", Title: "Google", Panes: []string{"p60"}, Shown: true},
+				{ID: "b9", URL: "https://example.com"},
+			}}, nil
+		}
+		return nil, nil
+	})
+	var got proto.BrowserOpenParams
+	last := func() proto.BrowserOpenParams {
+		got = proto.BrowserOpenParams{}
+		srv.params(t, proto.MethodBrowserOpen, &got)
+		return got
+	}
+	if code, _, errOut := a4RunMain(t, "", "browse", "-here", "https://youtube.com"); code != 0 || !strings.Contains(errOut, "in browser b1a2b3") {
+		t.Fatalf("-here: %d %q", code, errOut)
+	}
+	if p := last(); p.Action != "go" || p.Beside != "p60" || p.Split != "right" || p.Browser != "" || p.URL != "https://youtube.com" {
+		t.Fatalf("-here asked %+v", p)
+	}
+	if code, _, _ := a4RunMain(t, "", "browse", "-in", "b9", "youtube.com"); code != 0 {
+		t.Fatal("-in")
+	}
+	if p := last(); p.Action != "go" || p.Browser != "b9" || p.Beside != "" || p.Split != "" {
+		t.Fatalf("-in asked %+v", p)
+	}
+	code, out, _ := a4RunMain(t, "", "browse", "ls")
+	if code != 0 || !strings.Contains(out, "* b1a2b3") || !strings.Contains(out, "beside p60") || !strings.Contains(out, "example.com") {
+		t.Fatalf("ls: %d %q", code, out)
+	}
+	if code, _, _ := a4RunMain(t, "", "browse", "reload"); code != 0 {
+		t.Fatal("reload")
+	}
+	if p := last(); p.Action != "reload" || p.Beside != "p60" || p.Split != "" {
+		t.Fatalf("reload asked %+v", p)
+	}
+	if code, _, _ := a4RunMain(t, "", "browse", "close", "b9"); code != 0 {
+		t.Fatal("close")
+	}
+	if p := last(); p.Action != "close" || p.Browser != "b9" {
+		t.Fatalf("close asked %+v", p)
+	}
+	for _, args := range [][]string{{"browse", "-here", "-in", "b9", "x"}, {"browse", "close", "a", "b"}, {"browse", "ls", "extra"}} {
+		if code, _, _ := a4RunMain(t, "", args...); code == 0 {
+			t.Errorf("%v succeeded", args)
+		}
+	}
+	// A server that can open but not name browsers says so for -here.
+	srv.setHello(func(int) proto.HelloResult {
+		h := currentHello(0)
+		h.Capabilities = without(h.Capabilities, proto.CapBrowserList)
+		return h
+	})
+	if code, _, errOut := a4RunMain(t, "", "browse", "-here", "x.com"); code != 1 || !strings.Contains(errOut, "predates") {
+		t.Fatalf("old server: %d %q", code, errOut)
+	}
+}

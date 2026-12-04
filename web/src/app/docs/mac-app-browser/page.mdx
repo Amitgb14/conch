@@ -9,7 +9,7 @@ Web pages, Claude's artifacts and an agent's whole workspace in a tab of [Conch.
 1. Press ⇧⌘B (**File → New Browser Tab**), or ⌥⌘D for one in a split beside the pane.
 2. Or click an agent's `:3000 ↗` when it has a dev server running: its page opens.
 3. Type an address at the top. ⌘/ lists the browser's keys; right-click a tab for more.
-4. Or have an agent open it: `conch browse -right localhost:3000` splits a browser in beside the agent's own pane (`-down` below it, nothing for a tab of its own). The window that shows that pane opens it and says which agent asked.
+4. Or have an agent open it: `conch browse -right localhost:3000` splits a browser in beside the agent's own pane (`-down` below it, nothing for a tab of its own). The window that shows that pane opens it and says which agent asked. `conch browse -here youtube.com` then loads another page in that same browser, `conch browse ls` lists the open browsers with their IDs, and `conch browse reload` or `close` acts on one.
 
 **Memory:** hover a tab, or ⋯ → **Browser Memory** for every tab's.
 

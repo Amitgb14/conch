@@ -163,6 +163,12 @@ Usage:
   conch browse [-right | -down] [-beside ID] URL
                                 open a page in Conch.app's browser: in a tab of its own, or split in
                                 beside a pane (the TUI has no browser; says so when no app is open)
+  conch browse -here URL | -in BROWSER URL
+                                load it in the browser beside this pane (one opens to the right
+                                when there is none), or in that browser
+  conch browse ls [-json]       the browsers Conch.app has open: ID, page, the panes beside each
+  conch browse reload [BROWSER] | close [BROWSER]
+                                reload or close one (default: the one beside this pane)
   conch session ls [-cwd DIR] [-agent A] [-n 20] [-json]
                                 the agents' saved conversations in this folder's project, newest first
   conch session resume [-cwd DIR] [-agent A] [-show] [-right | -down] [-beside ID] ID
