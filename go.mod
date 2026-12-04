@@ -10,7 +10,7 @@ require (
 	github.com/charmbracelet/ultraviolet v0.0.0-20260303162955-0b88c25f3fff
 	github.com/charmbracelet/x/ansi v0.11.7
 	github.com/charmbracelet/x/term v0.2.2
-	github.com/charmbracelet/x/vt v0.0.0-20260906004030-3986e9119cf9
+	github.com/charmbracelet/x/vt v0.1.1
 	github.com/coder/websocket v1.8.15
 	// Unreleased: v1.1.20–v1.1.24 can open another pty's terminal (creack/pty#215); see TestPtyOpenNamesItsOwnTerminal.
 	github.com/creack/pty v1.1.25-0.20260601142114-9246436fffe8
