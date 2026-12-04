@@ -364,7 +364,7 @@ func (m Model) rowParts(r row) (glyph string, glyphStyle lipgloss.Style, label s
 		}
 		if p.State == proto.PaneExited {
 			right = style.Render(state)
-		} else if p.Branch != "" {
+		} else if p.Branch != "" && !(p.Agent != nil && m.cfg.Agents.HideBranch) {
 			right = styleMuted.Render(p.Branch)
 		} else if state != "" && p.Agent != nil {
 			right = style.Render(state)

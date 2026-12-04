@@ -1325,8 +1325,9 @@ struct NodeView: View {
                 HStack(spacing: 6) {
                     // Its branch, muted, as the TUI's row has it: what it is
                     // working on, cut in the middle before the state gives
-                    // way — the state is what a glance is for.
-                    if let b = p.branch, !b.isEmpty {
+                    // way — the state is what a glance is for. Settings →
+                    // Agents can leave it off an agent's row ([agents] hide_branch).
+                    if let b = p.branch, !b.isEmpty, store.showAgentBranch || p.agent == nil {
                         Text(b).font(.tree(size: 11, design: .monospaced)).foregroundStyle(dim)
                             .lineLimit(1).truncationMode(.middle)
                             .help(b)

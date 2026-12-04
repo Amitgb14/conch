@@ -665,6 +665,11 @@ type AgentsCfg struct {
 	// your login shell fills in, and switches agy's modelProvider for
 	// that launch alone. Empty leaves agy signed in as it is.
 	AntigravityAPIKeyEnv string `toml:"antigravity_api_key_env,omitempty"`
+	// HideBranch leaves the branch off each agent's row in the tree (the
+	// TUI's and Conch.app's sidebar): a long branch name crowds out the
+	// agent's name, and its state shows there instead. The branch is still
+	// in the pane's header, the Branches section and the Agents page.
+	HideBranch bool `toml:"hide_branch,omitempty"`
 	// Park ends the program of an agent left idle for ParkAfter minutes,
 	// to give back the memory it holds, and keeps its pane to resume the
 	// conversation in when the pane is opened or anything is sent to it

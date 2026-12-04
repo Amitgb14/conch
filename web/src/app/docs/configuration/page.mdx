@@ -125,6 +125,7 @@ move_at_line = false         # true moves an agent past its account's failover l
 switch_at_limit = ""         # out of plan on every account: "" offers another agent on a card, "codex" switches to it unasked, "wait" offers nothing
 park = false                 # true parks an agent idle for park_after minutes: its program ends to save memory, its pane stays and resumes it when opened or sent anything
 park_after = 30              # idle minutes before an agent is parked, when park is on
+hide_branch = false          # true leaves the branch off each agent's row in the sidebar (TUI and Conch.app), for long branch names; its state shows there instead
 warm = []                    # agents to keep one spare of, started where the last one opened: ["claude"]
 # claude_idle_compaction = false  # Claude panes conch starts don't compact while idle; unset is Claude's default, ~/.claude/settings.json is untouched
 # antigravity_api_key_env = "GEMINI_API_KEY"  # Antigravity CLI uses the Gemini API key in this variable, not your Google sign-in
