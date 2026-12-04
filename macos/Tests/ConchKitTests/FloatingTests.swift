@@ -339,3 +339,17 @@ private let a = key("local", "p1"), b = key("local", "p2"), c = key("busybox", "
     #expect(store.contains(#"case "dockFloat", "dockScratch": dockFloat()"#))
     #expect(store.contains(#"case "floatTab", "scratchTab": floatToTab()"#))
 }
+
+// Copy mode and find are the pane's, wherever it is drawn: a floating
+// pane's card has to carry them as the split's does, or ⇧⌘C on a
+// floating pane turns copy mode on with nothing to show it.
+@Test func aFloatingPaneShowsCopyModeAndFind() throws {
+    let dir = (#filePath as NSString).deletingLastPathComponent + "/../../Sources/ConchApp"
+    for file in ["Views.swift", "Floating.swift"] {
+        let src = try String(contentsOfFile: dir + "/" + file, encoding: .utf8)
+        #expect(src.contains("CopyModeView(store: store"), "\(file) draws copy mode")
+        #expect(src.contains("CopyToast(text:"), "\(file) says what was copied")
+        #expect(src.contains("CopyBadge()"), "\(file) shows the COPY badge")
+        #expect(src.contains("FindBar(store: store"), "\(file) draws find")
+    }
+}

@@ -218,6 +218,11 @@ struct FloatingCard: View {
                     Text(b).font(.ui(size: 11, design: .monospaced)).foregroundStyle(Theme.text2).lineLimit(1)
                         .padding(.horizontal, 6).padding(.vertical, 1).background(RoundedRectangle(cornerRadius: 5).fill(Theme.raise))
                 }
+                // Copy mode (⇧⌘C) works on a floating pane as on a split.
+                if let m = store.copyMode, m.pane == k {
+                    CopyBadge()
+                    Text(m.status).font(.ui(size: 11.5)).foregroundStyle(Theme.muted).lineLimit(1)
+                }
                 if let d = drag, d.docking {
                     Text("drop to dock · esc to cancel").font(.ui(size: 11)).foregroundStyle(Theme.muted).lineLimit(1)
                 } else if p?.running == false {
@@ -244,6 +249,16 @@ struct FloatingCard: View {
             TerminalHost(terminal: terminal, paneSize: p.flatMap { i in i.cols.flatMap { c in i.rows.map { CellSize(cols: c, rows: $0) } } })
                 .overlay(alignment: .topTrailing) {
                     if store.find?.pane == k { FindBar(store: store, terminal: terminal).padding(8) }
+                }
+                .overlay {
+                    if let m = store.copyMode, m.pane == k { CopyModeView(store: store, mode: m, terminal: terminal) }
+                }
+                .overlay(alignment: .top) {
+                    if let t = store.copyToast, t.pane == k { CopyToast(text: t.text).padding(.top, 40) }
+                }
+                .onChange(of: focused) { _, now in
+                    // As on a split: copy mode ends when focus moves on.
+                    if !now, store.copyMode?.pane == k { store.closeCopyMode() }
                 }
                 .overlay(alignment: .bottomTrailing) {
                     if let size = terminal.letterbox { LetterboxNote(size: size) { terminal.take() }.padding(10) }
