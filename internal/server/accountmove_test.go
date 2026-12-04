@@ -251,6 +251,10 @@ func startAtUse(t *testing.T, c *client.Client, home, dir string, used float64) 
 	conv := filepath.Join(home, ".claude", "projects", "-src", "1b2c3d4e-0000-4000-8000-000000000002.jsonl")
 	os.MkdirAll(filepath.Dir(conv), 0o700)
 	os.WriteFile(conv, []byte(`{"type":"user"}`+"\n"), 0o600)
+	// Report once the server knows the pane runs Claude Code: under load
+	// the pane was still starting it, the Stop below came to nothing, and
+	// the agent had no state until a test's own turn began.
+	waitAgentKnown(t, c, p.ID)
 	if err := c.Call(ctx, proto.MethodAgentReport, proto.AgentReportParams{ID: p.ID, Agent: "claude", Event: "Stop", TranscriptPath: conv}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -265,6 +269,19 @@ func startAtUse(t *testing.T, c *client.Client, home, dir string, used float64) 
 // The server counts a turn only when it sees the agent working, so a turn
 // reported and ended within a fixed sleep goes unseen when the machine is
 // busy; waiting for the state is what a real agent's turn gives it.
+// waitAgentKnown waits until the server has an agent in pane id.
+func waitAgentKnown(t *testing.T, c *client.Client, id string) {
+	t.Helper()
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) {
+		if p, ok := panesNow(t, c)[id]; ok && p.Agent != nil {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	t.Fatalf("pane %s never had an agent", id)
+}
+
 func waitAgentState(t *testing.T, c *client.Client, id, state string) {
 	t.Helper()
 	deadline := time.Now().Add(15 * time.Second)
@@ -366,7 +383,10 @@ func TestAtTheLineOnlyAnAgentInUseMoves(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := startAtUse(t, c, home, dir, 80) // done, its conversation known, its account past the line
-	time.Sleep(time.Second)              // many looks
+	// Many looks at it idle. The first look at an agent never counts a
+	// turn, so a turn begun before any look saw it would end unmoved.
+	waitAgentState(t, c, p.ID, proto.AgentIdle)
+	time.Sleep(time.Second)
 	if _, ok := panesNow(t, c)[p.ID]; !ok {
 		t.Fatal("an idle agent past the line was moved")
 	}

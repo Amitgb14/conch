@@ -1,8 +1,11 @@
 package main
 
 import (
+	"encoding/json"
 	"io"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -10,6 +13,7 @@ import (
 
 	"github.com/Amitgb14/conch/internal/client"
 	"github.com/Amitgb14/conch/internal/config"
+	"github.com/Amitgb14/conch/internal/latency"
 	"github.com/Amitgb14/conch/internal/proto"
 	"github.com/Amitgb14/conch/internal/server"
 )
@@ -138,13 +142,18 @@ func TestAttachRawRound(t *testing.T) {
 	if rs := attachSent[proto.PaneResizeParams](srv, proto.MethodPaneResize); len(rs) != 0 {
 		t.Fatalf("resize %+v before the app said how much room it has", rs)
 	}
-	attachWait(t, "the replay", func() bool { return strings.Contains(r.out.String(), rawClear+"REPLAY-SCREEN") })
+	attachWait(t, "the replay", func() bool {
+		return strings.Contains(r.out.String(), syncBegin+rawClear+"REPLAY-SCREEN"+syncEnd)
+	})
+	if ps := attachSent[proto.PaneRawParams](srv, proto.MethodPaneRaw); len(ps) != 1 || !ps[0].ScreenFirst {
+		t.Fatalf("pane.raw %+v: the screen first was not asked for", ps)
+	}
 
 	srv.push(t, proto.EventPaneOutput, proto.PaneOutput{ID: "p3", Data: []byte("live\x1b[31m!")})
 	srv.push(t, proto.EventPaneOutput, proto.PaneOutput{ID: "p9", Data: []byte("someone else's")})
 	attachWait(t, "live output", func() bool { return strings.HasSuffix(r.out.String(), "live\x1b[31m!") })
 	srv.push(t, proto.EventPaneOutput, proto.PaneOutput{ID: "p3", Data: []byte("AGAIN"), Reset: true, Cols: 80, Rows: 24})
-	attachWait(t, "a reset", func() bool { return strings.HasSuffix(r.out.String(), rawClear+"AGAIN") })
+	attachWait(t, "a reset", func() bool { return strings.HasSuffix(r.out.String(), syncBegin+rawClear+"AGAIN"+syncEnd) })
 	if strings.Contains(r.out.String(), "someone else's") {
 		t.Fatal("another pane's output was written")
 	}
@@ -494,9 +503,12 @@ type rawHeld struct {
 	done  chan string
 }
 
-func startRawHeld(t *testing.T, wait time.Duration, view bool) *rawHeld {
+func startRawHeld(t *testing.T, wait time.Duration, view bool, setup ...func(*client.Client)) *rawHeld {
 	t.Helper()
 	srv, c := startRawServer(t, true)
+	for _, f := range setup {
+		f(c)
+	}
 	t.Setenv(attachControlEnv, "tok")
 	old := rawResettle
 	rawResettle = wait
@@ -597,4 +609,203 @@ func TestAttachRawViewDoesNotHold(t *testing.T) {
 	h := startRawHeld(t, time.Minute, true)
 	h.output(t, proto.PaneOutput{Data: []byte("PREVIEW-REPLAY"), Reset: true, Cols: 120, Rows: 30})
 	attachWait(t, "the preview's replay", func() bool { return strings.Contains(h.out.String(), "PREVIEW-REPLAY") })
+}
+
+// resyncs is how many fresh replays the view has asked for.
+func (h *rawHeld) resyncs() int {
+	return len(attachSent[proto.PaneRef](h.srv, proto.MethodPaneRawResync))
+}
+
+// The garbled pane: a replay for the pane's new size waited its half
+// second, the window had not followed (its tab was not on screen), and it
+// was drawn at the old size. Once the window does get to the pane's size,
+// Ghostty only reflows what it shows, which stays wrong, so the view asks
+// for a fresh replay — once, and only once it is the pane's size.
+func TestAttachRawHealsAfterDrawingAtAnotherSize(t *testing.T) {
+	h := startRawHeld(t, 100*time.Millisecond, false)
+	h.output(t, proto.PaneOutput{Data: []byte("WIDER-SCREEN"), Reset: true, Cols: 120, Rows: 30})
+	attachWait(t, "the replay drawn at the old size", func() bool { return strings.Contains(h.out.String(), "WIDER-SCREEN") })
+	h.output(t, proto.PaneOutput{Data: []byte("more")})
+	attachWait(t, "output", func() bool { return strings.Contains(h.out.String(), "more") })
+	if n := h.resyncs(); n != 0 {
+		t.Fatalf("asked for a replay while still the wrong size: %d", n)
+	}
+	h.resize(100, 30) // not the pane's size yet
+	time.Sleep(100 * time.Millisecond)
+	if n := h.resyncs(); n != 0 {
+		t.Fatalf("asked for a replay at 100x30 for a 120x30 pane: %d", n)
+	}
+	h.resize(120, 30)
+	attachWait(t, "a fresh replay asked for", func() bool { return h.resyncs() == 1 })
+	if got := attachSent[proto.PaneRef](h.srv, proto.MethodPaneRawResync); got[0].ID != "p3" {
+		t.Fatalf("asked for %+v", got)
+	}
+	h.resize(120, 30) // the same size again: nothing more to heal
+	time.Sleep(100 * time.Millisecond)
+	if n := h.resyncs(); n != 1 {
+		t.Fatalf("asked %d times", n)
+	}
+}
+
+// A window that keeps up — the usual case — never asks.
+func TestAttachRawFollowedNeedsNoResync(t *testing.T) {
+	h := startRawHeld(t, time.Minute, false)
+	h.output(t, proto.PaneOutput{Data: []byte("WIDER-SCREEN"), Reset: true, Cols: 120, Rows: 30})
+	h.resize(120, 30)
+	attachWait(t, "the held replay", func() bool { return strings.Contains(h.out.String(), "WIDER-SCREEN") })
+	h.output(t, proto.PaneOutput{Data: []byte("LIVE")})
+	attachWait(t, "live output", func() bool { return strings.Contains(h.out.String(), "LIVE") })
+	h.resize(120, 30)
+	time.Sleep(100 * time.Millisecond)
+	if n := h.resyncs(); n != 0 {
+		t.Fatalf("asked for %d replays with nothing drawn at another size", n)
+	}
+}
+
+// Output drawn while the window is briefly another size than the pane —
+// a letterbox a moment late — is healed the same way once it is back.
+func TestAttachRawOutputAtAnotherSizeHeals(t *testing.T) {
+	h := startRawHeld(t, time.Minute, false) // pane and window both 80x24
+	h.resize(90, 24)
+	h.output(t, proto.PaneOutput{Data: []byte("drawn-wide")})
+	attachWait(t, "output", func() bool { return strings.Contains(h.out.String(), "drawn-wide") })
+	h.resize(80, 24)
+	attachWait(t, "a fresh replay asked for", func() bool { return h.resyncs() == 1 })
+}
+
+// An older server has no resync: nothing is asked of it.
+func TestAttachRawResyncNeedsTheCapability(t *testing.T) {
+	h := startRawHeld(t, 100*time.Millisecond, false, func(c *client.Client) {
+		c.Server.Capabilities = slices.DeleteFunc(slices.Clone(c.Server.Capabilities), func(x string) bool { return x == proto.CapPaneRawResync })
+	})
+	h.output(t, proto.PaneOutput{Data: []byte("WIDER-SCREEN"), Reset: true, Cols: 120, Rows: 30})
+	attachWait(t, "drawn", func() bool { return strings.Contains(h.out.String(), "WIDER-SCREEN") })
+	h.resize(120, 30)
+	time.Sleep(150 * time.Millisecond)
+	if n := h.resyncs(); n != 0 {
+		t.Fatalf("asked an older server %d times", n)
+	}
+}
+
+// ⌘K's preview is never the pane's size and never asks.
+func TestAttachRawViewNeverResyncs(t *testing.T) {
+	h := startRawHeld(t, time.Minute, true)
+	h.output(t, proto.PaneOutput{Data: []byte("PREVIEW-REPLAY"), Reset: true, Cols: 120, Rows: 30})
+	attachWait(t, "the preview's replay", func() bool { return strings.Contains(h.out.String(), "PREVIEW-REPLAY") })
+	h.resize(120, 30)
+	time.Sleep(100 * time.Millisecond)
+	if n := h.resyncs(); n != 0 {
+		t.Fatalf("a preview asked for %d replays", n)
+	}
+}
+
+// The app's typing measurement: with the trace variable given to attach
+// and to the pane, a key's whole way is written down in one file — into
+// attach, to the server, through the pty and back out to this terminal —
+// and in that order.
+func TestAttachRawTracesAKeysWay(t *testing.T) {
+	dir := a4Env(t)
+	trace := filepath.Join(t.TempDir(), "run"+latency.Suffix)
+	srv := server.New(config.SocketPath(), dir)
+	go srv.Run()
+	t.Cleanup(func() {
+		srv.StopAndWait()
+		for i := 0; i < 100; i++ {
+			if _, err := os.Stat(config.SocketPath()); err != nil {
+				break
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	})
+	var c *client.Client
+	for i := 0; ; i++ {
+		var err error
+		if c, err = client.Dial(config.SocketPath(), "test"); err == nil {
+			break
+		}
+		if i == 200 {
+			t.Fatal("server did not start")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	defer c.Close()
+	var info proto.PaneInfo
+	if err := call(c, proto.MethodPaneCreate, proto.PaneCreateParams{
+		Cwd:     dir,
+		Command: []string{"/bin/sh", "-c", "stty raw echo; echo ready-$((6*7)); exec cat >/dev/null"},
+		Env:     []string{latency.Env + "=" + trace},
+		Cols:    60, Rows: 10,
+	}, &info); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(latency.Env, trace)
+	inR, inW := io.Pipe()
+	defer inW.Close()
+	screen := &syncBuffer{}
+	go attachRawLoop(c, info.ID, inR, screen, func() (int, int, bool) { return 60, 10, true }, nil, nil, false) //nolint:errcheck
+	attachWait(t, "the pane's output", func() bool { return strings.Contains(screen.String(), "ready-42") })
+	io.WriteString(inW, "Z") //nolint:errcheck
+	attachWait(t, "the echo", func() bool { return strings.Contains(screen.String(), "Z") })
+
+	type step struct {
+		T  int64  `json:"t"`
+		At string `json:"at"`
+		B  string `json:"b"`
+	}
+	chain := []string{"attach.in", "pane.typed", "pane.write", "pane.read", "pane.raw", "attach.out", "attach.wrote"}
+	at := map[string]int64{}
+	attachWait(t, "every step written down", func() bool {
+		b, _ := os.ReadFile(trace)
+		for _, l := range strings.Split(string(b), "\n") {
+			var s step
+			if json.Unmarshal([]byte(l), &s) != nil || !strings.Contains(s.B, "Z") {
+				continue
+			}
+			if _, ok := at[s.At]; !ok {
+				at[s.At] = s.T
+			}
+		}
+		for _, s := range append(chain, "attach.sent") {
+			if _, ok := at[s]; !ok {
+				return false
+			}
+		}
+		return true
+	})
+	for i := 1; i < len(chain); i++ {
+		if at[chain[i]] < at[chain[i-1]] {
+			t.Errorf("%s (%d) before %s (%d)", chain[i], at[chain[i]], chain[i-1], at[chain[i-1]])
+		}
+	}
+	if at["attach.sent"] < at["attach.in"] {
+		t.Errorf("sent before it came in")
+	}
+}
+
+// A server without pane.raw.screenfirst.v1 is asked for the whole replay,
+// as before: it would not know the field, and would send it all anyway.
+func TestAttachRawOlderServerNotAskedScreenFirst(t *testing.T) {
+	srv, c := startRawServer(t, true)
+	var kept []string
+	for _, x := range c.Server.Capabilities {
+		if x != proto.CapPaneRawScreenFirst {
+			kept = append(kept, x)
+		}
+	}
+	c.Server.Capabilities = kept
+	r := runRaw(t, srv, c, false)
+	attachWait(t, "pane.raw", func() bool { return len(attachSent[proto.PaneRawParams](srv, proto.MethodPaneRaw)) == 1 })
+	if ps := attachSent[proto.PaneRawParams](srv, proto.MethodPaneRaw); ps[0].ScreenFirst {
+		t.Fatalf("pane.raw %+v asked an older server for the screen first", ps)
+	}
+	attachWait(t, "the replay", func() bool { return strings.Contains(r.out.String(), "REPLAY-SCREEN") })
+}
+
+func TestReplayedIsOneSynchronizedWrite(t *testing.T) {
+	if got := string(replayed(nil)); got != syncBegin+rawClear+syncEnd {
+		t.Fatalf("empty: %q", got)
+	}
+	if got := string(replayed([]byte("x"))); got != syncBegin+rawClear+"x"+syncEnd {
+		t.Fatalf("got %q", got)
+	}
 }

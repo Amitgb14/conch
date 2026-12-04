@@ -173,6 +173,13 @@ public func savedThemeChanged(_ before: [String: JSONValue], _ after: [String: J
     return ["theme", "light_theme"].contains { b[$0] != a[$0] }
 }
 
+/// Whether a save changed how an agent's new sessions open
+/// ([agents.opens_as]): the app keeps that from the server's agent list,
+/// read when it connected, so it has to ask again.
+public func savedOpensAsChanged(_ before: [String: JSONValue], _ after: [String: JSONValue]) -> Bool {
+    before["agents"]?.object?["opens_as"] != after["agents"]?.object?["opens_as"]
+}
+
 /// What saving says when the theme chosen is not the one on screen now:
 /// a light_theme chosen while macOS is dark (or theme while it is light,
 /// with a light_theme set) is right not to show, which looks like nothing

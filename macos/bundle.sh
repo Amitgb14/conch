@@ -55,6 +55,13 @@ if command -v sips >/dev/null && command -v iconutil >/dev/null && [ -f "$png" ]
 	rm -rf "$(dirname "$set_dir")"
 fi
 
+# Agent Chat's faces (OFL, macos/Fonts, each family's licence beside it):
+# Geist and Geist Mono, IBM Plex Sans and Mono, Inter and JetBrains Mono —
+# [chat] style's three pairs — loaded for the app alone by
+# ATSApplicationFontsPath; without them a chat is set in the system's faces.
+mkdir -p "$app/Contents/Resources/Fonts"
+cp "$here/Fonts/"*.ttf "$here/Fonts/"OFL*.txt "$app/Contents/Resources/Fonts/"
+
 # The version the window shows is conch's own (`conch version`, as the
 # status bar says it), the build the git commit: About read a git
 # describe — v0.1.8-254-g09f463c — that matched nothing else on screen.
@@ -78,6 +85,7 @@ cat >"$app/Contents/Info.plist" <<EOF
 	<key>CFBundleVersion</key><string>$build</string>
 	<key>LSMinimumSystemVersion</key><string>14.0</string>
 	<key>NSHighResolutionCapable</key><true/>
+	<key>ATSApplicationFontsPath</key><string>Fonts</string>
 	$source_key
 	<key>NSSupportsAutomaticTermination</key><false/>
 	<!-- A page in a browser tab may ask for these; each site is asked first, and denied unless allowed. -->

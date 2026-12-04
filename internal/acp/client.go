@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Amitgb14/conch/internal/proto"
 	"io"
 	"os"
 	"os/exec"
@@ -147,7 +148,9 @@ func Start(ctx context.Context, o Options) (*Client, error) {
 	defer cancel()
 	err = c.conn.Call(ictx, MethodInitialize, InitializeParams{
 		ProtocolVersion: ProtocolVersion, ClientCapabilities: ClientCaps,
-		ClientInfo: &Info{Name: "conch", Title: "conch"},
+		// A version is required by some agents (Gemini CLI refuses
+		// initialize without one).
+		ClientInfo: &Info{Name: "conch", Title: "conch", Version: proto.Version},
 	}, &c.Init)
 	if err != nil {
 		// Why before Close: closing ends the agent, which may still be

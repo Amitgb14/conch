@@ -403,3 +403,32 @@ func TestAgentMenuGroupsACPAgents(t *testing.T) {
 		}
 	}
 }
+
+// An ACP agent drawn with another agent's mark is tagged in the tree, so
+// claude-agent-acp's row can be told from Claude Code's; Claude Code's own
+// row is not, and no row is wider than the tree at any width.
+func TestACPAgentTaggedInTree(t *testing.T) {
+	m, _, _ := acpModel(t)
+	mach := m.machine(localMachine)
+	mach.agentList = append(mach.agentList,
+		proto.AgentAvailability{Name: "claude-agent-acp", Protocol: proto.ProtocolACP, ACP: &proto.AgentACPSpec{Name: "claude-agent-acp", Command: "claude-agent-acp"}})
+	mach.panes = append(mach.panes,
+		proto.PaneInfo{ID: "acp1", Name: "builder", State: proto.PaneRunning, Agent: &proto.AgentStatus{Name: "claude-agent-acp"}},
+		proto.PaneInfo{ID: "own2", Name: "reviewer", State: proto.PaneRunning, Agent: &proto.AgentStatus{Name: "claude"}})
+	line := func(id string, w int) string {
+		return ansi.Strip(m.rowLine(row{kind: kindPane, machine: localMachine, paneID: id, id: "pane:" + id}, w))
+	}
+	if l := line("acp1", 60); !strings.Contains(l, "builder ACP") {
+		t.Errorf("the ACP agent is not tagged: %q", l)
+	}
+	if l := line("own2", 60); strings.Contains(l, "ACP") {
+		t.Errorf("Claude Code's own row is tagged: %q", l)
+	}
+	for _, w := range []int{1, 5, 12, 20, 39, 120} {
+		for _, id := range []string{"acp1", "own2"} {
+			if got := ansi.StringWidth(line(id, w)); got > w {
+				t.Errorf("width %d: %s is %d wide", w, id, got)
+			}
+		}
+	}
+}

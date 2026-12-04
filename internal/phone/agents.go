@@ -35,7 +35,7 @@ func buildAgent(machine string, p proto.PaneInfo, projects map[string]string, sc
 		Machine: machine, Pane: fleet.ComposePaneID(machine, p.ID), Name: p.Name, Branch: p.Branch,
 		Agent: p.Agent.Name, State: phoneState(p.Agent.State), Since: p.Agent.Since.UTC(),
 		Title: p.Title, CreatedBy: p.CreatedBy, Failed: p.Agent.Failed,
-		Question: readQuestion(p, screen),
+		Question: readQuestion(p, screen), Chat: p.Chat,
 	}
 	if p.ProjectID != "" {
 		a.Project = &ProjectRef{ID: p.ProjectID, Name: projects[p.ProjectID]}
@@ -76,10 +76,16 @@ func agentOf(ctx context.Context, machine string, c caller, p proto.PaneInfo, pr
 // choices rather than failing the list.
 func agentWith(ctx context.Context, machine string, c caller, p proto.PaneInfo, projects map[string]string, reviews []proto.ReviewComment) Agent {
 	var screen proto.PaneReadResult
-	if p.Agent.State == proto.AgentBlocked {
+	// A chat's question is its own waiting item, not what its host drew.
+	chatAsks := p.Chat && len(c.MissingCapabilities([]string{proto.CapChat})) == 0
+	if p.Agent.State == proto.AgentBlocked && !chatAsks {
 		_ = c.Call(ctx, proto.MethodPaneRead, proto.PaneRef{ID: p.ID}, &screen)
 	}
 	a := buildAgent(machine, p, projects, screen.Lines)
+	if chatAsks && p.Agent.State == proto.AgentBlocked {
+		items, _ := chatItems(ctx, c, p.ID) // unread, it is still waiting: text without buttons
+		a.Question = chatQuestion(p, chatWaiting(items))
+	}
 	a.Review = reviewNotes(reviews, p)
 	return a
 }
@@ -180,9 +186,13 @@ func buildPane(machine string, p proto.PaneInfo, projects map[string]string, scr
 		return Pane{Agent: buildAgent(machine, p, projects, screen), Kind: KindAgent, Cwd: p.Cwd}
 	}
 	a := Agent{Machine: machine, Pane: fleet.ComposePaneID(machine, p.ID), Name: p.Name, Branch: p.Branch, State: StateIdle,
-		Since: p.Created.UTC(), Title: p.Title, CreatedBy: p.CreatedBy}
+		Since: p.Created.UTC(), Title: p.Title, CreatedBy: p.CreatedBy, Chat: p.Chat}
 	if p.ProjectID != "" {
 		a.Project = &ProjectRef{ID: p.ProjectID, Name: projects[p.ProjectID]}
+	}
+	// A chat is an agent's from its start, before its agent is seen.
+	if p.Chat {
+		return Pane{Agent: a, Kind: KindAgent, Cwd: p.Cwd}
 	}
 	return Pane{Agent: a, Kind: KindTerminal, Cwd: p.Cwd}
 }
@@ -194,12 +204,13 @@ func paneOf(ctx context.Context, machine string, c caller, p proto.PaneInfo, pro
 }
 
 // paneWith is paneOf with the comments already read.
+// An agent's pane is its agent as the agent list builds it, so the two
+// lists ask the same question the same way (a chat's from the chat).
 func paneWith(ctx context.Context, machine string, c caller, p proto.PaneInfo, projects map[string]string, reviews []proto.ReviewComment) Pane {
-	var screen proto.PaneReadResult
-	if p.Agent != nil && p.Agent.State == proto.AgentBlocked {
-		_ = c.Call(ctx, proto.MethodPaneRead, proto.PaneRef{ID: p.ID}, &screen)
+	if p.Agent != nil {
+		return Pane{Agent: agentWith(ctx, machine, c, p, projects, reviews), Kind: KindAgent, Cwd: p.Cwd}
 	}
-	pn := buildPane(machine, p, projects, screen.Lines)
+	pn := buildPane(machine, p, projects, nil)
 	pn.Review = reviewNotes(reviews, p)
 	return pn
 }

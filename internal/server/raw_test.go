@@ -325,3 +325,118 @@ func TestPaneRawRedrawResetsOnce(t *testing.T) {
 		t.Fatalf("resets after redraw: %v, want one at 40x6", sizes)
 	}
 }
+
+// pane.raw.resync: a raw client that drew at another size asks for the
+// screen again, and is sent it in order on its stream — a Reset at the
+// pane's size holding what the program wrote, then live output after it.
+// A connection that does not stream the pane raw is refused.
+func TestPaneRawResync(t *testing.T) {
+	a5Env(t)
+	c, _ := startServer(t)
+	col := a5Collect(c)
+	ctx := a5Ctx(t)
+	var info proto.PaneInfo
+	if err := c.Call(ctx, proto.MethodPaneCreate, proto.PaneCreateParams{
+		Command: []string{"/bin/sh", "-c", `echo mark-$((3+4)); read x; echo after-$x-$((2*5)); sleep 30`},
+		Cols:    40, Rows: 6,
+	}, &info); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Call(ctx, proto.MethodPaneRawResync, proto.PaneRef{ID: info.ID}, nil); err == nil {
+		t.Fatal("resync without a raw stream was taken")
+	}
+	var read proto.PaneReadResult
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		_ = c.Call(ctx, proto.MethodPaneRead, proto.PaneRef{ID: info.ID}, &read)
+		if strings.Contains(strings.Join(read.Lines, "\n"), "mark-7") {
+			break
+		}
+	}
+	var start proto.PaneRawStart
+	if err := c.Call(ctx, proto.MethodPaneRaw, proto.PaneRef{ID: info.ID}, &start); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Call(ctx, proto.MethodPaneRawResync, proto.PaneRef{ID: info.ID}, nil); err != nil {
+		t.Fatal(err)
+	}
+	resets := func() []proto.PaneOutput {
+		col.mu.Lock()
+		defer col.mu.Unlock()
+		var out []proto.PaneOutput
+		for _, m := range col.msgs {
+			var o proto.PaneOutput
+			if m.Event == proto.EventPaneOutput && json.Unmarshal(m.Data, &o) == nil && o.ID == info.ID && o.Reset {
+				out = append(out, o)
+			}
+		}
+		return out
+	}
+	var got []proto.PaneOutput
+	for deadline := time.Now().Add(10 * time.Second); len(got) == 0 && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		got = resets()
+	}
+	if len(got) != 1 || got[0].Cols != 40 || got[0].Rows != 6 || !strings.Contains(string(got[0].Data), "mark-7") {
+		t.Fatalf("resets after resync: %+v", got)
+	}
+	// The stream carries on after the replay.
+	if err := c.Call(ctx, proto.MethodPaneSendText, proto.PaneSendTextParams{ID: info.ID, Text: "zz\r"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	all := waitRaw(t, col, info.ID, "after-zz-10")
+	if strings.Index(all, "after-zz-10") < strings.LastIndex(all, "mark-7") {
+		t.Fatalf("live output came before the replay: %q", all)
+	}
+	if n := len(resets()); n != 1 {
+		t.Fatalf("%d replays for one resync", n)
+	}
+}
+
+// Screen first: the answer is the screen alone, and the whole replay comes
+// as the first output, a Reset, before anything the program writes after.
+func TestPaneRawScreenFirst(t *testing.T) {
+	a5Env(t)
+	c, _ := startServer(t)
+	col := a5Collect(c)
+	ctx := a5Ctx(t)
+	if !hasCap(c, proto.CapPaneRawScreenFirst) {
+		t.Fatal("the server does not offer pane.raw.screenfirst.v1")
+	}
+	var info proto.PaneInfo
+	if err := c.Call(ctx, proto.MethodPaneCreate, proto.PaneCreateParams{
+		Command: []string{"/bin/sh", "-c", `i=0; while [ $i -lt 30 ]; do echo hist-$i; i=$((i+1)); done; echo ready-$((1+1)); read x; echo after-$x; sleep 30`},
+		Cols:    40, Rows: 6,
+	}, &info); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	var read proto.PaneReadResult
+	for time.Now().Before(deadline) {
+		_ = c.Call(ctx, proto.MethodPaneRead, proto.PaneRef{ID: info.ID}, &read)
+		if strings.Contains(strings.Join(read.Lines, "\n"), "ready-2") {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	var start proto.PaneRawStart
+	if err := c.Call(ctx, proto.MethodPaneRaw, proto.PaneRawParams{ID: info.ID, ScreenFirst: true}, &start); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(start.Replay), "hist-0") || !strings.Contains(string(start.Replay), "ready-2") {
+		t.Fatalf("the answer is not the screen alone: %q", start.Replay)
+	}
+	first := col.wait(t, "the full replay", func(m proto.Message) bool { return m.Event == proto.EventPaneOutput })
+	var out proto.PaneOutput
+	if err := json.Unmarshal(first.Data, &out); err != nil {
+		t.Fatal(err)
+	}
+	if !out.Reset || out.Cols != 40 || out.Rows != 6 || !strings.Contains(string(out.Data), "hist-0") || !strings.Contains(string(out.Data), "ready-2") {
+		t.Fatalf("first output = reset %v %dx%d %q", out.Reset, out.Cols, out.Rows, out.Data)
+	}
+	if err := c.Call(ctx, proto.MethodPaneSendText, proto.PaneSendTextParams{ID: info.ID, Text: "zz\n"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	got := waitRaw(t, col, info.ID, "after-zz")
+	if strings.Index(got, "hist-0") > strings.Index(got, "after-zz") {
+		t.Fatalf("live output came before the full replay: %q", got)
+	}
+}

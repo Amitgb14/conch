@@ -35,7 +35,7 @@ const ProtocolVersion = 1
 var Capabilities = []string{
 	"pane.v1", "pane.frame.v1", "events.v1", "agent.v1",
 	"project.v1", "pane.scroll.v1", "project.pr.v1", "pane.default_shell.v1",
-	"agent.install.v1", "fs.v1", "shell.omz.v1", "agent.setup.v1", "worktree.files.v1", "session.v1", "agent.limits.v1", "server.reload.v1", "session.delete.v1", "session.search.v1", "session.share.v1", "agent.broadcast.v1", "agent.broadcast.shells.v1", "pane.redraw.v1", "fs.upload.v1", "branch.harvest.v1", "worktree.cleanup.v1", "branch.hunks.v1", "project.resolve.v1", CapSessionHandoff, CapWorktreeWatch, CapPaneSearch, CapPaneMonitor, CapWorktreeMove, CapProjectBundle, CapFSFiles, CapFSRead, CapFSTransfer, CapFSSSH, CapPaneSSH, CapBranchRebase, CapAgentSync, CapAgentSyncUser, CapAgentLibrary, CapLibraryKeychain, CapLibraryPlain, CapCloudAgent, CapAgentPrompt, CapTaskName, CapPaneScope, CapScopeRemote, CapAgentSkill, CapAgentSkillPick, CapLibraryFetch, CapBranchGit, CapAgentTiers, CapWorktreeSetup, CapBranchCILog, CapAgentReply, CapSchedule, CapIssues, CapPermissionRules, CapTaskAfter, CapReviewComments, CapSessionStar, CapView, CapPRMerge, CapAutopilot, CapFrameCursor, CapPaneSizeLatest, CapFSFind, CapProjectLog, CapPaneRaw, CapPaneListening, CapUsageHistory, CapCommitShow, CapPRReview, CapReviewSendTo, CapBranchStage, CapReviewThread, CapFSWrite, CapProjectGroups, CapGroupTask, CapGroupTaskMerge, CapFSSearch, CapFSReplace, CapFSOps, CapFSLines, CapAgentChat, CapProjectGitInit, CapAccounts, CapAccountFailoverAgent, CapAccountKeys, CapUsageAccounts, CapAgentMove, CapAgentBackground, CapSystemStats, CapTickets, CapAgentInterrupt, CapAgentAttach, CapAutopilotIntake, CapTicketCheck, CapTicketOverview, CapAutopilotTriage, CapBranchPrune, CapBranchPruneMerged, CapPaneTeam, CapWorktreeOperation, CapCIStats, CapCIRerun, CapAutopilotActivity, CapBranchRebased, CapBranchResolving, CapCISources, CapPRCheckSource, CapBranchCIRerun, CapIntegrationDetect, CapAutopilotNoteCI, CapIntegrationTeam, CapPRCheckRerun, CapServerHeap, CapBranchPreviews, CapAutopilotReview, CapRuns, CapToken, CapAgentSwitch, CapAgentSwitchLimit, CapPaneEnded, CapProjectRemoveClose, CapArtifactList, CapAgentACPAdd,
+	"agent.install.v1", "fs.v1", "shell.omz.v1", "agent.setup.v1", "worktree.files.v1", "session.v1", "agent.limits.v1", "server.reload.v1", "session.delete.v1", "session.search.v1", "session.share.v1", "agent.broadcast.v1", "agent.broadcast.shells.v1", "pane.redraw.v1", "fs.upload.v1", "branch.harvest.v1", "worktree.cleanup.v1", "branch.hunks.v1", "project.resolve.v1", CapSessionHandoff, CapWorktreeWatch, CapPaneSearch, CapPaneMonitor, CapWorktreeMove, CapProjectBundle, CapFSFiles, CapFSRead, CapFSTransfer, CapFSSSH, CapPaneSSH, CapBranchRebase, CapAgentSync, CapAgentSyncUser, CapAgentLibrary, CapLibraryKeychain, CapLibraryPlain, CapCloudAgent, CapAgentPrompt, CapTaskName, CapPaneScope, CapScopeRemote, CapAgentSkill, CapAgentSkillPick, CapLibraryFetch, CapBranchGit, CapAgentTiers, CapWorktreeSetup, CapBranchCILog, CapAgentReply, CapSchedule, CapIssues, CapPermissionRules, CapTaskAfter, CapReviewComments, CapSessionStar, CapView, CapPRMerge, CapAutopilot, CapFrameCursor, CapPaneSizeLatest, CapFSFind, CapProjectLog, CapPaneRaw, CapPaneListening, CapUsageHistory, CapCommitShow, CapPRReview, CapReviewSendTo, CapBranchStage, CapReviewThread, CapFSWrite, CapProjectGroups, CapGroupTask, CapGroupTaskMerge, CapFSSearch, CapFSReplace, CapFSOps, CapFSLines, CapAgentChat, CapProjectGitInit, CapAccounts, CapAccountFailoverAgent, CapAccountKeys, CapUsageAccounts, CapAgentMove, CapAgentBackground, CapSystemStats, CapTickets, CapAgentInterrupt, CapAgentAttach, CapAutopilotIntake, CapTicketCheck, CapTicketOverview, CapAutopilotTriage, CapBranchPrune, CapBranchPruneMerged, CapPaneTeam, CapWorktreeOperation, CapCIStats, CapCIRerun, CapAutopilotActivity, CapBranchRebased, CapBranchResolving, CapCISources, CapPRCheckSource, CapBranchCIRerun, CapIntegrationDetect, CapAutopilotNoteCI, CapIntegrationTeam, CapPRCheckRerun, CapServerHeap, CapBranchPreviews, CapAutopilotReview, CapRuns, CapToken, CapAgentSwitch, CapAgentSwitchLimit, CapPaneEnded, CapProjectRemoveClose, CapArtifactList, CapAgentACPAdd, CapPaneRawResync, CapPaneRawScreenFirst, CapMail, CapChat, CapChatAsk, CapChatSearch, CapChatTask, CapAgentPark,
 }
 
 // The tiers an agent can be in, as agent.list reports them. They are in
@@ -450,6 +450,28 @@ const CapPaneSizeLatest = "pane.size.latest.v1"
 // answers taken out, so the program is not answered twice.
 const CapPaneRaw = "pane.raw.v1"
 
+// CapPaneRawResync is pane.raw.resync: a raw client asks for a fresh
+// replay, in order on its stream (EventPaneOutput with Reset), after it
+// drew output while its terminal was not the pane's size — the window
+// had not yet followed a resize — so what it shows is reflowed wrong and
+// would stay so.
+const CapPaneRawResync = "pane.raw.resync.v1"
+
+// CapPaneRawScreenFirst is pane.raw with ScreenFirst: the reply carries the
+// screen alone — a screenful, however long the history — and the full
+// replay follows as the first EventPaneOutput, with Reset, before any
+// output. A view draws what is on screen at once and its history a moment
+// later, rather than waiting for all of it (Rex attaches the same way):
+// ten thousand lines are a megabyte, and over ssh that is the wait.
+const CapPaneRawScreenFirst = "pane.raw.screenfirst.v1"
+
+// PaneRawParams asks for a pane's raw output (pane.raw). Older clients
+// send a PaneRef, the same id with nothing else.
+type PaneRawParams struct {
+	ID          string `json:"id"`
+	ScreenFirst bool   `json:"screen_first,omitempty"`
+}
+
 // CapPaneListening is PaneInfo.Listening: the TCP ports the pane's
 // programs listen on, looked for every few seconds.
 const CapPaneListening = "pane.listening.v1"
@@ -550,6 +572,9 @@ const (
 	// (pane.raw.v1): the result is the replay, then EventPaneOutput
 	// follows until pane.unsubscribe.
 	MethodPaneRaw = "pane.raw"
+	// MethodPaneRawResync asks for a fresh replay on this connection's raw
+	// stream of the pane (pane.raw.resync.v1).
+	MethodPaneRawResync = "pane.raw.resync"
 	// MethodUsageHistory answers a UsageHistory (usage.history.v1).
 	MethodUsageHistory = "usage.history"
 	MethodAgentReport  = "agent.report"
@@ -835,6 +860,9 @@ const (
 	// ErrAgentBlocked is a message refused because the agent is waiting
 	// on a question: typed in, its Enter could answer the question.
 	ErrAgentBlocked = "agent_blocked"
+	// ErrQueueFull is a chat message refused because the chat's queue
+	// holds [chat] queue_max already: nothing was sent or queued.
+	ErrQueueFull = "queue_full"
 	// ErrOutOfScope is a change an agent asked for, from inside its pane,
 	// to a pane or project that isn't its own.
 	ErrOutOfScope = "out_of_scope"
@@ -942,6 +970,13 @@ type PaneInfo struct {
 	// SwitchedFrom is the agent and session its conversation was switched
 	// from, so a client can offer to switch it back (CapAgentSwitch).
 	SwitchedFrom *SwitchOrigin `json:"switched_from,omitempty"`
+	// ChatRace names the chat answering the same question as this one
+	// (CapChatAsk).
+	ChatRace *ChatRace `json:"chat_race,omitempty"`
+	// Parked is set while the pane's agent is parked (CapAgentPark): its
+	// program ended to give its memory back, its conversation kept to
+	// resume in this same pane. Agent still names it, as idle.
+	Parked *ParkedAgent `json:"parked,omitempty"`
 	// Team is the team the pane was put in by hand (CapPaneTeam), "-" for
 	// kept out of every team; "" leaves it to config.toml's [[teams]]
 	// rules (config.TeamFor), which clients apply.
@@ -976,6 +1011,9 @@ type PaneInfo struct {
 	// An agent's own ports are left out (Claude Code keeps one for
 	// itself), though not those of what it starts.
 	Listening []int `json:"listening,omitempty"`
+	// Chat says the pane is a Chat session (CapChat): its program is
+	// `conch chat`, and chat.subscribe draws it.
+	Chat bool `json:"chat,omitempty"`
 }
 
 // PaneMonitor asks to be told about a pane's output, as tmux's
@@ -1131,6 +1169,11 @@ type WorktreeInfo struct {
 	// Port is the first of the PortBlock ports given to this checkout, as
 	// CONCH_PORT in every pane started in it; 0 until one has been.
 	Port int `json:"port,omitempty"`
+	// Saved is the bytes this checkout shares with the main one through
+	// copy-on-write clones, as it was made: its tracked files and each
+	// local folder cloned whole. 0 for the main checkout, where nothing
+	// clones, and from older servers.
+	Saved int64 `json:"saved,omitempty"`
 	// Overlaps are the other checkouts of the project that have touched
 	// files this one has too: two agents heading for the same merge
 	// conflict. Conflicts are the files merging this branch into the base
@@ -2219,6 +2262,10 @@ type BranchCILog struct {
 	Source  string `json:"source,omitempty"`
 	Service string `json:"service,omitempty"`
 	Job     string `json:"job,omitempty"`
+	// Prompt is the message for an agent to fix it (CIFailurePrompt), as
+	// conch branch fix-ci sends it, so a client hands that over rather
+	// than writing its own. Absent from older servers.
+	Prompt string `json:"prompt,omitempty"`
 }
 
 // IntegrationDetectParams names the project.
@@ -2694,6 +2741,10 @@ type TaskCreateParams struct {
 	// and comments become the prompt as an issue's do, and its key starts
 	// the branch's name.
 	Ticket string `json:"ticket,omitempty"`
+	// Chat starts it as a Chat session (CapChatTask), its prompt the
+	// chat's first message, on ChatModel ("" is the agent's own).
+	Chat      bool   `json:"chat,omitempty"`
+	ChatModel string `json:"chat_model,omitempty"`
 }
 
 // PermissionAsk is an agent asking to use a tool, as its hook saw it:
@@ -3283,6 +3334,14 @@ type AgentAvailability struct {
 	// changed and removed with agent.acp.add and agent.acp.remove.
 	ACP       *AgentACPSpec `json:"acp,omitempty"`
 	Removable bool          `json:"removable,omitempty"`
+	// Chat is the protocol a Chat session of this agent is spoken to in
+	// (CapChat): "claude", "codex" or "acp"; empty where it has none,
+	// and NoChat then says why.
+	Chat   string `json:"chat,omitempty"`
+	NoChat string `json:"no_chat,omitempty"`
+	// OpensAs is how a new session of it opens on this machine:
+	// "terminal" or "chat" ([agents.NAME] opens_as).
+	OpensAs string `json:"opens_as,omitempty"`
 }
 
 // ProtocolACP is AgentAvailability.Protocol for an agent run over the
@@ -4026,6 +4085,23 @@ type PaneCreateParams struct {
 	// ssh with that pane's options and a terminal (pane.ssh.v1). Cwd is
 	// where ssh runs here; "" is that pane's folder.
 	SSH string `json:"ssh,omitempty"`
+	// Chat starts Agent as a Chat session (CapChat): `conch chat` in the
+	// pane, speaking the agent's own protocol, rather than its terminal
+	// interface. Refused for an agent with no protocol conch speaks.
+	Chat bool `json:"chat,omitempty"`
+	// ChatResume continues that conversation as a Chat session — Claude
+	// Code's session, Codex's thread, an ACP agent's session/load — and
+	// ChatPermission is what it starts with ("" is [chat] permission).
+	ChatResume     string `json:"chat_resume,omitempty"`
+	ChatPermission string `json:"chat_permission,omitempty"`
+	// ChatModel is the model a Chat session starts on: a switch back
+	// giving it the one it ran on before.
+	ChatModel string `json:"chat_model,omitempty"`
+	// ChatFork forks ChatResume rather than continuing it: a new
+	// conversation from it, through ChatForkAt (the agent's own name for
+	// a turn; "" is all of it).
+	ChatFork   bool   `json:"chat_fork,omitempty"`
+	ChatForkAt string `json:"chat_fork_at,omitempty"`
 }
 
 // ShellThemes describes the prompt themes available on a machine.

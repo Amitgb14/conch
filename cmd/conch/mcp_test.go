@@ -185,7 +185,8 @@ func TestA4MCPToolList(t *testing.T) {
 		}
 	}
 	want := []string{"list", "read", "start", "prompt", "wait", "task", "rename", "view", "show", "switch",
-		"run_create", "run_add", "run_status", "run_start", "run_wait", "run_answer", "run_report", "run_ask"}
+		"run_create", "run_add", "run_status", "run_start", "run_wait", "run_answer", "run_report", "run_ask",
+		"mail_send", "mail_reply", "mail_inbox", "mail_wait"}
 	if strings.Join(names, ",") != strings.Join(want, ",") {
 		t.Errorf("tools %v, want %v", names, want)
 	}

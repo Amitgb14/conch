@@ -71,11 +71,21 @@ type reloadPane struct {
 	// SwitchedFrom is where its conversation was switched from, and
 	// Switch a switch of it still waiting (switch.go); absent from older
 	// state files.
-	SwitchedFrom *proto.SwitchOrigin      `json:"switched_from,omitempty"`
-	Switch       *proto.AgentSwitchParams `json:"switch,omitempty"`
+	SwitchedFrom *proto.SwitchOrigin `json:"switched_from,omitempty"`
+	// ChatRace is the chat answering the same question (chat.ask).
+	ChatRace *proto.ChatRace `json:"chat_race,omitempty"`
+	// AgentArgs are the flags its agent was started with.
+	AgentArgs string                   `json:"agent_args,omitempty"`
+	Switch    *proto.AgentSwitchParams `json:"switch,omitempty"`
 	// Continue is a "continue" still owed to its agent after a switch or a
 	// move (continueLater); absent from older state files.
 	Continue bool `json:"continue,omitempty"`
+	// Parked is the agent a parked pane will resume (park.go); absent
+	// from older state files, which parked nothing.
+	Parked *proto.ParkedAgent `json:"parked,omitempty"`
+	// Created is when a parked or woken pane was first made (entry
+	// created); absent from older state files and for any other pane.
+	Created time.Time `json:"created,omitempty"`
 }
 
 // reloadBinary resolves and checks the program to reload into: it must run
@@ -112,6 +122,7 @@ func reloadBinary(path string) (string, *proto.Error) {
 // reload hands everything over to bin. It only returns if the exec failed,
 // after resuming the panes.
 func (s *Server) reload(bin string) {
+	s.dropSpares()
 	s.mu.Lock()
 	defer s.mu.Unlock() // held until exec: no panes come or go meanwhile
 
@@ -167,7 +178,11 @@ func (s *Server) reload(bin string) {
 		rp.MovedFrom = e.movedFrom
 		rp.SwitchedFrom = e.switchedFrom
 		rp.Continue = e.continuing
+		rp.ChatRace = e.chatRace
+		rp.AgentArgs = e.agentArgs
 		rp.Team = e.team
+		rp.Parked = e.parked
+		rp.Created = e.created
 		rp.Subagents, rp.SubagentSession = e.subagents.list, e.subagents.session
 		e.mu.Unlock()
 		if e.transcript != nil {
@@ -252,10 +267,14 @@ func (s *Server) adopt(st *reloadState) {
 		e.movedFrom = rp.MovedFrom
 		e.switchedFrom = rp.SwitchedFrom
 		e.continuing = rp.Continue
+		e.chatRace = rp.ChatRace
+		e.agentArgs = rp.AgentArgs
 		if rp.Switch != nil {
 			s.switcher.restore(*rp.Switch)
 		}
 		e.team = rp.Team
+		e.parked = rp.Parked
+		e.created = rp.Created
 		e.subagents = subagents{list: rp.Subagents, session: rp.SubagentSession}
 		if rp.Transcript != "" {
 			e.transcript = usage.NewTranscript(rp.Transcript)

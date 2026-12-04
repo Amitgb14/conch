@@ -178,7 +178,7 @@ func mcpTools() []mcpTool {
 			}),
 			run: mcpSwitch,
 		},
-	}, mcpRunTools()...)
+	}, append(mcpRunTools(), mcpMailTools()...)...)
 }
 
 // mcpSwitch switches a pane's conversation to another agent.

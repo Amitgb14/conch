@@ -30,9 +30,22 @@ type agentRun struct {
 	// Team is the team it was put in by hand (pane.team). A reload carries
 	// it in the reload state; a crash carries only this log, and resumed
 	// agents came back in no team at all — every hand-made team gone.
-	Team    string    `json:"team,omitempty"`
-	Started time.Time `json:"started"`
-	Seen    time.Time `json:"seen"`
+	Team string `json:"team,omitempty"`
+	// Parked is an agent parked when the log was written (park.go): after
+	// a crash or a reboot it comes back parked, not running.
+	Parked bool `json:"parked,omitempty"`
+	// State is the agent's last (proto.AgentIdle, AgentWorking, …): after
+	// a crash an idle agent comes back parked rather than running. Empty
+	// in a log written before it was kept, which brings it back running.
+	State string `json:"state,omitempty"`
+	// Chat is a Chat session (its program conch chat), and Permission the
+	// mode its host last reported — set from the chat's pill — so that a
+	// crash or a reboot brings it back a chat, in that mode. Older logs
+	// have neither, and bring every agent back in a terminal.
+	Chat       bool      `json:"chat,omitempty"`
+	Permission string    `json:"permission,omitempty"`
+	Started    time.Time `json:"started"`
+	Seen       time.Time `json:"seen"`
 }
 
 // runLog remembers the agents running in panes, on disk, so that after the
@@ -56,6 +69,9 @@ type runLog struct {
 	// resuming is the ended records a resume is under way for, so a
 	// second client asking at the same moment does not start it twice.
 	resuming map[string]bool
+	// modes are each chat's mode as its host last said it, by pane: a host
+	// attaches before its pane may have been noted.
+	modes map[string]string
 }
 
 type runLogFile struct {
@@ -82,13 +98,8 @@ func loadRunLog(configDir string, keepActive bool) *runLog {
 // running reads the live server's log too, and must leave it as it was.
 func readRunLog(configDir string, keepActive bool) *runLog {
 	l := &runLog{path: filepath.Join(configDir, "agent-runs.json"), active: map[string]agentRun{}}
-	b, err := os.ReadFile(l.path)
-	if err != nil {
-		return l
-	}
-	var f runLogFile
-	if err := json.Unmarshal(b, &f); err != nil {
-		log.Printf("agent runs: %v", err) // and never overwritten
+	f, ok := readRunLogFile(l.path)
+	if !ok {
 		return l
 	}
 	l.unsettled = true
@@ -124,6 +135,37 @@ func readRunLog(configDir string, keepActive bool) *runLog {
 	return l
 }
 
+// readRunLogFile reads the log, or the copy saved before it when the log
+// itself is missing or unreadable. A machine that crashes can lose a file
+// written just before — a kernel panic left this one empty, and with it
+// every agent and team the server had been running — so each save keeps
+// the last one beside it (saveLocked), and an unreadable log is set aside
+// rather than overwritten by the next save, so what it held can be looked
+// at.
+func readRunLogFile(path string) (runLogFile, bool) {
+	var f runLogFile
+	b, err := os.ReadFile(path)
+	if err == nil {
+		if err = json.Unmarshal(b, &f); err == nil {
+			return f, true
+		}
+		aside := path + ".corrupt-" + time.Now().Format("20060102-150405")
+		log.Printf("agent runs: %v (kept as %s)", err, filepath.Base(aside))
+		_ = os.Rename(path, aside)
+	}
+	b, berr := os.ReadFile(path + ".bak")
+	if berr != nil {
+		return f, false
+	}
+	f = runLogFile{}
+	if err := json.Unmarshal(b, &f); err != nil {
+		log.Printf("agent runs: the saved copy too: %v", err)
+		return runLogFile{}, false
+	}
+	log.Printf("agent runs: read the copy saved before the last write")
+	return f, true
+}
+
 // settle writes the log read as this server has it, once: the previous
 // server's active runs moved to interrupted, and its stop forgotten.
 func (l *runLog) settle() {
@@ -154,11 +196,45 @@ func (l *runLog) saveLocked() {
 		f.Interrupted = []agentRun{}
 	}
 	b, _ := json.MarshalIndent(f, "", "  ")
-	tmp := l.path + ".tmp"
-	if err := os.WriteFile(tmp, append(b, '\n'), 0o600); err != nil {
-		return
+	_ = writeDurable(l.path, append(b, '\n'))
+}
+
+// writeDurable replaces path with data so that a crash at any moment
+// leaves either the old file or the new one to read, never an empty one:
+// the data reaches the disk (Sync, a full flush on macOS) before the rename
+// makes it the file, and the file it replaces is kept as path.bak until
+// then. A rename alone is not enough — after a kernel panic the rename can
+// be on disk and the data it named not, which emptied the run log once.
+func writeDurable(path string, data []byte) error {
+	tmp := path + ".tmp"
+	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
 	}
-	_ = os.Rename(tmp, l.path)
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	// Linking rather than renaming keeps path in place throughout; where
+	// links are refused the old file is simply not kept.
+	os.Remove(path + ".bak")
+	_ = os.Link(path, path+".bak")
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	if d, err := os.Open(filepath.Dir(path)); err == nil {
+		_ = d.Sync()
+		d.Close()
+	}
+	return nil
 }
 
 // note records what a pane runs; it writes only when something changed, or
@@ -182,15 +258,43 @@ func (l *runLog) note(info proto.PaneInfo, dir string, created time.Time) {
 		}
 		return
 	}
-	next := agentRun{Pane: info.ID, Agent: info.Agent.Name, Dir: dir, Session: info.Agent.SessionID, Account: info.Account, Name: info.Name, Team: info.Team, Started: created, Seen: time.Now()}
+	next := agentRun{Pane: info.ID, Agent: info.Agent.Name, Dir: dir, Session: info.Agent.SessionID, Account: info.Account, Name: info.Name, Team: info.Team, Parked: info.Parked != nil, State: info.Agent.State, Chat: info.Chat, Started: created, Seen: time.Now()}
 	if next.Session == "" && cur.Agent == next.Agent {
 		next.Session = cur.Session
 	}
-	if had && cur.Agent == next.Agent && cur.Session == next.Session && cur.Dir == next.Dir && cur.Account == next.Account && cur.Name == next.Name && cur.Team == next.Team && time.Since(cur.Seen) < time.Minute {
+	if next.Chat {
+		// Kept through a reload until the host attaches again and says it.
+		if m, ok := l.modes[info.ID]; ok {
+			next.Permission = m
+		} else if had && cur.Chat {
+			next.Permission = cur.Permission
+		}
+	}
+	if had && cur.Agent == next.Agent && cur.Session == next.Session && cur.Dir == next.Dir && cur.Account == next.Account && cur.Name == next.Name && cur.Team == next.Team && cur.Parked == next.Parked && cur.State == next.State && cur.Chat == next.Chat && cur.Permission == next.Permission && time.Since(cur.Seen) < time.Minute {
 		return
 	}
 	l.active[info.ID] = next
 	l.saveLocked()
+}
+
+// chatMode notes the mode pane's chat host reports, written at once when
+// it changes: a crash a moment after Full access was chosen must not bring
+// the chat back on Ask.
+func (l *runLog) chatMode(pane, perm string) {
+	if perm == "" {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.modes == nil {
+		l.modes = map[string]string{}
+	}
+	l.modes[pane] = perm
+	if r, ok := l.active[pane]; ok && r.Chat && r.Permission != perm {
+		r.Permission = perm
+		l.active[pane] = r
+		l.saveLocked()
+	}
 }
 
 // forget drops a pane that was closed or whose agent exited on its own,
@@ -198,6 +302,7 @@ func (l *runLog) note(info proto.PaneInfo, dir string, created time.Time) {
 func (l *runLog) forget(pane string) (agentRun, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	delete(l.modes, pane)
 	r, ok := l.active[pane]
 	if ok {
 		delete(l.active, pane)

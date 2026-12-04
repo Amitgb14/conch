@@ -56,23 +56,31 @@ func Worktrees(ctx context.Context, root string) ([]Worktree, error) {
 // AddWorktree checks out branch at path, creating the branch from base when
 // it does not exist locally.
 func AddWorktree(ctx context.Context, root, path, branch, base string) error {
+	_, err := AddWorktreeCloned(ctx, root, path, branch, base)
+	return err
+}
+
+// AddWorktreeCloned is AddWorktree, saying what the new worktree was
+// given by clones of the main checkout's files.
+func AddWorktreeCloned(ctx context.Context, root, path, branch, base string) (Cloned, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return fmt.Errorf("gitx: create worktree parent: %w", err)
+		return Cloned{}, fmt.Errorf("gitx: create worktree parent: %w", err)
 	}
 	if err := seedUnborn(ctx, root, base); err != nil {
-		return err
+		return Cloned{}, err
 	}
-	var err error
 	if localBranchExists(ctx, root, branch) {
-		_, err = run(ctx, root, "worktree", "add", path, branch)
-	} else {
-		args := []string{"worktree", "add", "-b", branch, path}
-		if base != "" {
-			args = append(args, base)
-		}
-		_, err = run(ctx, root, args...)
+		return addCloned(ctx, root, path, branch, nil, branch)
 	}
-	return err
+	target := base
+	if target == "" {
+		target = "HEAD"
+	}
+	var ref []string
+	if base != "" {
+		ref = []string{base}
+	}
+	return addCloned(ctx, root, path, target, []string{"-b", branch}, ref...)
 }
 
 // seedUnborn gives base an empty first commit when the repository has no
@@ -164,7 +172,9 @@ func InitRepo(ctx context.Context, dir string) error {
 func UntrackedFiles(ctx context.Context, dir string, patterns []string, ignored bool) ([]string, error) {
 	var specs []string
 	for _, p := range patterns {
-		if p = strings.TrimSpace(p); p != "" {
+		// A folder is IgnoredFolders' to list, whole; as a pathspec it
+		// would list every file under it.
+		if p = strings.TrimSpace(p); p != "" && !strings.HasSuffix(p, "/") {
 			specs = append(specs, ":(glob)"+p)
 		}
 	}
@@ -207,6 +217,6 @@ func CheckoutDetached(ctx context.Context, root, path, ref string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return fmt.Errorf("gitx: create worktree parent: %w", err)
 	}
-	_, err := run(ctx, root, "worktree", "add", "--detach", "--force", path, ref)
+	_, err := addCloned(ctx, root, path, ref, []string{"--detach", "--force"}, ref)
 	return err
 }

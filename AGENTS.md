@@ -42,6 +42,7 @@ Apache-2.0 · Default branch: `master`.
 | `internal/relay` | How a phone reaches conch web without Tailscale: `conch relay` (`relay.go`, the server — rooms keyed by a hash of a secret only the gateway holds, a phone's WebSocket spliced to one the gateway opens for it, nothing stored), the gateway's link out to it (`link.go`), and the tunnel inside (`tunnel.go`): a Noise NK session (`Noise_NK_25519_AESGCM_SHA256`, flynn/noise) keyed by the gateway's key, which the pairing QR code carries in its fragment past the relay; the phone's calls and its socket carried as length-prefixed JSON frames and served by the gateway's own handler through an in-memory listener, the gateway's direction deflated before it is encrypted. The phone's end is `internal/phone/ui/tunnel.mjs` in WebCrypto, run against this Go end by `TestTunnelJSAgainstGo`; `phone.go` is the same end in Go, for tests. A test taps the relay's bytes and fails if any plaintext is among them. **The relay is trusted all the same**: it serves the phone's app — the code that makes the session and keeps the device's token in `localStorage` — so it could serve one that reads everything; the docs say to run one of your own, and nothing here may claim more. A device paired through the tunnel is marked (`Device.Relay`, from `relay.Through`, which only the in-memory connection can set) so `conch web relay reset` revokes it with the key |
 | `internal/preview` | The phones a mobile app is tried on, on this computer: iOS simulators through `xcrun simctl`, Android emulators and phones through `adb` and `emulator` (found in the SDK where Android Studio puts it, not only on `PATH`), and AXe (else `idb`) for touching an iOS simulator, which simctl cannot — in points, the screenshot's pixels divided by the device type's `mainScreenScale`. Xcode is found in `/Applications` when `xcode-select` points at the Command Line Tools (`DEVELOPER_DIR` is set for every tool, AXe included, which asks `xcode-select -p` itself); `[preview]` in config.toml names it otherwise. Lists, boots, screenshots, taps, types, presses home or back, and says what kind of mobile app a folder is. `conch preview` (`cmd/conch/preview.go`) is the command over it, asking no server; Conch.app's **Mobile Preview** tab (`MobilePreviewView.swift`, the testable part in `ConchKit/MobilePreview.swift`) runs that command a few times a second while on screen, and an agent looks at its own work with `conch preview shot`. Tests answer from a table of command lines and never reach a real simulator |
 | `internal/procs` | What processes on this computer use: `ps -A -o pid=,ppid=,rss=,time=,comm=` parsed and added up by process tree (a pane is its program and everything it started), and the whole machine's memory and CPU (`/proc` on Linux, `sysctl` and `vm_stat` on macOS, no cgo). The TUI's resource monitor (`internal/tui/resources.go`) and the phone's `GET /api/resources` (`internal/phone/resources.go`, this computer only, sampled only when asked) both count with it |
+| `internal/latency` | When typing and its echo pass each step between Conch.app's terminal and a pane's program, for the app's **Window → Typing Latency** (`macos/Sources/ConchApp/TypingLatencyWindow.swift`, the figures in `ConchKit/TypingLatency.swift`): JSON lines appended to the file `CONCH_LATENCY_TRACE` names — by `conch attach -raw` when it is in attach's environment, and by a pane created with it in its `Env` (pane.write, pane.read, pane.raw, pane.typed). Off otherwise, and only ever to a file ending `.latency.jsonl`, since a pane's Env is anybody's to fill |
 | `internal/fleet` | A client per machine — this computer and every enabled machine in the catalog — reached in the background so nothing waits on ssh, a machine that cannot be reached carrying why, and panes named `machine:pane` outside their machine. The phone gateway uses it |
 | `internal/adapter` | How to launch each agent: commands, settings/hooks, resume and prompt arguments |
 | `internal/acp` | The Agent Client Protocol's client: JSON-RPC over an agent's stdio (`rpc.go`, one message a line, a line past 32 MB dropped and the connection kept), the session calls and the client's half — `fs/*` and `terminal/*` kept inside the folder the agent started in (`fsterm.go`) — and `Run`, what `conch acp` draws in an ACP agent's pane (`ui.go`): a scrolling transcript with a prompt line or permission menu at the bottom, the agent's state reported over OSC 7501 from the protocol, a permission drawn as a numbered menu with ❯ so `internal/phone` reads it. `Main` is `conch acp` itself, in this package so the server's test binary can stand in for conch in a pane. Tested against `internal/tools/acpfake`, a fake agent |
@@ -217,6 +218,13 @@ helpers in `cmd/conch` and `internal/remote`.
   can arrive before attach is reading, so the app says it again until the
   pane takes it. Anything new added to the stream has to answer: who else
   answers this?
+  A replay for a new size is held half a second for the window to
+  follow, then drawn anyway — and a window that was not laid out then (a
+  tab not on screen) shows it reflowed at the wrong width, which Ghostty
+  keeps when it does get there. So attach notes anything it drew while
+  its terminal was not the pane's size and, once it is, asks for the
+  screen again (`pane.raw.resync`, sent in order on the stream).
+  `CONCH_RAW_LOG=FILE` makes attach write down each size it drew at.
 - **Hot reload.** The server `syscall.Exec`s itself; PTY and listener fds
   survive via `KeepOnExec`, and pane state passes through a reload-state file
   (`CONCH_RELOAD_STATE`). Anything added to a pane or server entry that must
@@ -451,6 +459,12 @@ helpers in `cmd/conch` and `internal/remote`.
   takes that of the client the person last typed into — tmux's
   `window-size latest`. Until anyone types, the last resize wins as
   before. A resize from the other client is not an error; it waits.
+  Only a client that has asked for a size takes the pane by typing: an
+  agent's `conch agent prompt`, `conch send` or the MCP tools type into
+  panes they never show, and taking the size for them flipped a pane
+  between the window's size and the one it was made at every time an
+  agent was messaged — garbled screens. Every size decision
+  is logged (who asked, who holds it), since it is otherwise invisible.
 - **A frame is also how a client learns who holds the mouse.** A program
   asking for mouse reports, or giving them back, moves no cell, so nothing
   in the output path sends a frame — and a client goes on deciding by the

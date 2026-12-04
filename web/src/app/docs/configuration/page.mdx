@@ -112,17 +112,41 @@ diff = "auto"    # how a file's changes are read: auto (two columns where there 
 
 [shell]
 omz_theme = ""   # Oh My Zsh theme for zsh terminals, open ones too; "" keeps .zshrc's
+warm = false     # true keeps a terminal started where the last one opened, so the next one there opens at once
 
 [agents]
 default = ""  # what c and t start: claude, codex, gemini, opencode…; "" (the default) is Claude Code, or on a machine without it an agent that machine has
 permission_mode = "on"  # [[permissions]] rules: on, dry-run (record only) or off
 unrestricted_launch = false  # true lets an agent driving conch start panes with any command, env and flags, and type into shells
 no_auto_resume = false       # true leaves agents interrupted by a reboot or crash in Sessions instead of resuming them
+after_restart = ""           # "" brings each back as it was (idle ones parked, working ones running); "idle" parks them all
 no_move_at_limit = false     # true keeps a Claude Code agent on its account at its limit rather than moving it; switch_at_limit still applies when no account has room
 move_at_line = false         # true moves an agent past its account's failover line when its turn ends
 switch_at_limit = ""         # out of plan on every account: "" offers another agent on a card, "codex" switches to it unasked, "wait" offers nothing
+park = false                 # true parks an agent idle for park_after minutes: its program ends to save memory, its pane stays and resumes it when opened or sent anything
+park_after = 30              # idle minutes before an agent is parked, when park is on
+hide_branch = false          # true leaves the branch off each agent's row in the sidebar (TUI and Conch.app), for long branch names; its state shows there instead
+warm = []                    # agents to keep one spare of, started where the last one opened: ["claude"]
 # claude_idle_compaction = false  # Claude panes conch starts don't compact while idle; unset is Claude's default, ~/.claude/settings.json is untouched
 # antigravity_api_key_env = "GEMINI_API_KEY"  # Antigravity CLI uses the Gemini API key in this variable, not your Google sign-in
+
+[chat]  # Agent Chat in Conch.app (Settings → Agents › Chat)
+style = "geist"        # what a chat is set in: geist, plex (IBM Plex) or inter (Inter + JetBrains Mono)
+text_size = "default"  # small, default or large: answers at 14, 15 or 17 points
+width = "readable"     # readable (a 720-point column) or wide (the whole pane)
+thinking = "folded"    # folded or shown: the agent's reasoning
+permission = "ask"     # what a new Chat session may do unasked: ask, accept_edits, auto, plan or full
+# full_agents = ["claude"]  # full only for these agents; the rest start on ask. A chat an agent starts gets ask
+follow_up = "queue"    # ⏎ while the agent works: queue (for when the turn ends) or steer; ⌘⏎ does the other
+no_checkpoints = false # true stops saving the worktree before each turn (Restore files, Edit and Fork from here)
+queue_max = 10         # messages a chat holds while its agent works; one more is refused until there is room
+
+[chat.models]  # the model a new chat of each agent starts on; unnamed agents use their own default
+# claude = "claude-haiku-5-5"
+
+[agents.opens_as]  # how a new session of each agent opens in Conch.app: "chat" or "terminal" (the default)
+# claude = "chat"
+# codex = "chat"
 
 [brain]
 provider = "claude"  # claude, anthropic or openai
@@ -183,7 +207,7 @@ api_key_env = "LINEAR_API_KEY"  # the variable holding a personal API key
 team = ""              # the team whose tickets are listed: "ENG"; "" every team
 
 [trackers.jira]
-url = ""               # your Jira Cloud site: "https://acme.atlassian.net"
+url = ""               # your Jira Cloud site: "https://acme.atlassian.net" (a link from your browser works too)
 email = ""             # your Atlassian account's email
 api_token_env = "JIRA_API_TOKEN"
 project = ""           # the project whose tickets are listed: "PROJ"
@@ -266,6 +290,18 @@ Slack, Discord and ntfy also come as [notify integrations](/docs/integrations#no
 
 `antigravity_api_key_env = "NAME"` starts Antigravity CLI with the Gemini API key in the variable `NAME` instead of your Google sign-in. conch keeps no key: it starts `agy` with `GEMINI_API_KEY="$NAME"`, which your login shell fills in from your profile, and with `--settings '{"modelProvider":"gemini"}'`, which lasts for that launch and is never written to agy's `settings.json`. If `NAME` is empty when an agent starts, the pane says so and stops. It is **Antigravity CLI: variable holding a Gemini API key** under Agents in Settings.
 
+`park = true` parks an agent left idle for `park_after` minutes (30 unless set): its program ends, giving back the memory it held — often 150 to 300 MB — and its pane stays where it was, with the same ID, name, team and tab, showing its last screen. The tree marks it `◌ parked`, and Conch.app counts them at the top right, before "N to review". They are **Park idle agents** and **Park after (idle minutes)** under Agents in Settings. Off unless set.
+
+It resumes its own conversation in the same pane when you open the pane, type in it or click it, or when anything is sent to it: `conch send`, another agent, the autopilot. What was sent while it woke is delivered once it is ready. A pane only passed over in the tree, open for under a second, stays parked.
+
+An agent waiting on a question, running background commands or subagents, listening on a port, or whose session conch has not seen is never parked. After a reboot or a crash a parked agent comes back parked. What lived only in the agent's process — scrollback past its last screen, a model or mode chosen inside it — is not carried over: it resumes as `--resume` would.
+
+#### Warm spares
+
+`warm = ["claude"]` under `[agents]`, and `warm = true` under `[shell]`, keep one of that kind already started, hidden, in the folder the last one was opened in. The next one you open there — from the tree, Conch.app, `conch new` — is that spare, so it is on screen at once rather than after the agent's own start-up or the shell reading its configuration; the next spare starts behind it. Opening one somewhere else moves the spare there. They are **Keep a spare started** under Agents and **Keep a spare terminal started** under Terminals in Settings. Off unless set.
+
+Only a plain start takes a spare. A task, a first message, a chat, another account, extra flags or variables start their own pane, since the spare was started without them. A spare is an idle agent: it holds its memory (often 150–300 MB) and spends nothing until it is given a message. It ends when the server stops, before a reload (one starts again after), and when its kind is taken out of `warm`.
+
 ### brain
 
 The model behind `:` and agent summaries. `[brain]` also takes `base_url`, `api_key_env`, `command` and `no_fast_path` (send every request to the model, even [those conch plans alone](/docs/brain#without-the-model)); see [Brain](/docs/brain#configuration).
@@ -289,6 +325,10 @@ boat.dev's machines come in named sizes (`small`, `default`, `large`); a size na
 The Settings screen rewrites `config.toml`, so comments in a hand-edited file are not preserved.
 
 </Callout>
+
+## Agent Chat
+
+`[chat]` and `[agents.opens_as]` set how Conch.app's [Agent Chat](/docs/agent-chat) starts a session: what it may do unasked, what ⏎ does while the agent works, whether a checkpoint is saved before each turn, and whether a new session of each agent opens as a chat or in its terminal. **Settings → Agents** changes the same keys.
 
 ## Themes of your own
 

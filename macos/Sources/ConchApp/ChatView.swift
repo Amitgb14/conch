@@ -2,6 +2,7 @@ import AppKit
 import ConchKit
 import ImageIO
 import SwiftUI
+import WebKit
 import UniformTypeIdentifiers
 
 /// An agent's conversation, read from what it saves (agent.chat), kept up
@@ -379,7 +380,9 @@ final class ChatModel: ObservableObject {
         picker = p
     }
 
-    enum PickerKey { case up, down, choose, close }
+    /// left, right and submit are Agent Chat's (a question's tabs, ⌘⏎),
+    /// passed on only while the composer is empty.
+    enum PickerKey { case up, down, choose, close, left, right, submit, editLast }
 
     /// A key while the picker is open; false when it is not, for the
     /// text to take.
@@ -392,6 +395,7 @@ final class ChatModel: ObservableObject {
         case .choose:
             guard p.items.indices.contains(p.selected) else { picker = nil; return true }
             choose(p.items[p.selected])
+        case .left, .right, .submit, .editLast: return false
         }
         return true
     }
@@ -547,14 +551,15 @@ struct ChatView: View {
                         WorkingRow(since: since, message: p?.agent?.message, agent: p?.agent?.name)
                     }
                     Color.clear.frame(height: 1).id("end")
-                        .onAppear { follow.set(true) }
-                        .onDisappear { follow.set(false) }
+                        .onAppear { follow.endShown() }
+                        .onDisappear { follow.endHidden() }
                 }
                 .padding(14)
+                .background(FollowsPersonScrolling(follow: follow))
             }
             .overlay(alignment: .bottom) {
                 if !blocks.isEmpty {
-                    LatestButton(follow: follow) { withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo("end", anchor: .bottom) } }
+                    LatestButton(follow: follow) { follow.jump(); withAnimation(.easeOut(duration: 0.15)) { proxy.scrollTo("end", anchor: .bottom) } }
                 }
             }
             // Followed while at the bottom; left alone while reading back.
@@ -1071,9 +1076,81 @@ func pngData(_ img: NSImage) -> Data? {
 }
 
 /// Whether a chat's end is on screen; changed only when it changes.
+/// Whether a chat follows its end (ConchKit.ChatFollow): the end's marker
+/// says where it is, the person's own scrolling (FollowsPersonScrolling)
+/// is all that stops it.
 final class FollowState: ObservableObject {
     @Published private(set) var atBottom = true
-    func set(_ v: Bool) { if atBottom != v { atBottom = v } }
+    private var f = ChatFollow()
+
+    func endShown() { apply { $0.endShown() } }
+    func endHidden() { apply { $0.endHidden() } }
+    func personBegan() { apply { $0.personBegan() } }
+    func personEnded() { apply { $0.personEnded() } }
+    func jump() { apply { $0.jump() } }
+
+    private func apply(_ change: (inout ChatFollow) -> Void) {
+        change(&f)
+        if atBottom != f.following { atBottom = f.following }
+    }
+}
+
+/// Tells a FollowState when the person scrolls the chat it sits in: the
+/// scroll view's live scrolls (a trackpad, the scroller) and the wheel over
+/// it, never a scroll the chat makes itself.
+struct FollowsPersonScrolling: NSViewRepresentable {
+    let follow: FollowState
+
+    func makeNSView(context: Context) -> Probe { Probe(follow: follow) }
+    func updateNSView(_ v: Probe, context: Context) { v.follow = follow }
+
+    final class Probe: NSView {
+        var follow: FollowState
+        private var observers: [NSObjectProtocol] = []
+        private var wheel: Any?
+        private var wheelEnd: DispatchWorkItem?
+
+        init(follow: FollowState) {
+            self.follow = follow
+            super.init(frame: .zero)
+        }
+        required init?(coder: NSCoder) { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            stop()
+            guard window != nil, let sv = enclosingScrollView else { return }
+            let nc = NotificationCenter.default
+            observers.append(nc.addObserver(forName: NSScrollView.willStartLiveScrollNotification, object: sv, queue: .main) { [weak self] _ in
+                self?.follow.personBegan()
+            })
+            observers.append(nc.addObserver(forName: NSScrollView.didEndLiveScrollNotification, object: sv, queue: .main) { [weak self] _ in
+                self?.follow.personEnded()
+            })
+            // A mouse's wheel is not a live scroll: each turn of it over
+            // this chat counts as the person scrolling, ended a moment after
+            // the last.
+            wheel = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self, weak sv] e in
+                guard let self, let sv, e.window === sv.window, e.phase.isEmpty, e.momentumPhase.isEmpty,
+                      sv.bounds.contains(sv.convert(e.locationInWindow, from: nil)) else { return e }
+                self.follow.personBegan()
+                self.wheelEnd?.cancel()
+                let end = DispatchWorkItem { [weak self] in self?.follow.personEnded() }
+                self.wheelEnd = end
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: end)
+                return e
+            }
+        }
+
+        private func stop() {
+            observers.forEach(NotificationCenter.default.removeObserver)
+            observers = []
+            if let wheel { NSEvent.removeMonitor(wheel) }
+            wheel = nil
+        }
+
+        deinit { stop() }
+    }
 }
 
 /// "↓ Latest", over a chat scrolled back from its end.
@@ -1223,6 +1300,13 @@ struct ToolCard: View {
 struct MarkdownView: View {
     @Environment(\.conchTheme) private var look
     let text: String
+    /// In an Agent Chat its text is the chat's body, larger than the
+    /// window's (chatFontSize); in the workbench's chat it is the window's.
+    var chat = false
+
+    func f(size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
+        chat ? .chat(size: size, weight: weight, design: design) : .ui(size: size, weight: weight, design: design)
+    }
 
     var body: some View {
         let _ = look
@@ -1233,48 +1317,61 @@ struct MarkdownView: View {
     }
 
     func inline(_ s: String) -> AttributedString {
-        (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
+        var a = (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)
+        guard chat else { return a }
+        // Code inside a sentence in the chat's mono on its own ground, so a
+        // name in an answer is never read as a word of it (board 18).
+        for run in a.runs where run.inlinePresentationIntent?.contains(.code) == true {
+            a[run.range].font = .chatCode(size: ChatType.code)
+            a[run.range].foregroundColor = Theme.spot
+            a[run.range].backgroundColor = Theme.raise
+        }
+        return a
     }
+
+    /// Prose in a chat at 1.65 lines, as board 18 sets it; the window's
+    /// own text keeps its spacing.
+    var leading: CGFloat { chat ? CGFloat(ChatType.spacing(size: ChatType.body, lineHeight: 1.65)) : 0 }
 
     @ViewBuilder
     func block(_ b: MDBlock) -> some View {
         switch b {
         case .heading(let level, let s):
-            Text(inline(s)).font(.ui(size: level <= 1 ? 17 : level == 2 ? 15 : 13.5, weight: .semibold))
+            Text(inline(s)).font(f(size: level <= 1 ? 17 : level == 2 ? 15 : 13.5, weight: .semibold))
                 .foregroundStyle(Theme.text).padding(.top, 4)
         case .paragraph(let s):
-            Text(inline(s)).font(.ui(size: 13)).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
+            Text(inline(s)).font(f(size: 13)).foregroundStyle(Theme.text).lineSpacing(leading).fixedSize(horizontal: false, vertical: true)
         case .list(let items):
             VStack(alignment: .leading, spacing: 3) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, it in
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(it.marker).font(.ui(size: 13)).foregroundStyle(Theme.muted)
+                        Text(it.marker).font(f(size: 13)).foregroundStyle(Theme.muted)
                             .frame(minWidth: 14, alignment: .trailing)
-                        Text(inline(it.text)).font(.ui(size: 13)).foregroundStyle(Theme.text).fixedSize(horizontal: false, vertical: true)
+                        Text(inline(it.text)).font(f(size: 13)).foregroundStyle(Theme.text).lineSpacing(leading).fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(.leading, CGFloat(it.depth) * 16)
                 }
             }
         case .code(let lang, let s):
-            CodeBlock(language: lang, code: s)
+            CodeBlock(language: lang, code: s, chat: chat)
         case .quote(let s):
             HStack(alignment: .top, spacing: 8) {
                 Rectangle().fill(Theme.line2).frame(width: 3)
-                Text(inline(s)).font(.ui(size: 13)).foregroundStyle(Theme.text2).fixedSize(horizontal: false, vertical: true)
+                Text(inline(s)).font(f(size: 13)).foregroundStyle(Theme.text2).fixedSize(horizontal: false, vertical: true)
             }
         case .table(let head, let rows):
             ScrollView(.horizontal) {
                 Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 5) {
                     GridRow {
                         ForEach(Array(head.enumerated()), id: \.offset) { _, h in
-                            Text(inline(h)).font(.ui(size: 12, weight: .semibold)).foregroundStyle(Theme.text)
+                            Text(inline(h)).font(f(size: 12, weight: .semibold)).foregroundStyle(Theme.text)
                         }
                     }
                     Divider().gridCellUnsizedAxes(.horizontal)
                     ForEach(Array(rows.enumerated()), id: \.offset) { _, r in
                         GridRow {
                             ForEach(Array(r.enumerated()), id: \.offset) { _, c in
-                                Text(inline(c)).font(.ui(size: 12)).foregroundStyle(Theme.text2).fixedSize(horizontal: false, vertical: true)
+                                Text(inline(c)).font(f(size: 12)).foregroundStyle(Theme.text2).fixedSize(horizontal: false, vertical: true)
                             }
                         }
                     }
@@ -1295,13 +1392,44 @@ struct CodeBlock: View {
     @Environment(\.conchTheme) private var look
     let language: String
     let code: String
+    /// In an Agent Chat the code is the chat's body size (MarkdownView's
+    /// chat); its header stays the window's.
+    var chat = false
     @State private var copied = false
+    @State private var unfolded = false
+    /// A Mermaid block: drawn, or its code.
+    @State private var drawn = true
+    @State private var large = false
+    @Environment(\.colorScheme) private var scheme
+
+    /// The code coloured as the editor colours it, by the fence's language.
+    func coloured(_ s: String) -> AttributedString {
+        let lang = CodeLanguage(fence: language)
+        let ns = NSMutableAttributedString(string: s)
+        for (range, token) in highlight(s, lang) where NSMaxRange(range) <= ns.length {
+            let c: Color
+            switch token {
+            case .comment: c = Theme.muted
+            case .string: c = Theme.ok
+            case .number: c = Theme.warn
+            case .keyword: c = Theme.work
+            case .heading: c = Theme.accent
+            }
+            ns.addAttribute(.foregroundColor, value: NSColor(c), range: range)
+        }
+        return (try? AttributedString(ns, including: \.appKit)) ?? AttributedString(s)
+    }
 
     var body: some View {
         let _ = look
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 Text(language.isEmpty ? "code" : language).font(.ui(size: 10.5, design: .monospaced)).foregroundStyle(Theme.muted)
+                if chatIsDiagram(language) {
+                    Picker("", selection: $drawn) { Text("Diagram").tag(true); Text("Code").tag(false) }
+                        .pickerStyle(.segmented).labelsHidden().fixedSize().controlSize(.mini)
+                    if drawn { Button("Larger") { large = true }.buttonStyle(.link).font(.ui(size: 10.5)) }
+                }
                 Spacer()
                 Button {
                     NSPasteboard.general.clearContents()
@@ -1315,10 +1443,35 @@ struct CodeBlock: View {
             }
             .padding(.horizontal, 10).padding(.vertical, 4)
             Rectangle().fill(Theme.line).frame(height: 1)
+            if chatIsDiagram(language) && drawn {
+                DiagramBox(html: chatDiagramHTML(code, dark: scheme == .dark)).frame(height: 320)
+            } else {
+            let fold = codeFold(code)
             ScrollView(.horizontal) {
-                Text(code).font(.ui(size: 12, design: .monospaced)).foregroundStyle(Theme.text)
+                Text(coloured(unfolded ? code : fold.shown)).font(chat ? .chatCode(size: ChatType.code) : .ui(size: 12, design: .monospaced))
+                    .lineSpacing(chat ? CGFloat(ChatType.spacing(size: ChatType.code, lineHeight: 1.6)) : 0).foregroundStyle(Theme.text)
                     .textSelection(.enabled).padding(10)
             }
+            if fold.hidden > 0 {
+                Rectangle().fill(Theme.line).frame(height: 1)
+                Button(unfolded ? "Show Less" : "Show \(fold.hidden) More Line\(fold.hidden == 1 ? "" : "s")") { unfolded.toggle() }
+                    .buttonStyle(.plain).font(.ui(size: 11)).foregroundStyle(Theme.text2)
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+            }
+            }
+        }
+        .sheet(isPresented: $large) {
+            VStack(spacing: 0) {
+                HStack {
+                    Text("Diagram").font(.ui(size: 13)).foregroundStyle(Theme.text)
+                    Spacer()
+                    Button("Close") { large = false }.keyboardShortcut(.cancelAction)
+                }
+                .padding(12)
+                DiagramBox(html: chatDiagramHTML(code, dark: scheme == .dark))
+            }
+            .frame(minWidth: 900, idealWidth: 1100, minHeight: 600, idealHeight: 800)
+            .background(Theme.window).noFocusRings()
         }
         .background(RoundedRectangle(cornerRadius: Theme.style == .jetbrains ? 4 : 7).fill(Theme.well))
         .overlay(RoundedRectangle(cornerRadius: Theme.style == .jetbrains ? 4 : 7).stroke(Theme.line))
@@ -1428,6 +1581,9 @@ struct ChatInput: NSViewRepresentable {
     var onPicker: (ChatModel.PickerKey) -> Bool = { _ in false }
     var onPasteFiles: ([URL]) -> Void = { _ in }
     var onPasteImage: (Data) -> Void = { _ in }
+    /// Pasted text, before it goes in: true when it was taken some other
+    /// way (Agent Chat makes a long paste a file).
+    var onPasteText: (String) -> Bool = { _ in false }
     /// The text view, once made: for the @ button to put the keyboard in it.
     var onMake: (NSTextView) -> Void = { _ in }
 
@@ -1503,7 +1659,12 @@ struct ChatInput: NSViewRepresentable {
                 case #selector(NSResponder.moveDown(_:)): if parent.onPicker(.down) { return true }
                 case #selector(NSResponder.insertTab(_:)): if parent.onPicker(.choose) { return true }
                 case #selector(NSResponder.insertNewline(_:)):
+                    if NSEvent.modifierFlags.contains(.command), tv.string.isEmpty, parent.onPicker(.submit) { return true }
                     if !NSEvent.modifierFlags.contains(.shift), parent.onPicker(.choose) { return true }
+                case #selector(NSResponder.moveLeft(_:)): if tv.string.isEmpty, parent.onPicker(.left) { return true }
+                case #selector(NSResponder.moveRight(_:)): if tv.string.isEmpty, parent.onPicker(.right) { return true }
+                // ⌘↑ in an empty box: the last message, to edit.
+                case #selector(NSResponder.moveToBeginningOfDocument(_:)): if tv.string.isEmpty, parent.onPicker(.editLast) { return true }
                 default: break
                 }
             }
@@ -1534,6 +1695,7 @@ struct ChatInput: NSViewRepresentable {
                 parent.onPasteImage(png)
                 return true
             }
+            if let text = pb.string(forType: .string), parent.onPasteText(text) { return true }
             return false
         }
 
@@ -1560,4 +1722,17 @@ extension NSTextView {
         get { (value(forKey: "placeholderString") as? String) ?? "" }
         set { setValue(newValue, forKey: "placeholderString") }
     }
+}
+
+/// A diagram's page in a web view of its own, pinch to zoom.
+struct DiagramBox: NSViewRepresentable {
+    let html: String
+    func makeNSView(context: Context) -> WKWebView {
+        let w = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+        w.setValue(false, forKey: "drawsBackground")
+        w.allowsMagnification = true
+        w.loadHTMLString(html, baseURL: URL(string: "https://localhost/"))
+        return w
+    }
+    func updateNSView(_ w: WKWebView, context: Context) {}
 }

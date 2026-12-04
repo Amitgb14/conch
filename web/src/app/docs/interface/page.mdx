@@ -12,6 +12,8 @@ Each machine holds `Workspace` (projects) and `CLI` (agents and terminals outsid
 
 **How:** `a` adds a project, `c` starts an agent, `n` a terminal. `!` goes to the next waiting agent.
 
+**Worktrees** lists each checkout; green is the disk its [clones](/docs/tasks) saved.
+
 A plain folder's menu can **Make it a git repository**.
 
 <TuiShot id="project" title="A project" caption="A project's branches, agents and terminals." />
@@ -100,7 +102,7 @@ Every project has a **Files** row: a checkout with each file's git status and a 
 
 ### A machine's own files
 
-A remote machine and an `ssh` terminal get a **Files** row too, which copies files both ways.
+Remote machines and `ssh` terminals get a **Files** row that copies both ways.
 
 **How:** `f` on a remote machine or ssh terminal; `U` uploads, `D` downloads.
 
@@ -136,7 +138,7 @@ Alerts for a pane that is not an agent — a build, a test run, a log.
 
 ## Links an agent printed
 
-A login URL an agent wrapped inside its box, put back together and opened in this computer's browser.
+A login URL an agent wrapped, rejoined and opened in your browser.
 
 **How:** `ctrl+b u` opens and copies a link, rewrapped whole; or alt-click it.
 

@@ -11,6 +11,7 @@ import {
   keyFromEvent, withMods, tapModifier, usedModifier, TERMINAL_KEYS, kids, scrollback, olderOffset, wheelSteps, ttyInput,
   markOf, counts, filterPanes, inProject, lastLine, neighbours, swipeTo, projectsOn, replyTargets, FILTERS, QUICK_REPLIES, BROADCASTS, relayWhy, paneRef,
   onVisibility,
+  chatApply, chatList, chatRows, chatNow, chatWaiting, chatMarkdown, chatPictures, modelName, modelInUse, PERMISSIONS,
 } from "/lib.mjs"
 import { Tunnel, relayLink, cookieFrom, fingerprint, fromB64url, NO_GATEWAY } from "/tunnel.mjs"
 import { LOGOS } from "/logos.mjs"
@@ -118,13 +119,13 @@ class APIError extends Error {
   }
 }
 
-async function api(method, path, body) {
+async function api(method, path, body, raw = false) {
   const headers = {}
-  if (body !== undefined) headers["Content-Type"] = "application/json"
+  if (body !== undefined) headers["Content-Type"] = raw ? "text/plain" : "application/json"
   if (method !== "GET" && state.hello) headers["X-CSRF-Token"] = state.hello.csrf_token
   let res
   try {
-    const payload = body === undefined ? undefined : JSON.stringify(body)
+    const payload = body === undefined || raw ? body : JSON.stringify(body)
     res = relay
       ? await relayFetch(method, path, headers, payload)
       : await fetch(path, { method, headers, credentials: "same-origin", body: payload })
@@ -426,6 +427,8 @@ function questionCard(p, onError) {
     h("div", { class: "kicker" }, "Waiting for you"),
     h("p", { class: "ask" }, q?.text || "The agent is waiting for an answer."))
   if (q?.choices?.length && mayReply()) card.append(choiceButtons(p, q, onError))
+  // A chat's question of several parts is answered on its page.
+  else if (p.chat && mayReply() && state.hello?.features?.includes("chat")) card.append(h("a", { href: `/agent/${p.pane}`, "data-nav": true, class: "button" }, "Answer in the chat"))
   else if (mayType()) card.append(h("a", { href: `/agent/${p.pane}/terminal`, "data-nav": true, class: "button" }, "Answer in the terminal"))
   else card.append(h("p", { class: "hint" }, mayReply() ? "Its choices couldn't be read; answer it at your laptop." : "This device can look but not answer."))
   return card
@@ -590,7 +593,9 @@ function render() {
     const p = paneOf(r.pane)
     // A terminal has no conversation: it opens on its screen.
     const term = r.view === "terminal" || p?.kind === "terminal"
-    return show(term ? terminalView(r.pane) : chatView(r.pane), {
+    // A Chat session is read as its conversation, where the gateway can.
+    const talk = !term && p?.chat && state.hello.features?.includes("chat")
+    return show(term ? terminalView(r.pane) : talk ? chatSessionView(r.pane) : chatView(r.pane), {
       title: p ? agentLabel(p) : r.pane, sub: withRef(p ? subtitle(p) : "", r.pane),
       copy: paneRef(r.pane, state.machines), back: "/", more: () => paneMenu(r.pane),
     })
@@ -1064,6 +1069,8 @@ function chatView(pane) {
       composer.hidden = true
       return
     }
+    // Opened before the list said it is a chat: open it as one.
+    if (p.chat && state.hello?.features?.includes("chat")) return render()
     $("title").textContent = agentLabel(p)
     $("sub").textContent = withRef(subtitle(p), pane)
     const since = ago(p.since)
@@ -1102,6 +1109,381 @@ function chatView(pane) {
     connected: () => send({ type: "frame.open", pane }),
     socketError: (e) => { if (e?.code !== "not_found") note.textContent = e?.message || "" },
     leave: () => send({ type: "frame.close", pane }),
+  }
+}
+
+// chatSessionView is a Chat session (#428): its conversation as the
+// server keeps it, read through /api/chat — messages, a line for each run
+// of work, edits, each turn's line — what it is doing while it works,
+// what it asks as buttons, and a box that queues or steers.
+function chatSessionView(pane) {
+  let chat = null
+  let busy = false
+  let gone = false
+  let steer = false
+  const nodes = new Map() // row id → { sig, el }
+  const status = h("div", { class: "status" })
+  const list = h("div", { class: "cs-list", role: "log", "aria-live": "polite" })
+  const now = h("div", {})
+  const asks = h("div", {})
+  const queue = h("div", { class: "cs-queue" })
+  const note = h("p", { class: "error", role: "alert" })
+  const say = (m) => { note.textContent = m || "" }
+  const text = h("textarea", { placeholder: "Message…", rows: "1", "aria-label": "Message" })
+  const action = h("button", { class: "send", "aria-label": "Send" }, "↑")
+  const hint = h("p", { class: "hint composer-hint" })
+  const segQ = h("button", { type: "button", class: "on", onclick: () => { steer = false; draw() } }, "Queue")
+  const segS = h("button", { type: "button", onclick: () => { steer = true; draw() } }, "Steer")
+  const seg = h("div", { class: "cs-seg", role: "group", "aria-label": "When it goes" }, segQ, segS)
+  const att = attacher(() => draw())
+  text.addEventListener("input", () => {
+    text.style.height = "auto"
+    text.style.height = Math.min(text.scrollHeight, 160) + "px"
+    draw()
+  })
+  const st = () => chat?.state?.state || ""
+  const composer = h("form", {
+    class: "composer",
+    hidden: !mayReply(),
+    onsubmit: async (ev) => {
+      ev.preventDefault()
+      let body = text.value.trim()
+      const waits = chat ? chatWaiting(chatList(chat)) : []
+      if (!body && att.files.length && !waits.length) body = "See the attached files."
+      if (!body) {
+        if (st() === "working") await post("/api/chat/stop", { pane })
+        return
+      }
+      // A reason typed while an approval waits is sent with its Deny.
+      const ask = waits.find((i) => i.kind === "approval")
+      if (ask) {
+        const deny = ask.approval.options.find((o) => o.kind?.startsWith("reject")) || ask.approval.options.at(-1)
+        if (await post("/api/chat/answer", { pane, item: ask.id, ver: ask.ver, option: deny.id, reason: body })) clear()
+        return
+      }
+      // Typed while a question waits: its answer, in words.
+      const q = waits.find((i) => i.kind === "question")
+      if (q) {
+        if (await post("/api/chat/answer", { pane, item: q.id, ver: q.ver, answers: q.question.questions.map(() => ({ text: body })) })) clear()
+        return
+      }
+      const dispatch = st() === "working" ? (steer ? "steer" : "queue") : ""
+      let files
+      if (att.files.length) {
+        try { files = await upload(att.files, { pane }) } catch (err) { say(err.message); return }
+      }
+      const res = await post("/api/chat/send", { pane, text: body, dispatch, files })
+      if (res) {
+        att.clear()
+        clear()
+        if (res.done === "queued" && res.why) say(res.why)
+      }
+    },
+  }, hint, att.list, h("div", { class: "field" },
+    mayType() ? h("a", { href: `/agent/${pane}/terminal`, "data-nav": true, class: "icon", "aria-label": "Terminal" }, "⌨") : null,
+    att.button, att.input, text, seg, action))
+  const clear = () => { text.value = ""; text.style.height = "auto"; draw() }
+  const post = async (path, body) => {
+    action.disabled = true
+    say("")
+    try {
+      const r = await api("POST", path, body)
+      fetchNow()
+      return r || {}
+    } catch (err) {
+      say(err.message)
+      return null
+    } finally {
+      draw()
+    }
+  }
+
+  const el = h("section", { class: "chat cs" }, status, list, now, queue, asks, note, composer)
+
+  // Each row is drawn again only when what it shows changed.
+  const rowEl = (r) => {
+    const i = r.item
+    switch (r.kind) {
+      case "user": return h("div", { class: "cs-you-wrap" },
+        h("div", { class: "cs-you" }, i.text || "", i.files?.length ? h("div", { class: "cs-files" }, i.files.map((f) => f.split("/").pop()).join(" · ")) : null),
+        pictures(i, chatPictures("", i.files)))
+      case "answer": return h("div", { class: "cs-ans" }, chatMarkdown(i.text).map(block), i.partial ? null : pictures(i, chatPictures(i.text)))
+      case "work": {
+        const failed = r.items.some((x) => x.tool?.status === "failed")
+        const open = h("details", { class: "cs-work" }, h("summary", {}, h("span", { class: failed ? "error" : "cs-ok" }, failed ? "✕" : "✓"), " ", r.line || "worked"))
+        open.addEventListener("toggle", () => {
+          if (open.open && open.children.length === 1) {
+            open.append(...r.items.map((x) => h("div", { class: "cs-step" },
+              x.kind === "reasoning" ? "Thought"
+                : x.approval ? `Asked: ${x.approval.title} — ${x.approval.options.find((o) => o.id === x.answer?.option)?.label || (x.ended_as ? "not answered" : "answered")}${x.answered_by ? ` (${x.answered_by})` : ""}`
+                  : x.tool?.title || x.tool?.name || x.kind,
+              x.tool?.output ? h("pre", {}, x.tool.output.split("\n").slice(-8).join("\n")) : null)))
+          }
+        })
+        return open
+      }
+      case "diff": {
+        const df = i.diff
+        const lines = (df.hunks || []).join("\n").split("\n").filter((l) => /^[+-]/.test(l)).slice(0, 6)
+        return h("div", { class: "cs-card cs-diff" },
+          h("div", { class: "cs-diff-head" }, h("span", { class: "cs-mono" }, df.path.split("/").pop()),
+            h("span", {}, h("span", { class: "cs-add" }, `+${df.added}`), " ", h("span", { class: "cs-del" }, `−${df.removed}`))),
+          lines.map((l) => h("div", { class: l[0] === "+" ? "cs-add" : "cs-del" }, l)))
+      }
+      case "end": return h("div", { class: `cs-line${i.end?.stop === "failed" ? " error" : ""}` }, r.line)
+      case "ask": {
+        const a = i.answer
+        const said = a?.option ? (i.approval?.options.find((o) => o.id === a.option)?.label || a.option)
+          : a?.answers?.map((x) => x.choices?.join(", ") || x.text).join(" · ") || (a?.skipped ? "skipped" : i.ended_as ? "not answered" : "")
+        return h("div", { class: "cs-line" }, `${i.approval?.title || i.question?.questions?.[0]?.question || "Asked"} — ${said}${i.answered_by ? ` (${i.answered_by})` : ""}`)
+      }
+      default: return h("div", { class: "cs-note" }, i.text)
+    }
+  }
+  // A picture the message names, fetched once and kept while the chat is
+  // on screen; the gateway serves only what the chat names.
+  const pics = new Map() // item + path → Promise of a blob URL
+  const picture = (i, path) => {
+    const key = i.id + "\n" + path
+    if (!pics.has(key)) {
+      pics.set(key, api("GET", `/api/chat/picture?pane=${encodeURIComponent(pane)}&item=${encodeURIComponent(i.id)}&path=${encodeURIComponent(path)}`)
+        .then((p) => URL.createObjectURL(new Blob([Uint8Array.from(atob(p.data), (c) => c.charCodeAt(0))], { type: p.type }))))
+      pics.get(key).catch(() => pics.delete(key)) // asked again next time it is drawn
+    }
+    return pics.get(key)
+  }
+  const pictures = (i, paths) => {
+    if (!paths.length || !state.hello?.features?.includes("chat.picture")) return null
+    return h("div", { class: "cs-pics" }, paths.map((path) => {
+      const name = path.split("/").pop()
+      const card = h("button", { type: "button", class: "cs-card cs-pic", "aria-label": `Picture ${name}` }, h("span", { class: "cs-pic-wait" }, "Loading…"), h("span", { class: "cs-pic-name" }, name))
+      picture(i, path).then((url) => {
+        const img = h("img", { src: url, alt: name })
+        card.firstChild.replaceWith(img)
+        card.lastChild.textContent = `${name} · tap to zoom`
+        card.addEventListener("click", () => zoom(url, name))
+      }, (err) => {
+        card.firstChild.replaceWith(h("span", { class: "cs-pic-wait error" }, err.message))
+        card.disabled = true
+      })
+      return card
+    }))
+  }
+  // zoom shows a picture over everything: a tap enlarges it, and the
+  // enlarged one is panned by scrolling; ✕ closes.
+  const zoom = (url, name) => {
+    const img = h("img", { src: url, alt: name })
+    // Enlarged where it was tapped, so that spot stays under the finger.
+    const area = h("div", { class: "cs-zoom-area", onclick: (e) => {
+      const r = img.getBoundingClientRect()
+      const fx = (e.clientX - r.left) / r.width
+      const fy = (e.clientY - r.top) / r.height
+      if (!view.classList.toggle("big")) return
+      area.scrollLeft = fx * img.offsetWidth - area.clientWidth / 2
+      area.scrollTop = fy * img.offsetHeight - area.clientHeight / 2
+    } }, img)
+    const view = h("div", { class: "cs-zoom", role: "dialog", "aria-label": name },
+      h("button", { type: "button", class: "cs-zoom-close", "aria-label": "Close", onclick: () => view.remove() }, "✕"), area)
+    document.body.append(view)
+  }
+  const runs = (rs) => rs.map((r) => r.t === "text" ? r.text : r.t === "a" ? h("a", { href: r.href, target: "_blank", rel: "noopener" }, r.text) : h(r.t, {}, r.text))
+  const block = (b) => b.t === "pre" ? h("pre", {}, h("code", {}, b.text))
+    : b.t === "ul" ? h("ul", {}, b.items.map((li) => h("li", {}, runs(li)))) : h("p", {}, runs(b.runs))
+  const sig = (r) => r.kind === "work" ? r.items.map((x) => `${x.id}:${x.ver}`).join(",") : `${r.item.id}:${r.item.ver}`
+
+  const askCard = (i) => {
+    const card = h("div", { class: "question" }, h("div", { class: "kicker" }, "Waiting for you"))
+    if (i.kind === "approval" || i.approval) {
+      const ap = i.approval
+      card.append(h("p", { class: "ask" }, ap.title), ap.detail && !ap.title.includes(ap.detail.trim()) ? h("pre", { class: "cs-detail" }, ap.detail) : "")
+      if (!mayReply()) { card.append(h("p", { class: "hint" }, "This device can look but not answer.")); return card }
+      const buttons = ap.options.map((o, n) => h("button", { class: "choice", onclick: async (ev) => {
+        ev.preventDefault()
+        buttons.forEach((b) => { b.disabled = true })
+        if (!await post("/api/chat/answer", { pane, item: i.id, ver: i.ver, option: o.id })) buttons.forEach((b) => { b.disabled = false })
+      } }, h("span", { class: "num" }, String(n + 1)), h("span", { class: "text" }, o.label)))
+      card.append(h("div", { class: "choices" }, buttons), h("p", { class: "hint" }, "or type why below, and it is sent with Deny"))
+      return card
+    }
+    const qs = i.question?.questions || []
+    const chosen = qs.map(() => new Set())
+    const sendBtn = h("button", { class: "button", disabled: true }, "Send answers")
+    const submit = async () => {
+      sendBtn.disabled = true
+      if (!await post("/api/chat/answer", { pane, item: i.id, ver: i.ver, answers: chosen.map((s) => ({ choices: [...s] })) })) sendBtn.disabled = false
+    }
+    // One question with one answer goes at the tap; more wait for Send.
+    const atTap = qs.length === 1 && !qs[0].multi
+    qs.forEach((q, n) => {
+      card.append(h("p", { class: "ask" }, q.question))
+      if (!mayReply()) return
+      const buttons = (q.options || []).map((o, k) => {
+        const b = h("button", { class: "choice", onclick: (ev) => {
+          ev.preventDefault()
+          if (!q.multi) chosen[n].clear()
+          chosen[n].has(o.label) ? chosen[n].delete(o.label) : chosen[n].add(o.label)
+          buttons.forEach((x, j) => x.classList.toggle("chosen", chosen[n].has(q.options[j].label)))
+          if (atTap) { buttons.forEach((x) => { x.disabled = true }); submit(); return }
+          sendBtn.disabled = chosen.some((s) => s.size === 0)
+        } }, h("span", { class: "num" }, String(k + 1)), h("span", { class: "text" }, o.label,
+          o.description ? h("span", { class: "cs-desc" }, o.description) : null))
+        return b
+      })
+      card.append(h("div", { class: "choices" }, buttons))
+    })
+    if (!mayReply()) card.append(h("p", { class: "hint" }, "This device can look but not answer."))
+    else {
+      if (!atTap) { sendBtn.addEventListener("click", (ev) => { ev.preventDefault(); submit() }); card.append(sendBtn) }
+      card.append(h("p", { class: "hint" }, "or type your own answer below"))
+    }
+    return card
+  }
+  let statusShown = ""
+  // set is chat.set from the sheets: closed when it is taken.
+  const set = async (what) => { if (await post("/api/chat/set", { pane, ...what })) sheet.close() }
+  const row = (label, sub, on, onclick, disabled = false) => h("button", { type: "button", class: `cs-row${on ? " on" : ""}`, disabled, onclick },
+    h("span", {}, label, sub ? h("small", {}, sub) : null), on ? h("b", {}, "✓") : null)
+  const modelSheet = (s) => {
+    const c = s.caps || {}
+    const why = c.set_model ? "" : c.why?.set_model || "This agent can't change its model mid-chat."
+    const using = modelInUse(c.models || [], s.model)
+    sheet.open("Model", h("div", { class: "cs-sheet" },
+      // A full id is said under its name; an alias is its name.
+      (c.models || []).map((m) => row(modelName(m), /[-.\d]/.test(m) ? m : "", m === using, () => set({ model: m }), !!why)),
+      c.efforts?.length ? h("div", { class: "segmented" }, c.efforts.map((e) => h("button", { type: "button", class: e === s.effort ? "on" : "",
+        disabled: !!why, onclick: () => set({ effort: e }) }, e))) : null,
+      h("p", { class: "hint" }, why || (c.models?.length ? "From the next turn." : "This agent says no models it can change to."))))
+  }
+  const permSheet = (s) => {
+    const c = s.caps || {}
+    // Full Access is the agent asking nobody: a device that may only
+    // reply sees the permission, not the way to change it.
+    sheet.open("Permission", h("div", { class: "cs-sheet" },
+      (c.permissions || []).map((p) => row(PERMISSIONS[p]?.[0] || p, PERMISSIONS[p]?.[1], p === s.permission, () => set({ permission: p }), !mayType())),
+      c.plan ? row("Plan first", "A plan to approve before it changes anything", !!s.plan, () => set({ plan: !s.plan })) : null,
+      mayType() ? null : h("p", { class: "hint" }, "Changing what it may do without asking needs a device with full control.")))
+  }
+  let asksShown = ""
+  let nowShown = ""
+  let queueShown = ""
+
+  const draw = () => {
+    const p = paneOf(pane)
+    if (p) {
+      $("title").textContent = agentLabel(p)
+      $("sub").textContent = withRef(subtitle(p), pane)
+    }
+    if (gone) {
+      put(status, h("p", { class: "quiet" }, "This chat has gone: its pane closed."))
+      composer.hidden = true
+      return
+    }
+    const items = chatList(chat)
+    const s = chat?.state
+    // Its model and permission, each a tap away (board 17).
+    const sk = JSON.stringify([s?.state, s?.label, s?.model, s?.effort, s?.permission, s?.plan, s?.attached, s?.caps?.models])
+    if (sk !== statusShown) {
+      statusShown = sk
+      put(status, s ? pill(s.state === "blocked" ? "waiting" : s.state === "working" ? "working" : "idle") : h("span", { class: "quiet" }, "Loading…"),
+        s?.label || s?.agent ? h("span", { class: "quiet" }, ` ${s.label || s.agent}`) : null,
+        s && mayReply() ? h("button", { type: "button", class: "cs-pk", onclick: () => modelSheet(s) }, `${modelName(s.model)} ▾`) : null,
+        s?.permission && mayReply() ? h("button", { type: "button", class: "cs-pk", onclick: () => permSheet(s) },
+          `${PERMISSIONS[s.permission]?.[0] || s.permission}${s.plan ? " · Plan" : ""} ▾`) : null,
+        s && !s.attached ? h("span", { class: "error" }, " · not connected to its agent") : null)
+    }
+    // What this agent offers, for New's Model row on this phone.
+    if (s?.agent && s.caps?.models?.length) try { localStorage.setItem(`conch.models.${s.agent}`, JSON.stringify(s.caps.models)) } catch { /* private mode */ }
+
+    // The conversation, kept to the bottom while the reader is there.
+    const atEnd = window.innerHeight + window.scrollY >= document.body.scrollHeight - 80
+    const rows = chatRows(items)
+    const keep = new Set()
+    const els = rows.map((r) => {
+      keep.add(r.id)
+      const k = sig(r)
+      const had = nodes.get(r.id)
+      if (had && had.sig === k) return had.el
+      const e = rowEl(r)
+      nodes.set(r.id, { sig: k, el: e })
+      return e
+    })
+    for (const id of nodes.keys()) if (!keep.has(id)) nodes.delete(id)
+    if (els.length !== list.children.length || els.some((e, n) => list.children[n] !== e)) list.replaceChildren(...els)
+    if (!rows.length && chat) list.replaceChildren(h("p", { class: "quiet cs-empty" }, "Nothing said yet. Write below to start."))
+
+    const n = chatNow(items, s)
+    const nk = JSON.stringify(n)
+    if (nk !== nowShown) {
+      nowShown = nk
+      now.replaceChildren(n ? h("div", { class: "cs-card cs-now" },
+        h("div", { class: "cs-doing" }, h("span", { class: "cs-spin" }, "✻"), h("b", {}, n.doing)),
+        n.tail.length ? h("pre", { class: "cs-tail" }, n.tail.join("\n")) : null,
+        n.todos.length ? h("div", { class: "cs-todos" }, n.todos.map((t) => h("div", { class: `cs-todo ${t.status}` },
+          t.status === "completed" ? "✓ " : t.status === "in_progress" ? "◐ " : "○ ", h("span", {}, t.text)))) : null) : "")
+    }
+    const q = chat?.queue || []
+    const qk = JSON.stringify(q.map((x) => [x.id, x.text])) + mayReply()
+    if (qk !== queueShown) {
+      queueShown = qk
+      queue.replaceChildren(...q.map((x) => h("div", { class: "cs-card cs-queued" }, h("span", { class: "cs-chip" }, "Queued"), h("span", { class: "cs-qtext" }, x.text),
+        mayReply() ? h("button", { class: "cs-icon", "aria-label": "Change", onclick: () => {
+          const t = prompt("Change the queued message", x.text)
+          if (t !== null && t.trim()) post("/api/chat/queue", { pane, item: x.id, text: t })
+        } }, "✎") : null,
+        mayReply() ? h("button", { class: "cs-icon", "aria-label": "Drop", onclick: () => post("/api/chat/queue", { pane, item: x.id, action: "drop" }) }, "✕") : null)))
+    }
+    const waits = chatWaiting(items)
+    const ak = JSON.stringify(waits.map((x) => [x.id, x.ver])) + mayReply()
+    if (ak !== asksShown) {
+      asksShown = ak
+      asks.replaceChildren(...waits.map(askCard))
+    }
+    if (atEnd && (rows.length || n)) window.scrollTo(0, document.body.scrollHeight)
+
+    composer.hidden = !mayReply()
+    const working = st() === "working"
+    const waiting = waits.length > 0
+    const stop = working && !text.value.trim() && !att.files.length
+    seg.hidden = !working || waiting
+    segQ.classList.toggle("on", !steer)
+    segS.classList.toggle("on", steer)
+    action.textContent = stop ? "■" : "↑"
+    action.setAttribute("aria-label", stop ? "Stop" : "Send")
+    action.classList.toggle("stop", stop)
+    action.disabled = !state.online || !chat || (!stop && !text.value.trim() && !(att.files.length && !waiting))
+    text.placeholder = waits.some((x) => x.kind === "approval") ? "Why not…" : waits.length ? "Your own answer…"
+      : working ? (steer ? "Steer it mid-turn…" : "Queue a message…") : "Message…"
+    hint.textContent = working && !waiting ? (steer ? "Goes into the turn that is running." : "Sent when this turn ends.") : ""
+  }
+
+  // Asked again every second while on screen, and whenever the pane
+  // changes; only what changed since comes back.
+  const fetchNow = async () => {
+    if (busy || gone || !state.online) return
+    busy = true
+    try {
+      const q = chat ? `&epoch=${encodeURIComponent(chat.epoch)}&seq=${chat.seq}` : ""
+      chat = chatApply(chat, await api("GET", `/api/chat?pane=${encodeURIComponent(pane)}${q}`))
+      say("")
+    } catch (err) {
+      if (err.code === "not_found") gone = true
+      else say(err.message)
+    } finally {
+      busy = false
+      draw()
+    }
+  }
+  const timer = setInterval(() => { if (!document.hidden) fetchNow() }, 1000)
+  fetchNow()
+  return {
+    name: "chat", el,
+    update: () => { draw(); fetchNow() },
+    connected: fetchNow,
+    leave: () => {
+      clearInterval(timer)
+      document.querySelector(".cs-zoom")?.remove()
+      for (const p of pics.values()) p.then((u) => URL.revokeObjectURL(u), () => {})
+    },
   }
 }
 
@@ -1511,6 +1893,38 @@ async function copyRef(ref) {
 
 // openNew is ＋: a task (branch, worktree and agent), an agent here, or a
 // terminal.
+// upload sends files to where an agent will read them — a pane's folder
+// (pane), or before one starts a project's or the home folder on a
+// machine — as base64, which crosses the relay too; their paths, in order.
+async function upload(files, where) {
+  const out = []
+  for (const f of files) {
+    if (relay && f.size > 6e6) throw new Error(`${f.name} is over 6 MB, the most that goes through the relay`)
+    const data = await new Promise((ok, bad) => {
+      const r = new FileReader()
+      r.onload = () => ok(String(r.result).replace(/^[^,]*,/, ""))
+      r.onerror = () => bad(r.error)
+      r.readAsDataURL(f)
+    })
+    const q = new URLSearchParams({ ...where, name: f.name, enc: "base64" })
+    out.push((await api("POST", `/api/attach?${q}`, data, true)).path)
+  }
+  return out
+}
+
+// attacher is a 📎 button and the files chosen with it, each with ✕.
+function attacher(changed = () => {}) {
+  const files = []
+  const list = h("div", { class: "att-list" })
+  const draw = () => changed(put(list, files.map((f, i) => h("span", { class: "att" }, f.name,
+    h("button", { type: "button", "aria-label": `Remove ${f.name}`, onclick: () => { files.splice(i, 1); draw() } }, "✕")))))
+  const input = h("input", { type: "file", multiple: true, hidden: true, onchange: () => { files.push(...input.files); input.value = ""; draw() } })
+  const button = h("button", { type: "button", class: "icon att-add", "aria-label": "Attach files", onclick: () => input.click() }, "📎")
+  return { files, list, button, input, clear: () => { files.length = 0; draw() } }
+}
+
+const OPEN_AS = "conch.openas"
+
 function openNew(kind = "task") {
   const err = h("p", { class: "error", role: "alert" })
   const tabs = [["task", "Task"], ["agent", "Agent"], ["terminal", "Terminal"]]
@@ -1526,18 +1940,59 @@ function openNew(kind = "task") {
   const picker = h("div", { class: "picker", role: "radiogroup", "aria-label": "Agent" })
   const drawPicker = () => put(picker, AGENTS.map((a) => h("button", {
     type: "button", role: "radio", "aria-checked": String(agent.value === a), class: agent.value === a ? "on" : "",
-    onclick: () => { agent.value = agent.value === a ? "" : a; drawPicker() },
+    onclick: () => { agent.value = agent.value === a ? "" : a; drawPicker(); if (typeof drawModels === "function") drawModels() },
   }, logo(a), a)))
   drawPicker()
   // Tries: the same task more than once, each on a branch of its own.
   let tries = 1
   const triesRow = h("div", { class: "segmented tries" })
   const drawTries = () => put(triesRow, [1, 2, 3].map((n) => h("button", { type: "button", class: n === tries ? "on" : "",
-    onclick: () => { tries = n; drawTries(); go.textContent = n > 1 ? `Start ${n} tries` : "Start task" } }, String(n))))
+    onclick: () => { tries = n; drawTries(); drawAs() } }, String(n))))
   drawTries()
   const name = h("input", { maxlength: "64", placeholder: "optional", "aria-label": "Name" })
   const prompt = h("textarea", { rows: "4", placeholder: kind === "task" ? "What should it do?" : "Its first message (optional)", "aria-label": "Prompt" })
-  const go = h("button", { class: "primary wide" }, kind === "task" ? "Start task" : kind === "agent" ? "Start agent" : "Open terminal")
+  const go = h("button", { class: "primary wide" })
+  // Open as a Chat session or a terminal, remembered on this phone; where
+  // the machine's conch cannot, Chat is greyed and says why.
+  let chat = false
+  try { chat = localStorage.getItem(OPEN_AS) === "chat" } catch { /* private mode */ }
+  const asRow = h("div", { class: "segmented" })
+  // The model a chat starts on: Default, then what this phone last saw
+  // the agent offer, remembered per agent.
+  const modelRow = h("div", { class: "label" })
+  const store = (k, v) => { try { localStorage.setItem(k, v) } catch { /* private mode */ } }
+  const read = (k) => { try { return localStorage.getItem(k) } catch { return null } }
+  const drawModels = () => {
+    const a = agent.value || AGENTS[0]
+    let models = []
+    try { models = JSON.parse(read(`conch.models.${a}`) || "[]") } catch { /* none kept */ }
+    const pick = read(`conch.model.${a}`) || ""
+    put(modelRow, "Model", h("div", { class: "chips-row" }, ["", ...models.filter((m) => m !== "default")].map((m) => h("button", {
+      type: "button", class: `chip${m === pick ? " on" : ""}`, onclick: () => { store(`conch.model.${a}`, m); drawModels() },
+    }, modelName(m)))), models.length ? null : h("p", { class: "hint" }, "Its models show here once it has run as a chat on this phone."))
+    modelRow.hidden = kind === "terminal" || !drawAs.on
+  }
+  const asWhy = h("p", { class: "hint" })
+  const att = attacher()
+  const drawAs = () => {
+    const m = state.machines.find((x) => x.id === (machine.value || "local")) || state.machines[0]
+    const can = kind === "task" ? m?.chat_tasks : m?.chat
+    const on = chat && can
+    drawAs.on = on
+    put(asRow, [["chat", "💬 Chat"], ["terminal", "⌨ Terminal"]].map(([k, label]) => h("button", {
+      type: "button", class: (k === "chat") === !!on ? "on" : "", disabled: k === "chat" && !can,
+      onclick: () => { chat = k === "chat"; try { localStorage.setItem(OPEN_AS, k) } catch { /* private mode */ } drawAs() },
+    }, label)))
+    asWhy.textContent = !can ? `conch on ${m?.label || "this machine"} has no Agent Chat${kind === "task" && m?.chat ? " for tasks" : ""} yet: ${m?.id === "local" ? "conch server reload" : `conch machine upgrade ${m?.ref || m?.id}`} on your computer.`
+      : on ? "Its conversation here and in Conch.app, approvals as buttons; ⌨ still opens its terminal." : ""
+    const n = kind === "task" ? tries : 1
+    go.textContent = kind === "terminal" ? "Open terminal" : kind === "agent" ? (on ? "Start chat" : "Start agent")
+      : on ? (n > 1 ? `Start ${n} chats` : "Start chat") : (n > 1 ? `Start ${n} tries` : "Start task")
+    if (typeof drawModels === "function") drawModels()
+    return on
+  }
+  machine.addEventListener("change", drawAs)
+  drawAs()
   // A project belongs to a machine, so changing the machine loads its own.
   const loadProjects = () => {
     project.replaceChildren(h("option", { value: "" }, "Loading…"))
@@ -1558,10 +2013,20 @@ function openNew(kind = "task") {
       if (started) { sheet.close(); navigate("/watch"); return }
       go.disabled = true
       err.textContent = ""
+      const asChat = kind !== "terminal" && drawAs()
+      const where = machine.value && machine.value !== "local" ? { machine: machine.value } : {}
       try {
         let res
+        let text = prompt.value
+        // Files go first where it will run, named at the end of its first
+        // message — except a new chat's, which go with that message.
+        if (att.files.length && !(kind === "agent" && asChat)) {
+          const paths = await upload(att.files, project.value ? { ...where, project: project.value } : where)
+          text = `${text.trim()}\n\nAttached: ${paths.join(", ")}`.trim()
+        }
+        const chatModel = asChat ? read(`conch.model.${agent.value || AGENTS[0]}`) || undefined : undefined
         if (kind === "task") {
-          const body = { project: project.value, prompt: prompt.value }
+          const body = { project: project.value, prompt: text, chat: asChat || undefined, chat_model: chatModel }
           if (machine.value && machine.value !== "local") body.machine = machine.value
           if (agent.value) body.agent = agent.value
           if (name.value.trim()) body.name = name.value.trim()
@@ -1584,9 +2049,16 @@ function openNew(kind = "task") {
           if (name.value.trim()) body.name = name.value.trim()
           if (kind === "agent") {
             body.agent = agent.value || AGENTS[0]
-            if (prompt.value.trim()) body.prompt = prompt.value
+            if (asChat) { body.chat = true; body.chat_model = chatModel }
+            else if (text.trim()) body.prompt = text
           }
           res = await api("POST", "/api/panes", body)
+          // A new chat's first message, with its files in its own folder;
+          // held by the chat until its agent is up.
+          if (asChat && (text.trim() || att.files.length)) {
+            const files = att.files.length ? await upload(att.files, { pane: res.pane }) : undefined
+            await api("POST", "/api/chat/send", { pane: res.pane, text: text.trim() || "See the attached files.", files, dispatch: "queue" })
+          }
         }
         sheet.close()
         navigate(`/agent/${res.pane}`)
@@ -1599,7 +2071,10 @@ function openNew(kind = "task") {
   reachable.length > 1 ? h("label", {}, "Machine", machine) : null,
   h("label", {}, "Project", project),
   kind !== "terminal" ? h("div", { class: "label" }, "Agent", picker) : null,
+  kind !== "terminal" ? h("div", { class: "label" }, "Open as", asRow, asWhy) : null,
+  kind !== "terminal" ? modelRow : null,
   kind !== "terminal" ? h("label", {}, kind === "task" ? "Task" : "First message", prompt) : null,
+  kind !== "terminal" ? h("div", { class: "att-row" }, att.button, att.list, att.input) : null,
   h("label", {}, "Name", name),
   kind === "task" ? h("div", { class: "label" }, "Tries", triesRow) : null,
   kind === "task" ? h("p", { class: "hint" }, "conch makes a branch and a worktree for each, and starts the agent there. Two or three try the same task, to compare.") : null,

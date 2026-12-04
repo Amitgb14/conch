@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Amitgb14/conch/internal/gitx"
 	"github.com/Amitgb14/conch/internal/proto"
 )
 
@@ -529,5 +530,152 @@ func TestAgentLibraryOverTheProtocol(t *testing.T) {
 	}
 	if err := c.Call(ctx, proto.MethodLibraryApply, proto.LibraryApplyParams{Undo: true}, nil); err == nil {
 		t.Fatal("an undo of nothing was accepted")
+	}
+}
+
+// The default patterns bring node_modules and macos/vendor along as whole
+// folders, cloned where the filesystem has clones and skipped where it
+// does not: never copied byte for byte, nor listed file by file.
+func TestWorktreeLocalFolders(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	c, dir := startServer(t)
+	repo := filepath.Join(dir, "app")
+	git(t, dir, "init", "-q", "-b", "main", repo)
+	git(t, repo, "config", "user.name", "t")
+	git(t, repo, "config", "user.email", "t@example.com")
+	write(t, filepath.Join(repo, ".gitignore"), "node_modules\nmacos/vendor\n.env\n")
+	git(t, repo, "add", ".")
+	git(t, repo, "commit", "-q", "-m", "init")
+	write(t, filepath.Join(repo, ".env"), "T=1\n")
+	write(t, filepath.Join(repo, "web/node_modules/pkg/index.js"), "module.exports = 1\n")
+	write(t, filepath.Join(repo, "node_modules/.bin/tool"), "#!/bin/sh\n")
+	write(t, filepath.Join(repo, "macos/vendor/Kit.xcframework/lib.a"), "lib\n")
+
+	probe := filepath.Join(dir, "probe")
+	clones := gitx.CloneFile(filepath.Join(repo, ".env"), probe) == nil
+	os.Remove(probe)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	var proj proto.ProjectInfo
+	if err := c.Call(ctx, proto.MethodProjectAdd, proto.ProjectAddParams{Path: repo}, &proj); err != nil {
+		t.Fatal(err)
+	}
+	waitProject(t, c, func(p proto.ProjectInfo) bool { return p.ID == proj.ID && p.Git && len(p.Worktrees) > 0 })
+	var wt proto.WorktreeResult
+	if err := c.Call(ctx, proto.MethodWorktreeAdd, proto.WorktreeAddParams{ProjectID: proj.ID, Branch: "feat"}, &wt); err != nil {
+		t.Fatal(err)
+	}
+	folders := []string{"macos/vendor/", "node_modules/", "web/node_modules/"}
+	if !clones {
+		if got := strings.Join(wt.Copied, ","); got != ".env" {
+			t.Fatalf("copied %q without clones, want only .env", got)
+		}
+		if _, err := os.Stat(filepath.Join(wt.Path, "web/node_modules")); err == nil {
+			t.Fatal("a folder was copied byte for byte")
+		}
+		return
+	}
+	if got := strings.Join(wt.Copied, ","); got != ".env,"+strings.Join(folders, ",") {
+		t.Fatalf("copied %q", got)
+	}
+	if b, _ := os.ReadFile(filepath.Join(wt.Path, "web/node_modules/pkg/index.js")); string(b) != "module.exports = 1\n" {
+		t.Fatalf("cloned node_modules: %q", b)
+	}
+	if b, _ := os.ReadFile(filepath.Join(wt.Path, "macos/vendor/Kit.xcframework/lib.a")); string(b) != "lib\n" {
+		t.Fatalf("cloned vendor: %q", b)
+	}
+	waitProject(t, c, func(p proto.ProjectInfo) bool { return p.ID == proj.ID && len(p.Worktrees) == 2 })
+
+	// The setup view names each folder once, not each file in it.
+	os.RemoveAll(filepath.Join(wt.Path, "node_modules"))
+	var res proto.AgentSetupResult
+	if err := c.Call(ctx, proto.MethodAgentSetup, proto.AgentSetupParams{Dir: wt.Path, Agent: "claude"}, &res); err != nil {
+		t.Fatal(err)
+	}
+	states := map[string]string{}
+	for _, f := range res.LocalFiles {
+		states[f.Path] = f.State
+	}
+	if len(states) != 4 || states["web/node_modules/"] != proto.FileSame || states["node_modules/"] != proto.FileMissing {
+		t.Fatalf("local files: %v", states)
+	}
+
+	// Copying again fills in the missing one and leaves the rest.
+	var again proto.WorktreeFilesResult
+	if err := c.Call(ctx, proto.MethodWorktreeFiles, proto.WorktreeFilesParams{ProjectID: proj.ID, Path: wt.Path, Overwrite: true}, &again); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(again.Copied, ",") != ".env,node_modules/" || len(again.Skipped) != 2 {
+		t.Fatalf("again: %+v", again)
+	}
+	if err := c.Call(ctx, proto.MethodWorktreeRemove, proto.WorktreeRemoveParams{ProjectID: proj.ID, Path: wt.Path}, nil); err != nil {
+		t.Fatalf("remove worktree with cloned folders: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(repo, "web/node_modules/pkg/index.js")); err != nil {
+		t.Fatal("the main checkout's folder must stay")
+	}
+}
+
+// A worktree made of clones says how much it saved: its tracked files
+// and its cloned folders, once the folders have been measured. Where
+// nothing clones it says nothing.
+func TestWorktreeSaved(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	c, dir := startServer(t)
+	repo := filepath.Join(dir, "app")
+	git(t, dir, "init", "-q", "-b", "main", repo)
+	git(t, repo, "config", "user.name", "t")
+	git(t, repo, "config", "user.email", "t@example.com")
+	write(t, filepath.Join(repo, ".gitignore"), "node_modules\n")
+	write(t, filepath.Join(repo, "src/main.go"), "package main\n")
+	git(t, repo, "add", ".")
+	git(t, repo, "commit", "-q", "-m", "init")
+	write(t, filepath.Join(repo, "node_modules/pkg/index.js"), "module.exports = 1\n")
+
+	probe := filepath.Join(dir, "probe")
+	clones := gitx.CloneFile(filepath.Join(repo, ".gitignore"), probe) == nil
+	os.Remove(probe)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	var proj proto.ProjectInfo
+	if err := c.Call(ctx, proto.MethodProjectAdd, proto.ProjectAddParams{Path: repo}, &proj); err != nil {
+		t.Fatal(err)
+	}
+	waitProject(t, c, func(p proto.ProjectInfo) bool { return p.ID == proj.ID && p.Git && len(p.Worktrees) > 0 })
+	var wt proto.WorktreeResult
+	if err := c.Call(ctx, proto.MethodWorktreeAdd, proto.WorktreeAddParams{ProjectID: proj.ID, Branch: "feat"}, &wt); err != nil {
+		t.Fatal(err)
+	}
+	want := int64(0)
+	if clones {
+		want = int64(len("node_modules\n") + len("package main\n") + len("module.exports = 1\n"))
+	}
+	saved := func(p proto.ProjectInfo) (int64, bool) {
+		for _, w := range p.Worktrees {
+			if w.Path == wt.Path {
+				return w.Saved, true
+			}
+		}
+		return 0, false
+	}
+	got := waitProject(t, c, func(p proto.ProjectInfo) bool {
+		n, ok := saved(p)
+		return p.ID == proj.ID && ok && n == want
+	})
+	if n, _ := saved(got); n != want {
+		t.Fatalf("saved %d, want %d", n, want)
+	}
+	for _, w := range got.Worktrees {
+		if w.Main && w.Saved != 0 {
+			t.Fatalf("the main checkout saved %d", w.Saved)
+		}
+	}
+	if err := c.Call(ctx, proto.MethodWorktreeRemove, proto.WorktreeRemoveParams{ProjectID: proj.ID, Path: wt.Path}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "clones.json")); clones && strings.Contains(string(b), wt.Path) {
+		t.Fatalf("removed worktree still in clones.json:\n%s", b)
 	}
 }

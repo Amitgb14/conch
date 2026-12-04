@@ -255,6 +255,13 @@ public func acpBaseAgent(command: String) -> String? {
 /// acpPlugMark for an ACP agent conch does not know.
 public let acpPlugMark = "acp-plug"
 
+/// Whether agent runs over ACP on some machine: its row is tagged so,
+/// since it may carry another agent's mark (claude-agent-acp Claude's).
+public func isACPAgent(_ agent: String?, acp: [AgentAvailability]) -> Bool {
+    guard let agent else { return false }
+    return acp.contains { $0.name == agent && $0.isACP }
+}
+
 public func markAgent(_ agent: String, acp: [AgentAvailability]) -> String {
     guard let a = acp.first(where: { $0.name == agent && $0.isACP }) else { return agent }
     return a.acp.flatMap { acpBaseAgent(command: $0.command) } ?? acpPlugMark

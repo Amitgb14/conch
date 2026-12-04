@@ -83,11 +83,12 @@ Usage:
                                 pane, only into panes running an agent, never a plain shell
                                 ([agents] unrestricted_launch lifts it)
   conch read ID                 print a pane's visible screen
-  conch attach [-hold] [-raw] [-view] ID
+  conch attach [-hold] [-raw] [-view] [-control SOCKET] ID
                                 show a pane in this terminal and type into it (the Mac app's panes);
                                 -hold keeps an ended pane's screen until a key; -raw gives this
                                 terminal the program's own output to draw, not conch's screen;
-                                -view (with -raw) never resizes the pane or takes its size
+                                -view (with -raw) never resizes the pane or takes its size;
+                                -control (with -raw) takes the app's size messages from SOCKET
   conch close ID                close a pane
   conch rename ID [NAME]        name a pane; without NAME it gets its own back. Every
                                 command taking a pane ID takes its name too
@@ -100,6 +101,10 @@ Usage:
                                 -- --model NAME, and no CMD ([agents] unrestricted_launch lifts it);
                                 -account starts it on another of its accounts (default: the
                                 folder's pin, else its own; "default" is its own)
+  conch new -agent claude -chat [-permission ask|accept_edits|auto|full] [-resume SESSION]
+                                start it as a Chat session (Claude Code, Codex, ACP agents): its
+                                own protocol rather than its terminal, drawn as a chat in Conch.app;
+                                -resume continues that conversation as one
   conch account list | add AGENT NAME [-dir DIR] [-key-env VAR] | remove AGENT NAME
                                 an agent's other accounts (Claude Code, Codex): a work and a
                                 personal subscription, each a folder of its own to sign in to
@@ -130,7 +135,8 @@ Usage:
   conch agent explain ID        show how a pane's agent state was decided
   conch agent question ID       what a waiting agent asks, and its choices, as JSON (null when not waiting)
   conch agent answer [-question QID] ID CHOICE
-                                pick a choice of a waiting agent's menu without opening its pane
+                                pick a choice of a waiting agent's menu without opening its pane;
+                                s is a multi-select question's Submit
   conch agent team ID [TEAM | - | -clear]
                                 which team an agent is in, or put it in one: - keeps it out of
                                 every team, -clear leaves it to [[teams]]' rules in config.toml
@@ -152,13 +158,14 @@ Usage:
                                 is offered; [agents] switch_at_limit = "codex" switches unasked
   conch agent prompt [-wait] [-until done,idle,waiting] [-timeout 30m] [-at TIME] ID TEXT
                                 send an agent its next message, refused (exit 3) while it
-                                waits on a question; -wait blocks until that work ends;
+                                waits on a question; control characters in TEXT are dropped;
+                                -wait blocks until that work ends;
                                 -at sends it later (14:05, +30m), once the agent is free
   conch view                    what the terminal is showing: its tabs, and which pane has the keyboard
   conch show [-name N] ID...    ask the terminal to put those panes in front of the person
   conch skill [-list | NAME]    print conch's skill (or conch-team, conch-review, conch-ship,
                                 conch-factory, conch-autopilot, conch-qa, conch-cicd,
-                                conch-setup, conch-status) instead, for an agent conch cannot
+                                conch-setup, conch-status, conch-manage) instead, for an agent conch cannot
                                 install it for
   conch agent skill [-skill NAMES] [-agent NAMES] [-remove] [-apply]
                                 teach the agents conch: its skills, in each agent's own skills
@@ -168,8 +175,10 @@ Usage:
                                 conch-factory (a ticket all the way to a merged PR) and
                                 conch-autopilot (set up the automated workflow for a project),
                                 conch-qa (test a branch as a user would), conch-cicd (red CI,
-                                pipelines, deploys), conch-setup (a project ready for agents)
-                                and conch-status (what every agent is doing, and tidying up)
+                                pipelines, deploys), conch-setup (a project ready for agents),
+                                conch-status (what every agent is doing, and tidying up)
+                                and conch-manage (run conch itself: panes side by side,
+                                terminals, machines, sandboxes)
   conch agent add NAME -command BINARY [-label L] [-prompt 'FLAG {prompt}'] [-resume 'FLAG {id}']
                                 describe an agent conch has no adapter for, so it starts and is
                                 watched like the others; what you leave out it will not pretend
@@ -182,6 +191,11 @@ Usage:
   conch acp [-agent NAME] [-prompt TEXT] [-load SESSION] -- COMMAND [ARGS...]
                                 run an ACP agent in this terminal as its client (what an ACP
                                 agent's pane runs); escape stops a turn, ctrl+d leaves
+  conch chat -backend claude|codex|acp [-agent NAME] [-prompt TEXT] [-resume SESSION]
+             [-model M] [-permission ask|accept_edits|auto|full] [-plan] -- COMMAND [ARGS...]
+                                run an agent as a Chat session in this terminal: what a Chat
+                                session's pane runs, speaking the agent's own protocol and
+                                drawing a plain log; Conch.app draws the chat itself
   conch agent status | install claude
                                 check or install Claude Code (use -m for a machine)
   conch agent setup [-agent NAME] [-copy] [DIR]
@@ -215,7 +229,7 @@ Usage:
                 | merge [-order P,P] [-remove] [-stop] NAME BRANCH
                                 projects kept together because they change together (an API, its
                                 web app, their specs), each still a project of its own
-  conch task [-cwd DIR] [-branch B] [-base B] [-agent A,B] [-n N] [-name N] [-at TIME] [-every SPAN] [-queue [-wip N]] [-after REF] [-issue N | -ticket KEY] [-account NAME] [-team NAME] [-sandbox PROVIDER] PROMPT
+  conch task [-cwd DIR] [-branch B] [-base B] [-agent A,B] [-n N] [-name N] [-at TIME] [-every SPAN] [-queue [-wip N]] [-after REF] [-issue N | -ticket KEY] [-account NAME] [-team NAME] [-chat] [-sandbox PROVIDER] PROMPT
                                 new branch + worktree + Claude with PROMPT; in a folder that isn't a
                                 git repository the agent works there instead (with -m and no -cwd:
                                 that machine's home);
@@ -231,6 +245,7 @@ Usage:
                                 or its address), set up in [trackers] in config.toml, or a tickets
                                 integration's (shortcut:123);
                                 -account NAME starts the agents on that account of theirs;
+                                -chat starts it as a Chat session, its conversation drawn by Conch.app;
                                 -sandbox P runs it in a new sandbox, the project cloned from origin
   conch schedule [ls | rm ID]   what the server will do later (prompt -at, task -at/-every)
   conch run ls | new [-cwd DIR] [-manual] NAME | add [-id ID] [-after A,B] [-agent A] [-gate TEXT] RUN SPEC
@@ -246,6 +261,11 @@ Usage:
                                 wait for the answer (-run, -task when not run from the worker's pane)
   conch run answer RUN QUESTION ANSWER | approve RUN TASK | deny RUN TASK
                                 answer a worker's question; approve a gate (the person's alone)
+  conch mail send [-wait D] TO TEXT | reply ID TEXT | ls | show ID | wait ID | cancel ID | deliver ID
+                                a message held by the server until the agent TO has finished its
+                                turn (and is asking nobody anything), then typed in; TO is a pane,
+                                its name, @TASK or coordinator in a run, or you; -wait prints the
+                                reply (exit 4 if none came, 3 if refused); deliver types it now
   conch ticket ls [-mine] | show TICKET | comment TICKET TEXT | status TICKET STATUS | link TICKET URL | check | all
                                 tickets in Linear or Jira ([trackers] in config.toml) or a tickets
                                 integration (Shortcut, GitLab issues: NAME:KEY): list the project's
@@ -594,6 +614,8 @@ func main() {
 		err = runAttach(args)
 	case "acp":
 		err = runACP(args)
+	case "chat":
+		err = runChat(args)
 	case "commit-message":
 		err = runCommitMessage(args)
 	case "preview":
@@ -618,6 +640,8 @@ func main() {
 		err = runScheduleCmd(args)
 	case "run", "runs":
 		err = runRun(args)
+	case "mail":
+		err = runMail(args)
 	case "token", "tokens":
 		err = runToken(args)
 	case "ticket", "tickets":
@@ -715,6 +739,16 @@ func main() {
 	var status exitStatus
 	if errors.As(err, &status) {
 		os.Exit(int(status)) // a command run elsewhere; it has said why
+	}
+	var refused mailRefused
+	if errors.As(err, &refused) {
+		fmt.Fprintln(os.Stderr, "conch:", err)
+		os.Exit(3) // the server would not take it; retrying won't change that
+	}
+	var over mailWaitOver
+	if errors.As(err, &over) {
+		fmt.Fprintln(os.Stderr, "conch:", err)
+		os.Exit(4) // no reply yet, which is not a failure of the message
 	}
 	var blocked agentBlocked
 	if errors.As(err, &blocked) {
@@ -910,11 +944,20 @@ func runNew(args []string) error {
 	name := fs.String("name", "", "pane name")
 	agent := fs.String("agent", "", "launch a known agent (claude); remaining args are passed to it")
 	account := fs.String("account", "", "the agent's account to start on (conch account list); default: the folder's pin, else its own")
+	chatSession := fs.Bool("chat", false, "start the agent as a Chat session, spoken to in its own protocol (Claude Code, Codex, ACP agents)")
+	permission := fs.String("permission", "", "a Chat session's permission: ask, accept_edits, auto or full")
+	resume := fs.String("resume", "", "continue this conversation as a Chat session")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *account != "" && *agent == "" {
 		return errors.New("-account is an agent's: give -agent too")
+	}
+	if (*chatSession || *permission != "" || *resume != "") && *agent == "" {
+		return errors.New("-chat is an agent's: give -agent too")
+	}
+	if (*permission != "" || *resume != "") && !*chatSession {
+		return errors.New("-permission and -resume are a Chat session's: give -chat too")
 	}
 	command := fs.Args()
 	agentArgs := ""
@@ -926,7 +969,8 @@ func runNew(args []string) error {
 	}
 	// No command is the server's login shell, which is also the only
 	// command an agent's pane may ask for (internal/server/launchrule.go).
-	params := proto.PaneCreateParams{Name: *name, Agent: *agent, Account: *account, AgentArgs: agentArgs, Command: command, Cwd: *cwd, Cols: 120, Rows: 40}
+	params := proto.PaneCreateParams{Name: *name, Agent: *agent, Account: *account, AgentArgs: agentArgs, Command: command, Cwd: *cwd, Cols: 120, Rows: 40,
+		Chat: *chatSession, ChatPermission: *permission, ChatResume: *resume}
 	switch {
 	case onRemoteMachine() && *cwd == "":
 		// The server starts it in that machine's home, as a machine-level
@@ -954,6 +998,11 @@ func runNew(args []string) error {
 	if *account != "" {
 		if err := needAccounts(c); err != nil {
 			return err
+		}
+	}
+	if *chatSession {
+		if miss := c.MissingCapabilities([]string{proto.CapChat}); len(miss) > 0 {
+			return fmt.Errorf("the conch server (pid %d) is from an older build without Chat sessions: upgrade it (conch machine upgrade, or reload it), or start the agent without -chat", c.Server.PID)
 		}
 	}
 	var info proto.PaneInfo

@@ -176,9 +176,19 @@ extension SettingsNav {
     /// for a schema without Git; with one, it is on Git's page.
     public static let groups: [(String, [String])] = [
         ("General", ["ui", "app", browser, "keys", "notify", "update"]),
-        ("Agents", ["agents", skills, "teams", "permissions", "brain"]),
+        ("Agents", ["agents", "chat", skills, "teams", "permissions", "brain"]),
         ("Workspace", ["git", "verify", "shell", "preview", "actions"]),
         ("Machines", ["remote", "sandbox", "web"]),
+    ]
+
+    /// Sections drawn indented under another in the sidebar: Chat is
+    /// Agents' (board 21).
+    public static let subOf = ["chat": "agents"]
+
+    /// What else a section's page shows, for search: settings kept in
+    /// another table but drawn there, found by their old names too.
+    public static let shownOn: [String: String] = [
+        "chat": "agent chat open new sessions as opens_as switching agents who carries a switched chat character",
     ]
 
     /// ids grouped for the sidebar, in the groups' order, empty groups left out.
@@ -210,11 +220,11 @@ extension SettingsNav {
             if let s = schema.first(where: { $0.id == id }) {
                 // A page finds what is shown on it: Git, Checks & autopilot's.
                 let guests = schema.filter { mergedInto[$0.id] == id }
-                text = ([s] + guests).flatMap(hay).joined(separator: " ").lowercased()
+                text = (([s] + guests).flatMap(hay) + [shownOn[id] ?? ""]).joined(separator: " ").lowercased()
             } else if id == browser {
                 text = browserSearchText
             } else {
-                text = "\(skillsTitle) skill skills mcp server servers library conch-factory conch-team conch-review conch-ship conch-autopilot autopilot conch-qa conch-cicd conch-setup conch-status".lowercased()
+                text = "\(skillsTitle) skill skills mcp server servers library conch-factory conch-team conch-review conch-ship conch-autopilot autopilot conch-qa conch-cicd conch-setup conch-status conch-manage sandbox".lowercased()
             }
             return words.allSatisfy { text.contains($0) }
         }

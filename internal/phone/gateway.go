@@ -357,6 +357,13 @@ var routes = []route{
 	{"POST", "/api/push", PermFull, (*Gateway).push},
 	{"POST", "/api/pr", PermFull, (*Gateway).openPR},
 	{"GET", "/api/artifacts", PermView, (*Gateway).artifacts},
+	{"GET", "/api/chat", PermView, (*Gateway).chatView},
+	{"POST", "/api/chat/send", PermReply, (*Gateway).chatSend},
+	{"POST", "/api/chat/answer", PermReply, (*Gateway).chatAnswer},
+	{"POST", "/api/chat/stop", PermReply, (*Gateway).chatStop},
+	{"POST", "/api/chat/queue", PermReply, (*Gateway).chatQueue},
+	{"POST", "/api/chat/set", PermReply, (*Gateway).chatSet},
+	{"GET", "/api/chat/picture", PermView, (*Gateway).chatPicture},
 }
 
 // SocketPath is where the WebSocket is opened.
@@ -538,10 +545,7 @@ func (g *Gateway) serveRoute(w http.ResponseWriter, r *http.Request, rts []route
 			g.fail(w, r, apiErr(CodeForbidden, "the "+CSRFHeader+" header is missing or wrong; take it from /api/hello"))
 			return
 		}
-		limit := int64(maxBody)
-		if l, ok := bodyLimits[rt.path]; ok {
-			limit = l
-		}
+		limit := bodyLimit(rt.path, r)
 		// Said before any of it is read when the request says its size.
 		tooLarge := apiErr(CodeBadRequest, "the request is larger than "+byteSize(limit)+", the most "+rt.path+" takes")
 		if r.ContentLength > limit {
@@ -867,6 +871,9 @@ func (g *Gateway) answer(rq *request) (any, *APIError) {
 	if info.State != proto.PaneRunning || info.Agent == nil || info.Agent.State != proto.AgentBlocked {
 		return nil, apiErr(CodeNotWaiting, "the agent in "+req.Pane+" isn't waiting for an answer; nothing was sent")
 	}
+	if info.Chat && len(c.MissingCapabilities([]string{proto.CapChat})) == 0 {
+		return g.chatAnswerChoice(rq, c, info, id, req)
+	}
 	// The screen is read once, and both the question and the keys come
 	// from that one reading.
 	var screen proto.PaneReadResult
@@ -906,6 +913,12 @@ func (g *Gateway) task(rq *request) (any, *APIError) {
 	c, machine, aerr := g.machineFor(rq.dev, req.Machine)
 	if aerr != nil {
 		return nil, aerr
+	}
+	// An older server would start a terminal and say nothing.
+	if req.Chat {
+		if aerr := g.lacks(machine, c, proto.CapChat, proto.CapChatTask); aerr != nil {
+			return nil, aerr
+		}
 	}
 	// One try is the server's to name. Several are named here, as `conch
 	// task -n` names them — the task's branch, then the agent and a count
@@ -950,7 +963,7 @@ func (g *Gateway) task(rq *request) (any, *APIError) {
 		}
 		var info proto.PaneInfo
 		aerr = g.callOn(rq, c, taskTimeout, proto.MethodTaskCreate, proto.TaskCreateParams{
-			ProjectID: req.Project, Prompt: req.Prompt, Agent: req.Agent, Name: name, Branch: branch, Cols: 120, Rows: 40}, &info)
+			ProjectID: req.Project, Prompt: req.Prompt, Agent: req.Agent, Name: name, Branch: branch, Cols: 120, Rows: 40, Chat: req.Chat, ChatModel: req.ChatModel}, &info)
 		if aerr != nil {
 			if n > 0 {
 				// The ones already started run on: hand them back, and
@@ -1071,7 +1084,15 @@ func (g *Gateway) newPane(rq *request) (any, *APIError) {
 		if req.Agent == "" {
 			return nil, apiErr(CodeBadRequest, "an agent pane needs agent")
 		}
-		params.Agent, params.Prompt = req.Agent, req.Prompt
+		params.Agent, params.Prompt, params.Chat = req.Agent, req.Prompt, req.Chat
+		if req.Chat {
+			params.ChatModel = req.ChatModel
+		}
+		if req.Chat {
+			if aerr := g.lacks(machine, c, proto.CapChat); aerr != nil {
+				return nil, aerr
+			}
+		}
 	default:
 		return nil, apiErr(CodeBadRequest, "kind is terminal or agent")
 	}

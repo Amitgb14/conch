@@ -357,6 +357,10 @@ final class GhosttyPaneView: NSView {
         let fb = convertToBacking(frame)
         ghostty_surface_set_content_scale(s, fb.width / frame.width, fb.height / frame.height)
         setFrameSize(frame.size)
+        // Another display's scale measures the cells anew in whole pixels,
+        // so the same space can hold other columns (#460): a raw pane laid
+        // out again says its room to the server now, not at the next look.
+        if raw { superview?.needsLayout = true }
     }
 
     override func viewDidMoveToWindow() {
@@ -429,6 +433,29 @@ final class GhosttyPaneView: NSView {
         return chars
     }
 
+    // MARK: measuring (Window → Typing Latency)
+
+    /// Types text as a key press with no key behind it, as the input
+    /// method's committed text is: into the same call every typed key
+    /// ends in, which is the way in the typing measurement times.
+    func typeForProbe(_ text: String) { committed(text) }
+
+    /// The text in view now, as Ghostty has it parsed: the measurement
+    /// sees a key's echo arrive when it changes. Ghostty's own app reads
+    /// the viewport the same way for accessibility.
+    func viewportText() -> String? {
+        guard let s = surface else { return nil }
+        let sel = ghostty_selection_s(
+            top_left: ghostty_point_s(tag: GHOSTTY_POINT_VIEWPORT, coord: GHOSTTY_POINT_COORD_TOP_LEFT, x: 0, y: 0),
+            bottom_right: ghostty_point_s(tag: GHOSTTY_POINT_VIEWPORT, coord: GHOSTTY_POINT_COORD_BOTTOM_RIGHT, x: 0, y: 0),
+            rectangle: false)
+        var t = ghostty_text_s()
+        guard ghostty_surface_read_text(s, sel, &t) else { return nil }
+        defer { ghostty_surface_free_text(s, &t) }
+        guard let p = t.text, t.text_len > 0 else { return "" }
+        return String(decoding: UnsafeRawBufferPointer(start: p, count: Int(t.text_len)), as: UTF8.self)
+    }
+
     // MARK: input methods
     //
     // Keys go through the system's input methods first (interpretKeyEvents),
@@ -445,6 +472,9 @@ final class GhosttyPaneView: NSView {
     private var accumulated: [String]?
 
     override func keyDown(with event: NSEvent) {
+        // How long the key waited for the main thread (Window → Typing
+        // Latency): the event's time against now, before anything else.
+        MainActor.assumeIsolated { KeyDelays.shared.record(event: event.timestamp, now: ProcessInfo.processInfo.systemUptime) }
         guard let s = surface else {
             interpretKeyEvents([event])
             return

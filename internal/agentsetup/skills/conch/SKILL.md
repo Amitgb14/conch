@@ -88,6 +88,30 @@ It exits:
 
 To wait without prompting: `conch wait -state done,waiting -timeout 30m reviewer`.
 
+## Ask an agent without interrupting it
+
+`conch agent prompt` types now. When the other agent is busy, or you only
+need an answer from it, mail it instead: conch holds the message and types
+it in when that agent's turn ends.
+
+```sh
+conch mail send -wait 10m @api "Is the response field total or amount?"
+```
+
+- Address a pane, its name, or — inside a run — `@TASK` and
+  `coordinator`. Ask the teammate that knows rather than guessing.
+- `-wait` prints the reply. Exit `4` means no reply yet: carry on; the
+  reply will reach you as a message when your turn ends. Exit `3` is a
+  refusal — read why, don't retry the same thing.
+- A message that starts with `✉ m4 from …` is mail for you. Just answer
+  it: what you say that turn goes back to its sender. `conch mail reply
+  m4 "…"` answers sooner, before your turn ends. Then go back to what you
+  were doing.
+- Don't wait on an agent that is waiting on you; conch refuses it. Reply
+  to its message instead.
+- `conch mail ls` shows what you sent and were sent, and what each is
+  waiting for.
+
 ## Read what it did
 
 - Prefer files: ask the helper to write its result to a file in its
@@ -162,7 +186,8 @@ Say what you closed and removed when you report back.
 ## The same work as tools, if your client has them
 
 If your client lists conch's MCP tools — `list`, `read`, `start`, `prompt`,
-`wait`, `task`, `rename` — use those instead of the commands above. They are
+`wait`, `task`, `rename`, `mail_send`, `mail_reply`, `mail_inbox` — use
+those instead of the commands above. They are
 the same work: one server, the same scope, the same refusals, but a typed
 result rather than text to parse. If they are not listed, the commands above
 are the way, and the person can add the tools with

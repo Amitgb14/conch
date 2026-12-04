@@ -58,3 +58,30 @@ func TestAgentLaunchArgs(t *testing.T) {
 		t.Error("another shell than the server's is a command of its own")
 	}
 }
+
+// An agent may start a helper as a Chat session, but not one told to ask
+// nobody: that is the helper the rule is about, by another door.
+func TestAgentLaunchChatPermission(t *testing.T) {
+	for perm, ok := range map[string]bool{"": true, proto.ChatPermAsk: true, proto.ChatPermAcceptEdits: false, proto.ChatPermAuto: false, proto.ChatPermFull: false} {
+		_, why := agentLaunch(proto.PaneCreateParams{Agent: "claude", Chat: true, ChatPermission: perm})
+		if (why == "") != ok {
+			t.Errorf("%q: %q", perm, why)
+		}
+	}
+}
+
+// A chat an agent starts from its own pane starts on Ask, whatever [chat]
+// permission says: Full access as the person's default is for the person.
+func TestAgentStartedChatAsks(t *testing.T) {
+	got := agentChatAsks(proto.PaneCreateParams{Agent: "claude", Chat: true})
+	if got.ChatPermission != proto.ChatPermAsk {
+		t.Fatalf("%+v", got)
+	}
+	// Asked for already, or not a chat: left alone.
+	if got := agentChatAsks(proto.PaneCreateParams{Agent: "claude", Chat: true, ChatPermission: "auto"}); got.ChatPermission != "auto" {
+		t.Fatalf("%+v", got)
+	}
+	if got := agentChatAsks(proto.PaneCreateParams{Agent: "claude"}); got.ChatPermission != "" {
+		t.Fatalf("%+v", got)
+	}
+}

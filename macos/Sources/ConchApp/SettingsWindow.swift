@@ -201,6 +201,9 @@ final class SettingsModel: ObservableObject {
                     if savedThemeChanged(f.payload.config, saved.config) { store.chooseTheme("") }
                     // The autopilot reads [verify]; the servers are told now.
                     if f.payload.config["verify"] != saved.config["verify"] { store.pushAutopilotAll() }
+                    // New sessions and tasks open as the agent's Opens as,
+                    // read from the server's agent list: asked again.
+                    if savedOpensAsChanged(f.payload.config, saved.config) { store.checkAgents(on: "local") }
                     form?.reset(saved)
                     saves += 1
                     status = themeSaveNote(f.payload.config, saved.config, dark: store.systemDark)
@@ -346,6 +349,7 @@ struct SettingsView: View {
         let changed = model.form.flatMap { f in s.map { settingsChangedShown(f, $0) } } ?? 0
         // A button, so VoiceOver (and anything pressing by accessibility)
         // can choose a section too.
+        let sub = SettingsNav.subOf[id] != nil
         return Button { model.section = id } label: {
             HStack(spacing: 10) {
                 let look = model.iconLook
@@ -359,7 +363,7 @@ struct SettingsView: View {
                         .help("\(changed) unsaved")
                 }
             }
-            .padding(.horizontal, 10).frame(height: 32)
+            .padding(.horizontal, 10).padding(.leading, sub ? 22 : 0).frame(height: 32)
             .background(RoundedRectangle(cornerRadius: 7).fill(on ? Theme.accentDeep.opacity(0.32) : .clear))
             .overlay(alignment: .leading) {
                 if on { RoundedRectangle(cornerRadius: 2).fill(Theme.accent).frame(width: 3, height: 18).offset(x: -8) }
@@ -574,6 +578,9 @@ struct SectionForm: View {
                 if !pick(["background"]).isEmpty {
                     BackgroundCard(model: model, section: section, fields: pick(Array(BackgroundCard.keys.dropFirst())))
                 }
+                // Switching Agents is on Agents › Chat (board 21), where a
+                // chat is set up — unless the schema has no Chat page.
+                if guest("chat") == nil { SwitchAnimationCard() }
             case "trackers":
                 if !model.trackersFailure.isEmpty {
                     Text(model.trackersFailure).font(.ui(size: 12)).foregroundStyle(Theme.warn)
@@ -620,8 +627,14 @@ struct SectionForm: View {
                             .padding(.horizontal, 16).padding(.bottom, 14)
                     }
                 }
+            case "chat":
+                ChatSettingsPage(model: model, section: section, agents: guest("agents"))
             case "agents":
-                card(nil, fields)
+                card(nil, rest(["opens_as"]))
+                // Open new sessions as is on Agents › Chat (board 21).
+                if guest("chat") == nil, let f = pick(["opens_as"]).first {
+                    OpensAsCard(model: model, section: section, field: f)
+                }
                 AgentAccountsCard(store: model.store)
                 InstalledAgentsCard(store: model.store)
                 ACPAgentsCard(store: model.store)
@@ -696,7 +709,8 @@ struct SectionForm: View {
                 if !fields.isEmpty { card(nil, fields) }
             }
             ForEach(nestedTables, id: \.key) { t in nestedCard(t) }
-            if section.key != "verify" {
+            // The Chat page draws its Model list among New Chats.
+            if section.key != "verify" && section.key != "chat" {
                 // A project's scene is drawn with the Background card.
                 ForEach(maps.filter { !(section.key == "app" && BackgroundCard.keys.contains($0.key)) }, id: \.key) { m in
                     MapList(model: model, section: section, field: m, offer: offer(section, m))

@@ -22,6 +22,7 @@ type Config struct {
 	UI      UICfg      `toml:"ui"`
 	Shell   ShellCfg   `toml:"shell"`
 	Agents  AgentsCfg  `toml:"agents"`
+	Chat    ChatCfg    `toml:"chat"`
 	Brain   BrainCfg   `toml:"brain"`
 	Update  UpdateCfg  `toml:"update"`
 	Remote  RemoteCfg  `toml:"remote"`
@@ -612,6 +613,11 @@ type BrainCfg struct {
 type AgentsCfg struct {
 	// Default is the agent c starts: claude, codex, gemini or opencode.
 	Default string `toml:"default"`
+	// OpensAs is how a new session of each agent opens in Conch.app, by
+	// the agent's name: "terminal" (the default) or "chat" — a Chat
+	// session spoken to in the agent's own protocol (#428). The TUI and
+	// the phone open terminals either way.
+	OpensAs map[string]string `toml:"opens_as,omitempty"`
 	// PermissionMode is how [[permissions]] rules are used: "on" (the
 	// default) answers by them, "dry-run" only records what they would
 	// have answered, "off" ignores them.
@@ -628,6 +634,12 @@ type AgentsCfg struct {
 	// than having the next server resume them by itself. A server stopped
 	// on purpose (conch server stop) never resumes them either way.
 	NoAutoResume bool `toml:"no_auto_resume,omitempty"`
+	// AfterRestart is how the agents brought back after a reboot or a
+	// crash come back: empty is each as it was — an idle agent idle and
+	// parked, holding no memory until it is opened, a working or waiting
+	// one running on its conversation, never prompted; AfterRestartIdle
+	// brings every one back parked (internal/server/autoresume.go).
+	AfterRestart string `toml:"after_restart,omitempty"`
 	// NoMoveAtLimit keeps a Claude Code agent its plan stopped on its
 	// account, rather than moving it to the one with most room and
 	// carrying on (internal/server/accountmove.go). It stops the move
@@ -653,6 +665,47 @@ type AgentsCfg struct {
 	// your login shell fills in, and switches agy's modelProvider for
 	// that launch alone. Empty leaves agy signed in as it is.
 	AntigravityAPIKeyEnv string `toml:"antigravity_api_key_env,omitempty"`
+	// HideBranch leaves the branch off each agent's row in the tree (the
+	// TUI's and Conch.app's sidebar): a long branch name crowds out the
+	// agent's name, and its state shows there instead. The branch is still
+	// in the pane's header, the Branches section and the Agents page.
+	HideBranch bool `toml:"hide_branch,omitempty"`
+	// Park ends the program of an agent left idle for ParkAfter minutes,
+	// to give back the memory it holds, and keeps its pane to resume the
+	// conversation in when the pane is opened or anything is sent to it
+	// (internal/server/park.go). Off unless asked for.
+	Park bool `toml:"park,omitempty"`
+	// ParkAfter is how many idle minutes park waits; 0 or unset is
+	// ParkAfterDefault.
+	ParkAfter int `toml:"park_after,omitempty"`
+	// Warm names the agents a spare is kept started for, in the folder
+	// one was last started in, so the next one there opens at once rather
+	// than after the agent's own start-up (internal/server/spares.go). A
+	// spare is an idle agent: it holds its memory, and spends nothing
+	// until it is given a message. None unless asked for.
+	Warm []string `toml:"warm,omitempty"`
+}
+
+// AfterRestartIdle is AgentsCfg.AfterRestart for bringing every agent
+// back parked after a restart, whatever it was doing.
+const AfterRestartIdle = "idle"
+
+// ParkAfterDefault is how long an agent sits idle before it is parked
+// when nothing says otherwise: long enough that an agent between two
+// messages is left alone, short enough that the agents of a morning give
+// their memory back by the afternoon.
+const ParkAfterDefault = 30
+
+// ParkMinutes is how many idle minutes an agent is parked after, or 0
+// when parking is off.
+func (a AgentsCfg) ParkMinutes() int {
+	if !a.Park {
+		return 0
+	}
+	if a.ParkAfter <= 0 {
+		return ParkAfterDefault
+	}
+	return a.ParkAfter
 }
 
 // ShellCfg holds settings for terminal panes.
@@ -661,6 +714,10 @@ type ShellCfg struct {
 	// user's own .zshrc; "" keeps the theme .zshrc chooses. Terminals
 	// already open follow a change (internal/server/shelltheme.go).
 	OMZTheme string `toml:"omz_theme"`
+	// Warm keeps a terminal started, in the folder the last one was
+	// opened in, so the next one opens at once rather than after the
+	// shell has read its configuration. Off unless asked for.
+	Warm bool `toml:"warm,omitempty"`
 }
 
 // UICfg holds TUI preferences.
@@ -708,6 +765,68 @@ type UICfg struct {
 	// keep their sections either way, so nothing is hidden by being closed.
 	TreeGroups string `toml:"tree_groups,omitempty"`
 }
+
+// ChatCfg is what a new Chat session starts with (#428).
+type ChatCfg struct {
+	// Permission is what the agent may do unasked: "ask" (the default),
+	// "accept_edits", "auto", "full", or "plan" — Ask, in plan mode, for
+	// an agent that has one — never more than the agent itself enforces.
+	Permission string `toml:"permission,omitempty"`
+	// FollowUp is what Enter does with a message while the agent works:
+	// "queue" (the default) or "steer"; the other key does the other.
+	FollowUp string `toml:"follow_up,omitempty"`
+	// NoCheckpoints stops conch saving the worktree before each turn, which
+	// is what restoring files, Edit from here and Fork from here use.
+	NoCheckpoints bool `toml:"no_checkpoints,omitempty"`
+	// QueueMax is how many messages a chat holds while its agent works;
+	// one more is refused until there is room. 0 is DefaultChatQueueMax.
+	QueueMax int `toml:"queue_max,omitempty"`
+	// FullAgents limits Permission "full" to these agents; the rest start
+	// on Ask. None named is every agent.
+	FullAgents []string `toml:"full_agents,omitempty"`
+	// Models is the model a new Chat session of each agent starts on, by
+	// agent; an agent not named starts on its own default.
+	Models map[string]string `toml:"models,omitempty"`
+
+	// How a chat reads, in Conch.app (board 21): Style "geist" (the
+	// default), "plex" or "inter"; TextSize "small", "default" or
+	// "large"; Width "readable" (a centred column, the default) or
+	// "wide"; Thinking "folded" (the default) or "shown".
+	Style    string `toml:"style,omitempty"`
+	TextSize string `toml:"text_size,omitempty"`
+	Width    string `toml:"width,omitempty"`
+	Thinking string `toml:"thinking,omitempty"`
+}
+
+// ChatPermPlan is [chat] permission's "plan": Ask, in plan mode.
+const ChatPermPlan = "plan"
+
+// FullFor says Permission "full" reaches agent.
+func (c ChatCfg) FullFor(agent string) bool {
+	if len(c.FullAgents) == 0 {
+		return true
+	}
+	for _, a := range c.FullAgents {
+		if a == agent {
+			return true
+		}
+	}
+	return false
+}
+
+// DefaultChatQueueMax is a chat's queue when [chat] queue_max is unset.
+const DefaultChatQueueMax = 10
+
+// QueueLimit is QueueMax, or the default.
+func (c ChatCfg) QueueLimit() int {
+	if c.QueueMax > 0 {
+		return c.QueueMax
+	}
+	return DefaultChatQueueMax
+}
+
+// OpensAsChat says a new session of agent opens as a Chat session.
+func (c AgentsCfg) OpensAsChat(agent string) bool { return c.OpensAs[agent] == "chat" }
 
 // NotifyCfg controls how the TUI tells you an agent needs attention while
 // you are looking at a different pane.

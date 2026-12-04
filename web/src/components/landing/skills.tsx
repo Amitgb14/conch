@@ -105,6 +105,14 @@ const skills: Skill[] = [
     asks: ["Morning — what's going on?", "Which agents are waiting on me, and for what?"],
     slash: "/conch-status",
   },
+  {
+    name: "conch-manage",
+    tagline: "conch, run for you",
+    body: "Does with a command what you would do with keys and menus: puts panes side by side, opens terminals, starts and moves agents, adds machines, and makes, stops or deletes sandboxes — asking before anything that costs money, deletes or installs.",
+    steps: ["Looks at what runs and what is on screen", "Says what it will do, and its cost", "Does it once you say yes", "Checks it took"],
+    asks: ["Put the reviewer next to me.", "Make me a sandbox for the load test."],
+    slash: "/conch-manage",
+  },
 ]
 
 const line = ["ticket", "spec", "build", "review", "fix", "test", "pull request", "CI", "merge", "retro"]

@@ -44,6 +44,10 @@ type entry struct {
 	// look found them (background.go).
 	jobs    []proto.BackgroundJob
 	project *project // nil when the pane is outside any project
+	// chat says the pane is a Chat session: its program is conch chat
+	// (chat.go). Set when it starts so and when its host attaches, which
+	// is how a reload learns it again.
+	chat bool
 
 	screen        []string // cached plain screen
 	screenVersion uint64
@@ -73,6 +77,9 @@ type entry struct {
 	// turns counts the agent starting work, guarded by mu: what tells a
 	// prompt's end from a state left over from before it (see prompt.go).
 	turns int
+	// typed is when somebody last typed into the pane, guarded by mu:
+	// mail waits a moment after it (mail.go).
+	typed time.Time
 
 	// lineage is the pane that started this one, then its creator, and so
 	// on; guarded by mu. Empty for a pane started from outside the panes.
@@ -112,6 +119,25 @@ type entry struct {
 	// (continueWhenReady), guarded by mu: carried through a reload, whose
 	// new process has none of the old one's goroutines.
 	continuing bool
+	// chatRace is the chat answering the same question (chat.ask).
+	chatRace *proto.ChatRace
+	// chatTitle is a chat's title from its first message: what a terminal
+	// agent's own title is to its pane (chatsearch.go).
+	chatTitle string
+	// agentArgs are the flags its agent was started with, as the person
+	// (or a switch back) gave them: a switch away keeps their model and
+	// effort for the way back. Set at start, carried through a reload.
+	agentArgs string
+	// parked is the agent this pane will resume when it is woken, while
+	// the placeholder holds its place (park.go); lastInput is when it
+	// was last typed into or sent a message. Both guarded by mu.
+	parked    *proto.ParkedAgent
+	lastInput time.Time
+	// created, when set, is when the pane was first made, kept through
+	// parking and waking, which start a program in its place: the pane is
+	// the same one, and mail tells a pane from a new one with its id by
+	// when it was made. Set before the entry is listed, never changed.
+	created time.Time
 }
 
 func newEntry(p *pane.Pane, dir string, t *detect.Tracker, proj *project) *entry {
@@ -125,6 +151,9 @@ func (e *entry) info() proto.PaneInfo {
 	// would otherwise write that person's clipboard, and a line break
 	// would break the layout.
 	info := e.p.Info()
+	if !e.created.IsZero() {
+		info.Created = e.created
+	}
 	info.Name = gitx.Printable(info.Name)
 	info.Title = gitx.Printable(adapter.CleanTitle(e.p.Title()))
 	e.mu.Lock()
@@ -134,10 +163,18 @@ func (e *entry) info() proto.PaneInfo {
 	info.LastActive = e.lastActive
 	info.Account = e.account
 	info.Team = e.team
+	info.Chat = e.chat
 	info.MovedFrom, info.Replaces = e.movedFrom, e.replaces
 	if e.switchedFrom != nil {
 		sf := *e.switchedFrom
 		info.SwitchedFrom = &sf
+	}
+	if e.chatRace != nil {
+		cr := *e.chatRace
+		info.ChatRace = &cr
+	}
+	if info.Title == "" && e.chatTitle != "" {
+		info.Title = e.chatTitle
 	}
 	turns := e.turns
 	subs := append([]proto.Subagent(nil), e.subagents.list...)
@@ -175,6 +212,24 @@ func (e *entry) info() proto.PaneInfo {
 			Name: st.Agent, State: st.State, Source: st.Source, Reason: gitx.Printable(st.Reason),
 			Message: gitx.Printable(st.Message), SessionID: st.SessionID, Since: st.Since, Tokens: tokens, Failed: st.Failed,
 			Turn: turns, Subagents: subs, Background: len(jobs), Jobs: jobs,
+		}
+	}
+	// A parked pane is its agent's still, idle or done as it was parked,
+	// under the title it gave itself: older clients show it so, and
+	// nothing that addresses the agent by its pane stops finding it.
+	if pk := e.parkedOf(); pk != nil {
+		rec := *pk
+		info.Parked = &rec
+		if info.State == proto.PaneRunning {
+			state := proto.AgentIdle
+			if pk.State == proto.AgentDone {
+				state = proto.AgentDone
+			}
+			info.Agent = &proto.AgentStatus{Name: pk.Agent, State: state, Source: "parked", Reason: "parked",
+				SessionID: pk.Session, Since: pk.Since}
+			if pk.Title != "" {
+				info.Title = gitx.Printable(pk.Title)
+			}
 		}
 	}
 	return info
@@ -335,6 +390,7 @@ func (s *Server) evaluate(e *entry, fn func(*detect.Tracker)) {
 		}
 		s.notifyAgent(info, prevState)
 		s.hookAgent(info, prevState)
+		s.mail.wake() // a turn that ended may free an agent for its mail
 	}
 	s.broadcast(proto.EventPaneUpdated, info)
 }
@@ -412,9 +468,20 @@ func (s *Server) updateUsage(e *entry, path string) {
 	e.mu.Unlock()
 }
 
+// personTyped notes that somebody typed into the pane, which keeps mail
+// out of it for a while: it would land in the middle of their line.
+func (s *Server) personTyped(e *entry) {
+	e.mu.Lock()
+	e.typed = time.Now()
+	e.mu.Unlock()
+}
+
 func (s *Server) userInput(e *entry) {
 	e.evalMu.Lock()
 	defer e.evalMu.Unlock()
+	e.mu.Lock()
+	e.lastInput = time.Now()
+	e.mu.Unlock()
 	s.evaluate(e, func(t *detect.Tracker) { t.UserInput() })
 }
 
@@ -666,6 +733,10 @@ func (s *Server) findAgents() []proto.AgentAvailability {
 	}
 	wg.Wait()
 	var out []proto.AgentAvailability
+	var opens map[string]string
+	if cfg, err := config.Load(); err == nil {
+		opens = cfg.Agents.OpensAs
+	}
 	for i, ad := range ads {
 		av := proto.AgentAvailability{Name: ad.Name(), Label: ad.Label(),
 			Installed: avs[i].Installed, Path: avs[i].Path, Version: avs[i].Version, Tier: ad.Tier(),
@@ -673,6 +744,14 @@ func (s *Server) findAgents() []proto.AgentAvailability {
 		if aa, ok := adapter.AsACP(ad); ok {
 			av.Protocol, av.Sessions = proto.ProtocolACP, lists[i]
 			av.ACP, av.Removable = acpSpecOf(aa.Spec()), aa.Own()
+		}
+		// Whether it can open as a Chat session, and whether it does here
+		// (#428). A client too old to read these opens a terminal, as
+		// before.
+		av.Chat, av.NoChat = adapter.ChatBackend(ad)
+		av.OpensAs = "terminal"
+		if av.Chat != "" && opens[av.Name] == "chat" {
+			av.OpensAs = "chat"
 		}
 		if av.Installed && av.Name == "antigravity" {
 			av.Auth = antigravityAuth(runtime.GOOS, adapter.AntigravityKeyEnv(s.configDir))

@@ -64,6 +64,7 @@ func TestBuildTreeDefault(t *testing.T) {
         b:r1:feat/login
         b:r1:fix/flaky
         more:r1
+      p:r1/worktrees
       p:r1/terminals
         pane:p2
       p:r1/files
@@ -147,6 +148,8 @@ func TestBuildTreeFilter(t *testing.T) {
         pane:p1
       p:r1/branches
         b:r1:feat/login
+      p:r1/worktrees
+        w:r1:/src/api.worktrees/feat-login
 `
 	if got != want {
 		t.Fatalf("filtered tree:\n%s\nwant:\n%s", got, want)
@@ -236,6 +239,7 @@ func TestBuildTreeGroupedByTab(t *testing.T) {
         b:r1:feat/login
         b:r1:fix/flaky
         more:r1
+      p:r1/worktrees
       p:r1/terminals
         pane:p2
       p:r1/files
@@ -325,6 +329,7 @@ func TestBuildTreeFolders(t *testing.T) {
         b:r1:feat/login
         b:r1:fix/flaky
         more:r1
+      p:r1/worktrees
       p:r1/terminals
         folder:r1/4/eng
           pane:p2

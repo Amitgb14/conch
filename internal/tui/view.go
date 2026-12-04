@@ -186,10 +186,19 @@ func (m Model) rowLine(r row, w int) string {
 	// name somebody gave it. It is drawn apart from the label so it can
 	// keep the agent's own colour, which the label's style would take.
 	mark, markStyle := "", styleMuted
+	// tag says an agent runs over ACP: one conch knows takes the mark of
+	// the agent behind it (claude-agent-acp Claude's), so without it the
+	// row could not be told from that agent's own.
+	tag := ""
 	if r.kind == kindPane {
 		if p := m.pane(r.machine, r.paneID); p != nil {
 			mark, markStyle = m.agentMark(*p)
 			label = undoubleMark(label, mark)
+			if p.Agent != nil {
+				if _, isACP := m.acpBase(p.Agent.Name); isACP {
+					tag = acpTag
+				}
+			}
 		}
 	}
 	if r.kind == kindBranch {
@@ -204,7 +213,7 @@ func (m Model) rowLine(r row, w int) string {
 		if glyph != "" {
 			plain += " "
 		}
-		return styleSel.Render(spread(plain+mark+label, ansi.Strip(right), w))
+		return styleSel.Render(spread(plain+mark+label+tag, ansi.Strip(right), w))
 	}
 
 	if selected {
@@ -212,7 +221,7 @@ func (m Model) rowLine(r row, w int) string {
 		if glyph != "" {
 			plain += " "
 		}
-		plain += mark + label
+		plain += mark + label + tag
 		style := styleSelDim
 		if m.focus == focusSidebar && m.overlay == nil {
 			style = styleSel
@@ -224,7 +233,7 @@ func (m Model) rowLine(r row, w int) string {
 	if glyph != "" {
 		left += " "
 	}
-	left += markStyle.Render(mark) + labelStyle.Render(label)
+	left += markStyle.Render(mark) + labelStyle.Render(label) + styleMuted.Render(tag)
 	line := spread(left, right, w)
 	if m.hovering(r.id) {
 		// A tint under what the pointer is on, keeping the row's own
@@ -287,6 +296,8 @@ func (m Model) rowParts(r row) (glyph string, glyphStyle lipgloss.Style, label s
 		return "◆", styleAccent, proj.Name, styleBold, joinRight(right, m.attentionBadge(r.machine, proj.ID))
 	case kindBranches:
 		return "", glyphStyle, "Branches", styleMuted, styleMuted.Render(fmt.Sprint(r.count))
+	case kindWorktrees:
+		return "", glyphStyle, "Worktrees", styleMuted, worktreesParts(m.project(r.machine, r.projectID), r.count)
 	case kindAgents:
 		u := m.projectUsage(r.machine, r.projectID)
 		if r.projectID == "" {
@@ -355,7 +366,7 @@ func (m Model) rowParts(r row) (glyph string, glyphStyle lipgloss.Style, label s
 		}
 		if p.State == proto.PaneExited {
 			right = style.Render(state)
-		} else if p.Branch != "" {
+		} else if p.Branch != "" && !(p.Agent != nil && m.cfg.Agents.HideBranch) {
 			right = styleMuted.Render(p.Branch)
 		} else if state != "" && p.Agent != nil {
 			right = style.Render(state)
@@ -392,7 +403,7 @@ func (m Model) branchParts(r row) (string, lipgloss.Style, string, lipgloss.Styl
 	}
 	var wt *proto.WorktreeInfo
 	for i := range proj.Worktrees {
-		if proj.Worktrees[i].Branch == r.branch {
+		if proj.Worktrees[i].Branch == r.branch && (r.worktree == "" || proj.Worktrees[i].Path == r.worktree) {
 			wt = &proj.Worktrees[i]
 		}
 	}
@@ -404,6 +415,18 @@ func (m Model) branchParts(r row) (string, lipgloss.Style, string, lipgloss.Styl
 		}
 	}
 
+	// Under Worktrees a row is the checkout: its changes and what its
+	// clones saved, the rest being the same branch's row under Branches.
+	if r.worktree != "" {
+		var parts []string
+		if wt != nil && wt.Status != nil && !wt.Status.Clean() {
+			parts = append(parts, diffStat(wt.Status.Added, wt.Status.Deleted))
+		}
+		if wt != nil && wt.Saved > 0 {
+			parts = append(parts, styleOK.Render(savedShort(wt.Saved)))
+		}
+		return glyph, glyphStyle, r.branch, labelStyle, strings.Join(parts, " ")
+	}
 	var parts []string
 	// Agents working on this branch, worst state first.
 	if g, style, ok := m.branchAgentGlyph(r.machine, proj.ID, r.branch); ok {
@@ -572,6 +595,8 @@ func (m Model) paneGlyph(p proto.PaneInfo) (glyph, label string, style lipgloss.
 		return "›", "", styleMuted
 	}
 	switch {
+	case p.Parked != nil: // its program ended to save memory; opening it resumes it
+		return "◌", "parked", styleMuted
 	case p.Agent.Failed && (p.Agent.State == proto.AgentDone || p.Agent.State == proto.AgentIdle):
 		return "✗", "failed", styleErr
 	}
@@ -690,6 +715,10 @@ func (m Model) leafTitle(l *leaf) string {
 	case kindBranches:
 		if proj := m.project(v.Machine, v.ProjectID); proj != nil {
 			return " branches · " + proj.Name + " "
+		}
+	case kindWorktrees:
+		if proj := m.project(v.Machine, v.ProjectID); proj != nil {
+			return " worktrees · " + proj.Name + " "
 		}
 	case kindAgents, kindTerminals, kindSSH:
 		what := map[nodeKind]string{kindAgents: "agents", kindTerminals: "terminals", kindSSH: "ssh"}[v.Kind]
@@ -825,6 +854,10 @@ func (m Model) leafBody(l *leaf, w, h int, focused bool) []string {
 	case kindBranches:
 		if proj := m.project(v.Machine, v.ProjectID); proj != nil {
 			return m.branchesLines(v.Machine, *proj, w)
+		}
+	case kindWorktrees:
+		if proj := m.project(v.Machine, v.ProjectID); proj != nil {
+			return m.worktreesLines(v.Machine, *proj, w)
 		}
 	case kindAgents, kindTerminals, kindSSH:
 		return m.sectionLines(v.Machine, v.ProjectID, v.Kind, w)
@@ -1044,7 +1077,11 @@ func (m Model) projectLines(mid string, proj proto.ProjectInfo, w int) []string 
 	}
 
 	if proj.Git {
-		lines = append(lines, "", styleBold.Render("Worktrees")+styleMuted.Render(fmt.Sprintf("  %d", len(proj.Worktrees))))
+		head := styleBold.Render("Worktrees") + styleMuted.Render(fmt.Sprintf("  %d", len(proj.Worktrees)))
+		if n := worktreesSaved(linkedWorktrees(proj)); n > 0 {
+			head += styleMuted.Render(" · ") + styleOK.Render(savedBytes(n)+" saved by copy-on-write")
+		}
+		lines = append(lines, "", fit(head, w))
 		for _, wt := range proj.Worktrees {
 			name := wt.Branch
 			if wt.Detached && wt.Branch == "" {
@@ -1621,7 +1658,9 @@ var (
 	// program conch does not know (proto.ACPBaseAgent says ""): a plug,
 	// for the protocol it is plugged in by. One conch knows takes the
 	// mark of the agent behind it — claude-agent-acp Claude's.
-	agentDotACP   = "🔌"
+	agentDotACP = "🔌"
+	// acpTag follows the name of an agent over ACP in the tree.
+	acpTag        = " ACP"
 	agentGlyphACP = "\uf1e6" // Font Awesome's plug
 	// agentColors are the agents' own where a brand publishes one, for the
 	// glyph in nerd mode; a dot carries its colour in the emoji itself and

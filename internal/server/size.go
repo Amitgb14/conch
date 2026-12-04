@@ -9,6 +9,15 @@ import "sync"
 // is kept, and the one used is that of the client the person last typed
 // into — tmux's window-size latest. Until anyone has, the last resize
 // wins, as it always did.
+//
+// Only a client that shows the pane — one that asked for a size for it —
+// takes it by typing. `conch send`, an agent's `conch mcp` driving the
+// helper it started, a hook: they type into a pane they do not draw, and
+// counting them (2026-11-30) handed the pane to a connection that lives
+// as long as the agent does, so every size the app asked for after was
+// kept and never applied, and the app drew the pane at its room while
+// the program wrote for the old size — an agent's screen piled on itself.
+// tmux's send-keys does not change the latest client either.
 type paneSizes struct {
 	mu   sync.Mutex
 	want map[string]map[*client][2]int // pane → client → the size it asked for
@@ -28,6 +37,13 @@ type handBack struct {
 
 // ask records c's size for a pane and says whether to apply it now.
 func (z *paneSizes) ask(c *client, pane string, cols, rows int) bool {
+	ok, _ := z.askedBy(c, pane, cols, rows)
+	return ok
+}
+
+// askedBy is ask, also naming the client that holds the pane when c's
+// size has to wait.
+func (z *paneSizes) askedBy(c *client, pane string, cols, rows int) (bool, *client) {
 	z.mu.Lock()
 	defer z.mu.Unlock()
 	if z.want == nil {
@@ -46,20 +62,21 @@ func (z *paneSizes) ask(c *client, pane string, cols, rows int) bool {
 	z.n++
 	z.when[pane][c] = z.n
 	by := z.by[pane]
-	return by == nil || by == c
+	return by == nil || by == c, by
 }
 
 // input notes that the person typed into a pane through c, and returns
-// c's size for it to apply, if c ever asked for one.
+// c's size for it to apply. A client that never asked for a size for the
+// pane does not show it, and takes nothing (see the type).
 func (z *paneSizes) input(c *client, pane string) ([2]int, bool) {
 	z.mu.Lock()
 	defer z.mu.Unlock()
-	if z.by == nil {
-		z.want, z.by = map[string]map[*client][2]int{}, map[string]*client{}
+	size, ok := z.want[pane][c]
+	if !ok {
+		return [2]int{}, false
 	}
 	z.by[pane] = c
-	size, ok := z.want[pane][c]
-	return size, ok
+	return size, true
 }
 
 // forget drops a client that has gone: its sizes, and its claim on any

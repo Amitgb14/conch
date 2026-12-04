@@ -17,6 +17,7 @@ import (
 
 	"github.com/Amitgb14/conch/internal/buildinfo"
 	"github.com/Amitgb14/conch/internal/detect"
+	"github.com/Amitgb14/conch/internal/gitx"
 	"github.com/Amitgb14/conch/internal/pane"
 	"github.com/Amitgb14/conch/internal/proto"
 )
@@ -167,8 +168,11 @@ func TestA5RunLogLoad(t *testing.T) {
 	if l := loadRunLog(dir, false); len(l.interruptedRuns()) != 0 {
 		t.Fatal("corrupt file should give an empty log")
 	}
-	if b, _ := os.ReadFile(path); string(b) != "{broken" {
-		t.Fatal("a corrupt log must not be overwritten")
+	// Set aside rather than overwritten, so what it held can be looked at.
+	if aside, _ := filepath.Glob(path + ".corrupt-*"); len(aside) != 1 {
+		t.Fatalf("a corrupt log must be kept: %v", aside)
+	} else if b, _ := os.ReadFile(aside[0]); string(b) != "{broken" {
+		t.Fatalf("kept as it was: %q", b)
 	}
 
 	now := time.Now()
@@ -1018,7 +1022,14 @@ func TestA5CopyFile(t *testing.T) {
 	f, _ := os.Create(big)
 	f.Truncate(maxLocalFile + 1)
 	f.Close()
-	if why := copyFile(big, filepath.Join(dir, "bigcopy"), false); why != "larger than 10 MB" {
+	// A clone costs no space, so the cap is only for a copy of the bytes.
+	probe := filepath.Join(dir, "probe")
+	clones := gitx.CloneFile(src, probe) == nil
+	os.Remove(probe)
+	switch why := copyFile(big, filepath.Join(dir, "bigcopy"), false); {
+	case clones && why != "":
+		t.Fatalf("big, cloned: %q", why)
+	case !clones && why != "larger than 10 MB":
 		t.Fatalf("big: %q", why)
 	}
 	// The destination's parent is a file.

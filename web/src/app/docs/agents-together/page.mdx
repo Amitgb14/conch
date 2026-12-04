@@ -31,7 +31,7 @@ Or `i` on a pane then `S`, or `,` → **Agents** → **conch's skills…**. In t
 
 ## Asking an agent for a second opinion
 
-Start an agent (`c`) and ask in plain words. It starts a helper as a task on its own branch, waits, reads what it wrote and tells you. If the helper asks a question, the agent tells you which pane is waiting.
+Start an agent (`c`) and ask in plain words. It starts a helper as a task on its own branch, waits, reads what it wrote and tells you. If the helper asks something, it says which pane waits.
 
 **How:** _"Get a second opinion on the change on this branch from another agent, and tell me what it found."_
 
@@ -46,13 +46,14 @@ conch agent prompt p12 "Review the diff on conch/grok-bot"
 conch agent prompt -wait p12 "Run the tests and say what failed"
 conch agent prompt -at +30m p12 "Check CI"   # later, once it is free
 conch read p12                               # its answer
+conch mail send -wait 10m p12 "Which field does the cart read?"   # mail: held until its turn ends
 ```
 
 An agent reaches only the panes it started and its own project's.
 
 ## A team, a review loop, a factory
 
-Ask for the other skills the same way, or by name in Claude Code. [Skills](/docs/skills) shows each in use.
+Ask for the others the same way, or by name. [Skills](/docs/skills) shows each.
 
 | Ask | Skill |
 | --- | --- |
@@ -65,6 +66,7 @@ Ask for the other skills the same way, or by name in Claude Code. [Skills](/docs
 | _"Why is CI red?"_ | conch-cicd |
 | _"Set up this repo."_ | conch-setup |
 | _"What's going on?"_ | conch-status |
+| _"Make me a sandbox."_ | conch-manage |
 
 <AutopilotLoop />
 

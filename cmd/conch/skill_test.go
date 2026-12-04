@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -20,7 +21,15 @@ func TestSkillCommandsExist(t *testing.T) {
 	}
 }
 
-func skillCommandsExist(t *testing.T, text string) {
+// skillT is what skillCommandsExist reports through: a test, or a
+// recorder in the test of the check itself.
+type skillT interface {
+	Helper()
+	Errorf(format string, args ...any)
+	Fatalf(format string, args ...any)
+}
+
+func skillCommandsExist(t skillT, text string) {
 	// Only code — fenced blocks and `spans` — holds commands; prose says
 	// "a conch pane" without meaning one.
 	var code []string
@@ -66,17 +75,23 @@ func skillCommandsExist(t *testing.T, text string) {
 				}
 			}
 		}
-		var line string
+		// Every usage line of the command counts: one command can have
+		// several (conch new, and conch new -agent claude; each sandbox
+		// verb), and a subcommand can be one of a line's alternatives
+		// (conch agent status | install claude).
+		parent, sub, hasSub := strings.Cut(cmd, " ")
+		var lines []string
 		for i, l := range usageLines {
 			// A command another machine can run is listed as
 			// "conch [-m MACHINE] autopilot push".
 			l := strings.Replace(l, "conch [-m MACHINE] ", "conch ", 1)
-			if strings.Contains(l, "conch "+cmd+" ") || strings.HasSuffix(strings.TrimSpace(l), "conch "+cmd) || strings.Contains(l, "conch "+cmd+"\t") {
+			alt := hasSub && strings.Contains(l, "conch "+parent+" ") && (strings.Contains(l, "| "+sub+" ") || strings.HasSuffix(strings.TrimSpace(l), "| "+sub))
+			if alt || strings.Contains(l, "conch "+cmd+" ") || strings.HasSuffix(strings.TrimSpace(l), "conch "+cmd) || strings.Contains(l, "conch "+cmd+"\t") {
 				// A command's flags may continue on its next lines.
-				line = strings.Join(usageLines[i:min(i+4, len(usageLines))], " ")
-				break
+				lines = append(lines, strings.Join(usageLines[i:min(i+4, len(usageLines))], " "))
 			}
 		}
+		line := strings.Join(lines, " ")
 		if line == "" {
 			t.Errorf("the skill uses `conch %s`, which conch doesn't have", cmd)
 			continue
@@ -194,7 +209,7 @@ func TestPrintSkill(t *testing.T) {
 	}
 	var err error
 	out, _ := a4Capture(t, "", func() { err = printSkill([]string{"-list"}) })
-	if err != nil || out != "conch\nconch-autopilot\nconch-cicd\nconch-factory\nconch-qa\nconch-review\nconch-setup\nconch-ship\nconch-status\nconch-team\n" {
+	if err != nil || out != "conch\nconch-autopilot\nconch-cicd\nconch-factory\nconch-manage\nconch-qa\nconch-review\nconch-setup\nconch-ship\nconch-status\nconch-team\n" {
 		t.Fatalf("-list: %v %q", err, out)
 	}
 	out, _ = a4Capture(t, "", func() { err = printSkill(nil) })
@@ -207,6 +222,42 @@ func TestPrintSkill(t *testing.T) {
 	for _, bad := range [][]string{{"-x"}, {"a", "b"}} {
 		if err := printSkill(bad); err == nil || !strings.Contains(err.Error(), "usage: conch skill") {
 			t.Fatalf("%v: %v", bad, err)
+		}
+	}
+}
+
+// recordT keeps what the check said, so the check itself can be tested.
+type recordT struct{ errs []string }
+
+func (r *recordT) Helper()                   {}
+func (r *recordT) Errorf(f string, a ...any) { r.errs = append(r.errs, fmt.Sprintf(f, a...)) }
+func (r *recordT) Fatalf(f string, a ...any) { r.errs = append(r.errs, fmt.Sprintf(f, a...)) }
+
+// The check reads every usage line of a command, so a command with more
+// than one (conch new -agent, each sandbox verb) or a subcommand given as
+// an alternative (conch agent status | install) passes — and still fails
+// a flag none of them takes, or a command conch doesn't have.
+func TestSkillCheckCatchesMistakes(t *testing.T) {
+	good := "```sh\n" + strings.Join([]string{
+		"conch status -json", "conch view", "conch new -agent claude", "conch new -name x -- ls",
+		"conch agent install claude", "conch agent status",
+		"conch sandbox -provider daytona snapshot -name base ID", "conch sandbox -provider daytona stop -y ID",
+		"conch wait -state done -timeout 30m p1",
+	}, "\n") + "\n```\n"
+	var r recordT
+	skillCommandsExist(&r, good)
+	if len(r.errs) != 0 {
+		t.Fatalf("real commands refused: %q", r.errs)
+	}
+	for _, bad := range []string{
+		"conch new -bogus x", "conch frobnicate", "conch agent install -everything claude",
+		"conch sandbox -provider daytona create -colour red", "conch wait -forever p1",
+	} {
+		var r recordT
+		// Four good lines with it, so the check finds enough to look at.
+		skillCommandsExist(&r, "```sh\nconch status\nconch view\nconch doctor\nconch machine ls\nconch status -json\n"+bad+"\n```\n")
+		if len(r.errs) == 0 {
+			t.Errorf("%q passed the check", bad)
 		}
 	}
 }

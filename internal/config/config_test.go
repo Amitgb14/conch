@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/BurntSushi/toml"
 )
 
 func TestMergeEnv(t *testing.T) {
@@ -376,5 +378,43 @@ func TestAutoReviewDefault(t *testing.T) {
 	cfg, err = Load()
 	if err != nil || cfg.Verify.AutoReview || !cfg.Verify.ResolveThreads {
 		t.Fatalf("after a save: %+v %v", cfg.Verify, err)
+	}
+}
+
+// [chat]'s new keys load, and a config without them still does.
+func TestChatLooksAndDefaultsLoad(t *testing.T) {
+	var c Config
+	if _, err := toml.Decode(`[chat]
+style = "plex"
+text_size = "large"
+width = "wide"
+thinking = "shown"
+permission = "plan"
+full_agents = ["claude"]
+[chat.models]
+claude = "claude-haiku-5-5"
+`, &c); err != nil {
+		t.Fatal(err)
+	}
+	ch := c.Chat
+	if ch.Style != "plex" || ch.TextSize != "large" || ch.Width != "wide" || ch.Thinking != "shown" ||
+		ch.Permission != "plan" || len(ch.FullAgents) != 1 || ch.Models["claude"] != "claude-haiku-5-5" {
+		t.Fatalf("%+v", ch)
+	}
+	var old Config
+	if _, err := toml.Decode("[chat]\npermission = \"full\"\n", &old); err != nil || old.Chat.Permission != "full" || old.Chat.Models != nil {
+		t.Fatalf("%+v %v", old.Chat, err)
+	}
+}
+
+// Full access reaches only the agents full_agents names; none named is every agent.
+func TestChatFullFor(t *testing.T) {
+	every := ChatCfg{Permission: "full"}
+	if !every.FullFor("claude") || !every.FullFor("codex") {
+		t.Fatal("full_agents empty is every agent")
+	}
+	some := ChatCfg{Permission: "full", FullAgents: []string{"claude"}}
+	if !some.FullFor("claude") || some.FullFor("codex") {
+		t.Fatal("only the agents named")
 	}
 }

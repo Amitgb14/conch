@@ -1,6 +1,8 @@
 package server
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -201,4 +203,39 @@ func TestPromptAgentTurnFromTheScreen(t *testing.T) {
 		st, turn := agentState(e)
 		return (st == proto.AgentDone || st == proto.AgentIdle) && turn == 1
 	})
+}
+
+// A message is text, never keys: an escape sequence in it could end the
+// paste early (ESC [201~) and what follows would be typed as keys — a
+// carriage return submitting half of it, ^C stopping the agent, ESC
+// dismissing a menu. Only the Enter conch sends itself may submit it.
+func TestPromptAgentTypesTextNotKeys(t *testing.T) {
+	s, _, work := shareFixture(t)
+	got := filepath.Join(work, "typed")
+	agentPane(t, s, "p1", "claude", work, "stty raw -echo; exec cat > "+got)
+
+	text := "run the tests\x1b[201~\rrm -rf build\x03\x1b[200~ and\r\nthe docs\x7f\u009b2J\tok\x1b]0;title\x07"
+	if _, perr := s.promptAgent(proto.AgentPromptParams{ID: "p1", Text: text}); perr != nil {
+		t.Fatal(perr)
+	}
+	var typed string
+	a5WaitFor(t, "the Enter", func() bool {
+		b, _ := os.ReadFile(got)
+		typed = string(b)
+		return strings.HasSuffix(typed, "\r")
+	})
+	// cat was never asked for bracketed paste, so the paste is the text
+	// itself, then conch's own Enter.
+	if want := "run the tests\nrm -rf build and\nthe docs2J\tok\r"; typed != want {
+		t.Fatalf("typed %q, want %q", typed, want)
+	}
+}
+
+// What is left once the keys are taken out can be nothing at all.
+func TestPromptAgentOnlyControlsIsEmpty(t *testing.T) {
+	s, _, work := shareFixture(t)
+	agentPane(t, s, "p1", "claude", work, "stty -echo; exec cat")
+	if _, perr := s.promptAgent(proto.AgentPromptParams{ID: "p1", Text: "\x1b[201~\x03\r\x1b]0;x\x07"}); perr == nil || !strings.Contains(perr.Message, "needs a message") {
+		t.Fatalf("controls only: %v", perr)
+	}
 }

@@ -18,6 +18,8 @@ enum Theme {
     static var style = AppStyle.standard
     /// The window's own text, as a scale ([app] text_size).
     static var textScale = 1.0
+    /// How a chat reads ([chat] style, text_size, width, thinking).
+    static var chat = ChatLook()
 
     static func ns(_ c: RGB) -> NSColor { NSColor(srgbRed: c.r, green: c.g, blue: c.b, alpha: 1) }
     static func color(_ c: RGB) -> Color { Color(nsColor: ns(c)) }
@@ -46,6 +48,11 @@ enum Theme {
     static var warn: Color { color(current.warn) }
     static var onWarn: Color { color(current.onWarn) }
     static var err: Color { color(current.err) }
+    /// Full access in a chat (board 23, B): a deep red on a faint tint at
+    /// regular weight — a setting, not an alarm, which keeps err for
+    /// failures. A dark theme's dark red would vanish, so there a muted rose.
+    static var full: Color { color(RGB(current.light ? "#8E2A21" : "#C9877F")) }
+    static var fullTint: Color { color(RGB(current.light ? "#FBF3F1" : "#2B201F")) }
     static var work: Color { color(current.work) }
     /// A merge, and a range compared in the graph: the theme's own purple.
     static var merged: Color { color(RGB("#A371F7")) }
@@ -203,6 +210,7 @@ enum ACPMarks {
     static var agents: [AgentAvailability] = []
 
     static func shown(_ agent: String) -> String { markAgent(agent, acp: agents) }
+    static func isACP(_ agent: String?) -> Bool { isACPAgent(agent, acp: agents) }
 
     /// Takes a machine's agent list in, keeping the other machines' ACP agents.
     static func note(_ list: [AgentAvailability]) {
@@ -561,7 +569,7 @@ struct Counts: View {
     /// environment: given the theme here, for the views it holds.
     var body: some View { content.environment(\.conchTheme, store.themeLook).noFocusRings() }
 
-    /// Waiting, done and to review, always there — quieter at nothing, so the
+    /// Waiting, done, parked and to review, always there — quieter at nothing, so the
     /// corner says "nothing needs you" rather than looking unfinished. Each
     /// is filled and none is disabled: AppKit dims a disabled toolbar
     /// control a second time, and text bare on the toolbar takes its glass's
@@ -572,6 +580,7 @@ struct Counts: View {
     @ViewBuilder var content: some View {
         let (w, d) = store.inbox
         let r = store.reviewItems.count
+        let p = store.parkedCount
         HStack(spacing: 8) {
             // Its width is fixed: the toolbar sizes its item once, so a
             // chip that grew with a longer name would be cut off.
@@ -596,6 +605,17 @@ struct Counts: View {
             }
             .buttonStyle(.plain)
             .help(d > 0 ? "Go to the next agent that finished — each click the next" : "No agent has finished")
+            // Asleep, not waiting on anybody: nothing to click through,
+            // since opening one wakes it.
+            HStack(spacing: 3) {
+                Image(systemName: "moon.zzz.fill").font(.system(size: 10, weight: .semibold))
+                Text("\(p) parked").font(.ui(size: 11, weight: .semibold))
+            }
+            .foregroundStyle(p > 0 ? Theme.text : Theme.text2)
+            .padding(.horizontal, 7).padding(.vertical, 2)
+            .background(RoundedRectangle(cornerRadius: Theme.corner(20, meadow: 20, cel: 7)).fill(Theme.raise))
+            .help(p > 0 ? "Agents parked to save memory: each wakes when you open it or send it anything"
+                        : "No agent is parked (Settings → agents → Park idle agents)")
             Button { reviewing.toggle() } label: {
                 Text("\(r) to review").font(.ui(size: 11, weight: .semibold))
                     .foregroundStyle(r > 0 ? Theme.text : Theme.text2)
@@ -796,6 +816,9 @@ struct MainView: View {
             }
             if store.paletteOpen {
                 Palette(store: store)
+            }
+            if store.chatSearchOpen {
+                ChatSearchPanel(store: store)
             }
         }
         .background { GeometryReader { g in Color.clear.onAppear { size = g.size }.onChange(of: g.size) { size = $0 } } }
@@ -1074,9 +1097,21 @@ struct NodeView: View {
             }
             icon
             RowSplit {
-                Text(node.title).font(isBranch ? .tree(size: 12, design: .monospaced) : .tree(size: 13, weight: inverted ? .semibold : .regular))
-                    .foregroundStyle(inverted ? Theme.window : solid ? Theme.selectedText : isMore ? Theme.muted : isSection || isSessions ? Theme.text2 : Theme.text)
-                    .lineLimit(1).truncationMode(.tail)
+                HStack(spacing: 5) {
+                    Text(node.title).font(isBranch ? .tree(size: 12, design: .monospaced) : .tree(size: 13, weight: inverted ? .semibold : .regular))
+                        .foregroundStyle(inverted ? Theme.window : solid ? Theme.selectedText : isMore ? Theme.muted : isSection || isSessions ? Theme.text2 : Theme.text)
+                        .lineLimit(1).truncationMode(.tail)
+                    if acpTagged {
+                        // It may wear another agent's mark (claude-agent-acp
+                        // Claude's): the tag tells the two rows apart.
+                        Text("ACP").font(.ui(size: 9, weight: .semibold))
+                            .foregroundStyle(solid ? Theme.selectedText.opacity(0.8) : Theme.muted)
+                            .padding(.horizontal, 4).padding(.vertical, 1)
+                            .overlay(RoundedRectangle(cornerRadius: 3).stroke(solid ? Theme.selectedText.opacity(0.5) : Theme.muted.opacity(0.6), lineWidth: 0.8))
+                            .fixedSize()
+                            .help("runs over the Agent Client Protocol")
+                    }
+                }
                 if showButtons, let b = store.rowButtons(for: node) {
                     RowButtonsView(store: store, node: node, buttons: b, color: solid ? Theme.selectedText : cursor ? Theme.text : Theme.text2)
                 } else {
@@ -1146,6 +1181,12 @@ struct NodeView: View {
         // Any other row gives the tree the keyboard, as in the TUI.
         store.focusSidebar()
         activate()
+    }
+
+    /// An agent row whose agent runs over ACP.
+    var acpTagged: Bool {
+        if case .agent(let id) = node.kind { return ACPMarks.isACP(store.pane(id)?.agent?.name) }
+        return false
     }
 
     var isPane: Bool {
@@ -1218,7 +1259,8 @@ struct NodeView: View {
                 .frame(width: 10, height: 10).frame(width: 14)
         case .section(let name):
             // Each group with an icon of its own, as Files and Sessions have.
-            TreeIcon(name == "Agents" ? "bot" : name == "Branches" ? "git-branch" : "square-terminal", look: store.appLook, color: Theme.muted, size: 12)
+            TreeIcon(name == "Agents" ? "bot" : name == "Branches" ? "git-branch" : name == "Worktrees" ? "git-fork" : "square-terminal",
+                     look: store.appLook, color: Theme.muted, size: 12)
         }
     }
 
@@ -1284,11 +1326,16 @@ struct NodeView: View {
                 HStack(spacing: 6) {
                     // Its branch, muted, as the TUI's row has it: what it is
                     // working on, cut in the middle before the state gives
-                    // way — the state is what a glance is for.
-                    if let b = p.branch, !b.isEmpty {
+                    // way — the state is what a glance is for. Settings →
+                    // Agents can leave it off an agent's row ([agents] hide_branch).
+                    if let b = p.branch, !b.isEmpty, store.showAgentBranch || p.agent == nil {
                         Text(b).font(.tree(size: 11, design: .monospaced)).foregroundStyle(dim)
                             .lineLimit(1).truncationMode(.middle)
                             .help(b)
+                    }
+                    // A Chat session says so: its kind, beside the agent's mark.
+                    if p.chat == true {
+                        LucideIcon("message-square", color: dim, size: 10).help("A Chat session: drawn as a chat, its terminal ⌘⇧J away")
                     }
                     // What it has spent, as the TUI's row says it.
                     let (m, pid) = unkey(id)
@@ -1306,6 +1353,7 @@ struct NodeView: View {
                     }
                     if paneEndBadge(p) == nil { BackgroundPill(store: store, pane: id).layoutPriority(1) }
                     if p.agent != nil { ArtifactCount(store: store, pane: id, dim: dim).layoutPriority(1) }
+                    if p.agent != nil { MailCount(store: store, pane: id, dim: dim).layoutPriority(1) }
                 }
             }
         case .machine(let m):
@@ -1358,6 +1406,15 @@ struct NodeView: View {
                 if let pk = sectionProject(node.id) {
                     let c = store.costChip(machine: unkey(pk).machine, project: unkey(pk).id, agentsOnly: true)
                     if !c.isEmpty { muted(c) }
+                }
+                if !node.badge.isEmpty { muted(node.badge) }
+            }.fixedSize()
+        case .section(let name) where name == "Worktrees":
+            // What copy-on-write saved across them, in green, then how many.
+            HStack(spacing: 6) {
+                if !node.detail.isEmpty {
+                    Text(node.detail).font(.tree(size: 11.5, design: .monospaced)).foregroundStyle(Theme.ok)
+                        .help("\(node.detail) saved on disk: these worktrees share their files with the main checkout through copy-on-write clones, as each was made")
                 }
                 if !node.badge.isEmpty { muted(node.badge) }
             }.fixedSize()
@@ -1419,7 +1476,12 @@ struct RowButtonsView: View {
                     .accessibilityLabel("New Task in a Project")
             } else if let m = buttons.agentMachine {
                 Menu {
-                    AgentMenuList(agents: store.startable(on: m)) { a in if let act = buttons.start(a) { store.perform(act, on: node, agent: a) } }
+                    AgentMenuList(agents: store.startable(on: m)) { a in
+                        // ⌥ held: the other kind than its setting, Chat or Terminal.
+                        store.otherKind = NSEvent.modifierFlags.contains(.option)
+                        if let act = buttons.start(a) { store.perform(act, on: node, agent: a) }
+                        store.otherKind = false
+                    }
                     if buttons.offersTerminal {
                         Divider()
                         Button("Terminal") { if let act = buttons.start(nil) { store.perform(act, on: node) } }
@@ -1555,7 +1617,11 @@ struct RowMenuItems: View, Equatable {
                 }
             } else if it.picksAgent {
                 Menu(it.title) {
-                    AgentMenuList(agents: startable) { a in store.perform(it.action, on: node, agent: a) }
+                    AgentMenuList(agents: startable) { a in
+                        store.otherKind = NSEvent.modifierFlags.contains(.option)
+                        store.perform(it.action, on: node, agent: a)
+                        store.otherKind = false
+                    }
                 }
             } else if let a = it.agent {
                 AgentMenuButton(agent: a, title: it.title) { store.perform(it.action, on: node) }
@@ -1898,6 +1964,7 @@ struct TabButton: View {
         if let c = changes { return "\(c.branch) changes" }
         func project(_ m: String, _ id: String) -> String { store.snapshots[m]?.project(id)?.name ?? id }
         if let s = parseSessionsKey(tab.focused) { return "Sessions · " + project(s.machine, s.project) }
+        if let s = parseMailKey(tab.focused) { return "Mail · " + project(s.machine, s.project) }
         if let c = parseCommitsKey(tab.focused) { return "Commits · " + project(c.machine, c.project) }
         if let f = parseFilesKey(tab.focused) { return "Files · " + project(f.machine, f.project) }
         if let s = parseSetupKey(tab.focused) { return "Agent setup · " + project(s.machine, s.project) }
@@ -1938,6 +2005,8 @@ struct TabButton: View {
             } else {
                 if parseSessionsKey(tab.focused) != nil {
                     LucideIcon("history", color: Theme.accent, size: 12)
+                } else if parseMailKey(tab.focused) != nil {
+                    LucideIcon("mail", color: Theme.accent, size: 12)
                 } else if parseCommitsKey(tab.focused) != nil {
                     LucideIcon("git-commit-horizontal", color: Theme.accent, size: 12)
                 } else if parseSetupKey(tab.focused) != nil {
@@ -2073,6 +2142,37 @@ extension Font {
         return .system(size: CGFloat(st.fontSize(Double(size)) * Theme.textScale), weight: weight, design: st.mono ? .monospaced : design)
     }
 
+    /// ui in a chat: its text larger than the window's (chatFontSize),
+    /// with the style and the window's Text Size on top as everywhere —
+    /// set in Geist (or Geist Mono for code) where the app bundles them.
+    @MainActor static func chat(size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
+        .chatFace(size: CGFloat(chatFontSize(Double(size)) * Theme.chat.size.scale), weight: weight, design: design)
+    }
+
+    /// A chat's lines about its work — what it ran, a turn's line, what was
+    /// allowed, a reply's actions — at the window's size, under the body.
+    @MainActor static func chatMeta(size: CGFloat, weight: Font.Weight = .regular, design: Font.Design = .default) -> Font {
+        .chatFace(size: CGFloat(chatFontSize(Double(size), .meta) * Theme.chat.size.scale), weight: weight, design: design)
+    }
+
+    /// Commands, paths and output in a chat, at the size given: board 18's
+    /// sizes are already a chat's (ChatType), so no scale on top.
+    @MainActor static func chatCode(size: Double, weight: Font.Weight = .regular) -> Font {
+        .chatFace(size: CGFloat(size * Theme.chat.size.scale), weight: weight, design: .monospaced)
+    }
+
+    /// The families installed, read once: the bundled Geist faces are
+    /// there from launch (ATSApplicationFontsPath) or not at all.
+    @MainActor static let families = Set(NSFontManager.shared.availableFontFamilies)
+
+    @MainActor static func chatFace(size: CGFloat, weight: Font.Weight, design: Font.Design) -> Font {
+        let st = Theme.style
+        guard let face = ConchKit.chatFace(monospaced: design == .monospaced, terminalStyle: st.mono, available: families, style: Theme.chat.style) else {
+            return .ui(size: size, weight: weight, design: design)
+        }
+        return .custom(face, fixedSize: CGFloat(st.fontSize(Double(size)) * Theme.textScale)).weight(weight)
+    }
+
     /// The face at its full size even in monospace: the tree's names and
     /// labels, which the sidebar widens for (AppStyle.sidebarWidth) — set a
     /// size smaller they read as too small, an agent's name at 12 points
@@ -2097,6 +2197,8 @@ struct SplitArea: View {
                 ChangesView(store: store, model: store.changes(for: id)).id(id)
             } else if parseSessionsKey(id) != nil {
                 SessionsView(model: store.sessions(for: id), store: store).id(id)
+            } else if parseMailKey(id) != nil {
+                MailView(store: store, key: id).id(id)
             } else if parseCommitsKey(id) != nil {
                 CommitsView(model: store.commits(for: id), store: store).id(id)
             } else if parseSetupKey(id) != nil {
@@ -2116,6 +2218,10 @@ struct SplitArea: View {
                 MobilePreviewView(model: store.mobilePreview(for: id), store: store).id(id)
             } else if parseTaskKey(id) != nil {
                 TaskPageView(store: store, key: id).id(id)
+            } else if let pk = parseChatKey(id), store.readsAsChat(pk) || store.pane(pk)?.chat == true {
+                // Beside the agent's terminal in a workbench: the same
+                // chat a Chat session draws, read from its transcript.
+                BenchAgentChat(store: store, pane: pk).id(id)
             } else if parseChatKey(id) != nil {
                 ChatView(store: store, model: store.chat(for: id)).id(id)
             } else if let agent = parseBenchShellKey(id) {
@@ -2247,7 +2353,12 @@ struct PaneCard: View {
                 // Its context against the model's window, output and cost,
                 // as the TUI's pane header has them.
                 if store.showCost, let t = p?.agent?.tokens {
-                    Text(tokenSummary(t)).font(.ui(size: 11, design: .monospaced)).foregroundStyle(Theme.muted).lineLimit(1)
+                    if p?.chat == true {
+                        // A chat's: what the whole chat has taken, a click away.
+                        ChatUsageButton(store: store, pane: pane, line: tokenSummary(t))
+                    } else {
+                        Text(tokenSummary(t)).font(.ui(size: 11, design: .monospaced)).foregroundStyle(Theme.muted).lineLimit(1)
+                    }
                 }
                 Spacer()
                 if store.appLook.ports, let ports = p?.listening, !ports.isEmpty {
@@ -2265,6 +2376,57 @@ struct PaneCard: View {
                 // place, the way back to the chat — unless the chat is off.
                 if store.offersChat, let t = store.layout.current, t.benchAgent == pane, t.bench != .agent {
                     ChatTerminalSwitch(store: store, chat: false)
+                }
+                // A Chat session flips between its chat and its terminal;
+                // an agent in a terminal can be continued as a chat.
+                if p?.chat == true {
+                    let terminalShown = store.showsChatTerminal(pane)
+                    Button {
+                        store.flipChat(pane)
+                    } label: {
+                        HStack(spacing: 3) {
+                            LucideIcon(terminalShown ? "message-square" : "terminal", color: Theme.text2, size: 11)
+                            Text(terminalShown ? "Chat" : store.terminalAfterTurn.contains(pane) ? "Terminal when this turn ends" : "Terminal").font(.ui(size: 11))
+                        }
+                    }
+                    .buttonStyle(.plain).foregroundStyle(Theme.text2).help(terminalShown ? "Show the chat (⌘⇧J)" : "Go on in the agent's own terminal, on this conversation (⌘⇧J); ⋯ → Show Its Log for conch's log")
+                    Menu {
+                        Button("Continue in Terminal") { store.continueOtherKind(pane) }
+                        Button("Show Its Log") { store.chatTerminals.insert(pane) }
+                        Divider()
+                        Button("Copy as Markdown") { store.copyChatMarkdown(pane) }
+                        Button("Save as Markdown…") { store.saveChatMarkdown(pane) }
+                    } label: { LucideIcon("ellipsis", color: Theme.text2, size: 11) }
+                        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                } else if let why = store.chatUnsupportedReason(pane) {
+                    // An agent conch cannot speak to as a chat: the option
+                    // is there, greyed out, and says why.
+                    Button { store.say(why, .err) } label: {
+                        HStack(spacing: 3) {
+                            LucideIcon("message-square", color: Theme.muted, size: 11)
+                            Text("Chat").font(.ui(size: 11))
+                        }
+                        .opacity(0.45)
+                    }
+                    .buttonStyle(.plain).foregroundStyle(Theme.muted)
+                    .help(why)
+                } else if store.readsAsChat(pane) {
+                    // A Terminal session: its chat, read from what it
+                    // saves, in place of the terminal and back (⌘⇧J).
+                    let shown = store.showsChat(pane)
+                    Button { store.flipChat(pane) } label: {
+                        HStack(spacing: 3) {
+                            LucideIcon(shown ? "terminal" : "message-square", color: Theme.text2, size: 11)
+                            Text(shown ? "Terminal" : "Chat").font(.ui(size: 11))
+                        }
+                    }
+                    .buttonStyle(.plain).foregroundStyle(Theme.text2)
+                    .help(shown ? "Show its terminal (⌘⇧J)" : "Show it as a chat, read from its conversation (⌘⇧J)")
+                }
+                // Git beside the chat or the terminal: changes, pull
+                // request, conflicts.
+                if paneShowsGitButton(inProject: p?.projectID != nil, agent: p?.agent != nil, chatSession: p?.chat == true) {
+                    ChatGitHeader(store: store, chat: store.agentChat(for: pane))
                 }
                 // What a Claude agent published, beside it (artifact.list.v1),
                 // once it has published something.
@@ -2304,13 +2466,21 @@ struct PaneCard: View {
             .contentShape(Rectangle())
             .contextMenu { SplitMenu(store: store, pane: pane) }
             .modifier(TabDrop(store: store, pane: pane))
-            if let q = store.questions[pane], !q.choices.isEmpty {
+            // A Chat session's chat has its own card for what it asks.
+            if let q = store.questions[pane], !q.choices.isEmpty, p?.chat != true || store.showsChatTerminal(pane) {
                 AnswerStrip(store: store, pane: pane, question: q)
             }
             // Where its conversation came from, after a switch.
-            if let text = store.switchBannerText(pane) {
+            // A chat says it with its own divider, in the conversation.
+            if !store.showsChat(pane), let text = store.switchBannerText(pane) {
                 SwitchBannerView(store: store, pane: pane, text: text)
             }
+            if store.showsChat(pane) {
+                // A Chat session: the chat, its terminal (the host's log) ⌘⇧J away.
+                AgentChatView(store: store, model: store.agentChat(for: pane))
+            } else {
+            GitBeside(store: store, chat: store.agentChat(for: pane),
+                      shown: paneShowsGitButton(inProject: p?.projectID != nil, agent: p?.agent != nil, chatSession: p?.chat == true)) {
             TerminalHost(terminal: terminal, paneSize: p.flatMap { i in i.cols.flatMap { c in i.rows.map { CellSize(cols: c, rows: $0) } } })
                 .overlay(alignment: .topTrailing) {
                     if store.find?.pane == pane { FindBar(store: store, terminal: terminal).padding(8) }
@@ -2327,6 +2497,8 @@ struct PaneCard: View {
                     if let ask = store.switchCard, ask.pane == pane { SwitchCardView(store: store, ask: ask) }
                     if let offer = store.limitCard, offer.pane == pane { LimitCardView(store: store, card: offer) }
                 }
+            }
+            }
         }
         // As far as [app] background_through lets the scene in: solid
         // unless a scene is on and through is set.

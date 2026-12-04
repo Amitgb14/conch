@@ -479,7 +479,7 @@ extension Layout {
 /// Whether a layout key is a pane's ("machine|id"), rather than a view of
 /// a branch's changes, a project's commits or its sessions.
 public func isPaneKey(_ k: String) -> Bool {
-    parseChatKey(k) == nil && parseBenchShellKey(k) == nil && parseChangesKey(k) == nil && parseCommitsKey(k) == nil && parseSessionsKey(k) == nil && parseFilesKey(k) == nil && parseSetupKey(k) == nil && parseBrowserKey(k) == nil && parseTaskKey(k) == nil && parseMobileKey(k) == nil
+    parseChatKey(k) == nil && parseBenchShellKey(k) == nil && parseChangesKey(k) == nil && parseCommitsKey(k) == nil && parseSessionsKey(k) == nil && parseFilesKey(k) == nil && parseSetupKey(k) == nil && parseBrowserKey(k) == nil && parseTaskKey(k) == nil && parseMobileKey(k) == nil && parseMailKey(k) == nil
 }
 
 /// Whether a layout leaf is drawn by a terminal of its own — a pane, a
@@ -522,6 +522,22 @@ public func fullTabSize(_ layout: Layout, size: (String) -> (cols: Int, rows: In
         if case .leaf(let k) = layout.tabs[i].root, isPaneKey(k), let s = size(k), s.cols > 1, s.rows > 1 { return s }
     }
     return nil
+}
+
+/// What a new pane will measure, to create it at: a tab of its own is the
+/// full tab's size, and a split takes half of the pane it splits, beside it
+/// (horizontal) or below (vertical), less the divider's cell. A program
+/// started at another size is resized a moment later, and an agent's
+/// interface draws itself again at the new size — the jump a new split
+/// showed. nil when nothing says (the server's default then).
+public func newPaneSize(full: (cols: Int, rows: Int)?, splitting pane: (cols: Int, rows: Int)?,
+                        axis: SplitNode.Axis?) -> (cols: Int, rows: Int)? {
+    guard let axis else { return full }
+    guard let p = pane ?? full, p.cols > 1, p.rows > 1 else { return nil }
+    switch axis {
+    case .horizontal: return (max((p.cols - 1) / 2, 2), p.rows)
+    case .vertical: return (p.cols, max((p.rows - 1) / 2, 2))
+    }
 }
 
 /// A command the window offers by its id (Store.command), its title and

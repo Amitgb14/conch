@@ -56,6 +56,9 @@ const (
 	// dev server, a watcher — listed under it (agent.background.v1). It
 	// has no pane either: on screen it is the agent.
 	kindJob
+	// kindWorktrees lists a project's worktrees beside its branches, each
+	// a kindBranch row naming its checkout, with what copy-on-write saved.
+	kindWorktrees
 )
 
 // foldered splits a section's panes into the folders of that section and
@@ -107,6 +110,7 @@ type row struct {
 	tabIndex  int      // a tab section: which tab it stands for
 	section   nodeKind // a folder: the section it sits in
 	kids      int      // a pane: how many panes it started, and subagents it runs, are listed under it
+	worktree  string   // a branch listed under Worktrees: its checkout
 	nested    bool     // a pane: listed under the pane that started it
 }
 
@@ -116,7 +120,7 @@ func (r row) expandable() bool {
 	}
 	switch r.kind {
 	case kindMachine, kindWorkspace, kindProject, kindBranches, kindAgents, kindTerminals, kindCLI, kindSSH,
-		kindSandboxes, kindSandboxProvider, kindTab, kindFolder:
+		kindSandboxes, kindSandboxProvider, kindTab, kindFolder, kindWorktrees:
 		return true
 	}
 	return false
@@ -521,6 +525,25 @@ func machineRows(in treeInput, mach treeMachine, filter string, waiting bool, ma
 				children = append(children, row{id: sid, kind: kindBranches, depth: 3, machine: mid, projectID: proj.ID, count: len(proj.Branches)})
 				if open(sid, true) {
 					children = append(children, brows...)
+				}
+			}
+			// Each checkout of the project's own, and what clones saved.
+			// Folded until opened: the section's line is the figure, and
+			// the rows repeat branches listed just above.
+			if wts := linkedWorktrees(proj); len(wts) > 0 {
+				var wrows []row
+				for _, wt := range wts {
+					if projMatched || match(wt.Branch) {
+						wrows = append(wrows, row{id: worktreeNodeID(mid, proj.ID, wt.Path), kind: kindBranch, depth: 4,
+							machine: mid, projectID: proj.ID, branch: wt.Branch, worktree: wt.Path})
+					}
+				}
+				if filter == "" || len(wrows) > 0 {
+					sid := sectionID(mid, proj.ID, "worktrees")
+					children = append(children, row{id: sid, kind: kindWorktrees, depth: 3, machine: mid, projectID: proj.ID, count: len(wts)})
+					if open(sid, false) {
+						children = append(children, wrows...)
+					}
 				}
 			}
 		}

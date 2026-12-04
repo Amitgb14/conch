@@ -60,6 +60,7 @@ func (s *Server) launchAllowed(c *client, cp proto.PaneCreateParams) (proto.Pane
 	if !ok {
 		return cp, nil
 	}
+	cp = agentChatAsks(cp)
 	args, why := agentLaunch(cp)
 	if why == "" {
 		cp.AgentArgs = args
@@ -71,6 +72,16 @@ func (s *Server) launchAllowed(c *client, cp proto.PaneCreateParams) (proto.Pane
 	return cp, outOfScope(caller, "%s: an agent may choose which agent to start and its --model, nothing else ([agents] unrestricted_launch in config.toml allows more)", why)
 }
 
+// agentChatAsks is cp started by an agent: a Chat session it did not give
+// a permission starts on Ask, not on [chat] permission — the person's
+// default, which may be Full access, is the person's.
+func agentChatAsks(cp proto.PaneCreateParams) proto.PaneCreateParams {
+	if cp.Chat && cp.ChatPermission == "" {
+		cp.ChatPermission = proto.ChatPermAsk
+	}
+	return cp
+}
+
 // agentLaunch is cp's agent_args as conch will pass them when cp is
 // something an agent may start, else what it is asking for that it may
 // not.
@@ -80,6 +91,10 @@ func agentLaunch(cp proto.PaneCreateParams) (string, string) {
 		return "", fmt.Sprintf("start a pane running %q", strings.Join(cp.Command, " "))
 	case len(cp.Env) > 0:
 		return "", "set a pane's environment"
+	case cp.ChatPermission != "" && cp.ChatPermission != proto.ChatPermAsk:
+		// A Chat session told to ask nobody is the helper this rule is
+		// about, by another door.
+		return "", fmt.Sprintf("start a Chat session with %s permission", cp.ChatPermission)
 	}
 	model, ok := onlyModel(cp.AgentArgs)
 	if !ok {

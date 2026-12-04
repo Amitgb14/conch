@@ -961,7 +961,7 @@ func (m Model) viewLabel(v viewRef) string {
 		label = v.Branch
 	case kindReviewQueue:
 		label = "queue"
-	case kindProject, kindBranches, kindAgents, kindTerminals, kindSSH, kindMore, kindSessions, kindFiles:
+	case kindProject, kindBranches, kindWorktrees, kindAgents, kindTerminals, kindSSH, kindMore, kindSessions, kindFiles:
 		if proj := m.project(v.Machine, v.ProjectID); proj != nil {
 			label = proj.Name
 		} else if v.Kind == kindFiles && v.PaneID != "" {

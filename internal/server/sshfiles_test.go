@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Amitgb14/conch/internal/acp"
+	"github.com/Amitgb14/conch/internal/chat"
 	"github.com/Amitgb14/conch/internal/client"
 	"github.com/Amitgb14/conch/internal/proto"
 	"github.com/Amitgb14/conch/internal/sshtest"
@@ -23,6 +25,15 @@ func TestMain(m *testing.M) {
 	// runs `conch acp` (acp_test.go).
 	if len(os.Args) > 1 && os.Args[1] == "acp" {
 		if err := acp.Main(os.Args[2:]); err != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	// And in a Chat session's, which runs `conch chat` (chat_test.go).
+	if len(os.Args) > 1 && os.Args[1] == "chat" {
+		if err := chat.Main(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			time.Sleep(time.Second) // for the screen to be read
 			os.Exit(1)
 		}
 		os.Exit(0)

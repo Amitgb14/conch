@@ -75,7 +75,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        var drafts = ChatDrafts()
+        drafts.prune() // chats' half-written messages, a month at most
         NSApp.setActivationPolicy(.regular)
+        #if DEBUG
+        ChatDrive.start(store)
+        #endif
         NSApp.appearance = NSAppearance(named: store.theme.light ? .aqua : .darkAqua)
         buildMenu()
 
@@ -106,6 +111,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         settingsWindow = settings
         let system = SystemMonitorWindow(store: store)
         systemWindow = system
+        typingWindow = TypingLatencyWindow(store: store)
+        launchWindow = LaunchTimeWindow(store: store)
         ticketsWindow = TicketsWindow(store: store)
         integrationsWindow = IntegrationsWindow(store: store)
         projectIntegrations = ProjectIntegrationsWindow { [weak self] in self?.integrationsWindow }
@@ -121,6 +128,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // -settings git: Settings opened at that page, as -open opens a
         // pane — for a scripted look at one, which no key can reach in an
         // app run with -background.
+        // -typingLatency FILE: the typing measurement run at launch and its
+        // report written to FILE, for a scripted run that no menu can reach
+        // in an app run with -background.
+        if let out = UserDefaults.standard.string(forKey: "typingLatency"), !out.isEmpty {
+            typingWindow?.show()
+            typingWindow?.measure(reportTo: out)
+        }
+        // -launchTime FILE: the launch measurement, the same way (with
+        // -launchKind AGENT, -launchFolder DIR, -launchCount N).
+        if let out = UserDefaults.standard.string(forKey: "launchTime"), !out.isEmpty {
+            launchWindow?.show()
+            launchWindow?.measure(reportTo: out)
+        }
         if let page = UserDefaults.standard.string(forKey: "settings") {
             settings.show(section: page)
             if UserDefaults.standard.bool(forKey: "background") { settings.window?.orderBack(nil) }
@@ -159,6 +179,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         s.onThemeList = { [weak self] in self?.fillThemeMenu() }
         s.onOpenSettings = { [weak self] in self?.settingsWindow?.show(section: $0) }
         s.onOpenSystemMonitor = { [weak self] in self?.systemWindow?.show() }
+        s.onOpenTypingLatency = { [weak self] in self?.typingWindow?.show() }
+        s.onOpenLaunchTime = { [weak self] in self?.launchWindow?.show() }
         s.onOpenTickets = { [weak self] in self?.ticketsWindow?.show() }
         s.onOpenIntegrations = { [weak self] kind in
             if let kind { self?.integrationsWindow?.show(kind: kind) } else { self?.integrationsWindow?.show() }
@@ -386,6 +408,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item("Split Right with Browser", "d", [.command, .option], "splitRightBrowser"),
             item("Split Down with Browser", "d", [.command, .option, .shift], "splitDownBrowser"),
             item("Show Artifacts", "a", [.command, .option], "artifacts"),
+            item("Show Mail", "m", [.command, .control], "mail"),
             item("Split Right with Agent", "", [], "splitRightAgent"),
             item("Split Down with Agent", "", [], "splitDownAgent"),
             item("Zoom Split", "\r", [.command, .shift], "zoomSplit"),
@@ -415,6 +438,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item("Search…", "k", .command, "palette"),
             item("Go to File…", "p", .command, "goToFile"),
             item("Search in Files…", "f", [.command, .shift], "searchFiles"),
+            item("Find in Chats…", "f", [.command, .shift, .option], "findInChats"),
             item("Edit with Agent…", "i", .command, "editWithAgent"),
             item("Sidebar", "0", .command, "focusSidebar"),
             item("Next Agent Waiting", ".", .command, "nextWaiting"),
@@ -450,6 +474,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // layouts.
         let bench = NSMenu(title: "Workbench")
         bench.addItem(item("Open Workbench", "b", [.command, .option], "workbench"))
+        bench.addItem(item("Chat or Terminal", "j", [.command, .shift], "chatTerminal"))
         bench.addItem(.separator())
         for (n, l) in BenchLayout.allCases.enumerated() {
             let m = item(l.label + " Layout", "\(n + 1)", [.command, .option], "bench:" + l.rawValue)
@@ -498,6 +523,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         windowMenu.addItem(NSMenuItem(title: "Bring All to Front", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: ""))
         windowMenu.addItem(.separator())
         windowMenu.addItem(item("System Monitor", "m", [.command, .option], "systemMonitor"))
+        windowMenu.addItem(item("Typing Latency", "", [], "typingLatency"))
+        windowMenu.addItem(item("Launch Time", "", [], "launchTime"))
         windowMenu.addItem(item("Tickets", "i", [.command, .shift], "tickets"))
         windowMenu.addItem(item("Integrations", "", [], "integrations"))
         let wtop = NSMenuItem(title: "Window", action: nil, keyEquivalent: "")
@@ -543,6 +570,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     var settingsWindow: SettingsWindow?
     var systemWindow: SystemMonitorWindow?
+    var typingWindow: TypingLatencyWindow?
+    var launchWindow: LaunchTimeWindow?
     var ticketsWindow: TicketsWindow?
     var integrationsWindow: IntegrationsWindow?
     var projectIntegrations: ProjectIntegrationsWindow?
@@ -630,6 +659,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case "cycleWindowsBack": cycleWindows(back: true)
         case "settings": self.store.command(cmd)
         case "palette": store.paletteOpen.toggle()
+        case "findInChats": store.chatSearchOpen.toggle()
         case let t where t.hasPrefix("tab"):
             if let n = Int(t.dropFirst(3)) {
                 store.layout.select(n - 1)
@@ -663,6 +693,11 @@ signal(SIGPIPE, SIG_IGN)
 forgetLaunchingPane()
 
 let app = NSApplication.shared
+#if DEBUG
+if let i = CommandLine.arguments.firstIndex(of: "--render-chat"), i + 1 < CommandLine.arguments.count {
+    MainActor.assumeIsolated { RenderChat.run(CommandLine.arguments[i + 1]) }
+}
+#endif
 let delegate = MainActor.assumeIsolated { AppDelegate() }
 app.delegate = delegate
 app.run()

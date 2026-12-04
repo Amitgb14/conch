@@ -77,3 +77,43 @@ func TestPaneSizesHandBack(t *testing.T) {
 		t.Fatal("a pane never asked about moved")
 	}
 }
+
+// A client that types into a pane but never asked for a size for it does
+// not show it — `conch send`, an agent's `conch mcp` driving its helper —
+// and takes nothing: the app showing the pane keeps it, and its next size
+// applies (2026-11-30: an agent's long-lived connection held a pane, and
+// every size the app asked for after was kept and never applied).
+func TestPaneSizesTypingWithoutShowing(t *testing.T) {
+	var z paneSizes
+	app, mcp := &client{}, &client{}
+	z.ask(app, "p50", 251, 43)
+	if _, ok := z.input(mcp, "p50"); ok {
+		t.Fatal("a client that never asked got a size to apply")
+	}
+	if ok, by := z.askedBy(app, "p50", 252, 43); !ok || by != nil {
+		t.Fatalf("the app's size waits on %p after a send from elsewhere", by)
+	}
+	// The app typed into it, then the agent: still the app's.
+	z.input(app, "p50")
+	z.input(mcp, "p50")
+	if ok, by := z.askedBy(app, "p50", 250, 43); !ok || by != app {
+		t.Fatalf("the app lost the pane to a send: ok=%v by=%p", ok, by)
+	}
+	// A phone that shows it and is typed into does take it, as before.
+	phone := &client{}
+	z.ask(phone, "p50", 44, 13)
+	if size, ok := z.input(phone, "p50"); !ok || size != [2]int{44, 13} {
+		t.Fatalf("the phone: %v %v", size, ok)
+	}
+	if ok, by := z.askedBy(app, "p50", 251, 43); ok || by != phone {
+		t.Fatalf("the app took the pane from the phone without typing: ok=%v", ok)
+	}
+	// The sender going changes nothing; it held nothing.
+	if back := z.forget(mcp); len(back) != 0 {
+		t.Fatalf("forgetting the sender moved a pane: %+v", back)
+	}
+	// A pane nobody showed: a send there takes nothing either.
+	if _, ok := (&paneSizes{}).input(mcp, "p9"); ok {
+		t.Fatal("a send into a pane nobody showed")
+	}
+}

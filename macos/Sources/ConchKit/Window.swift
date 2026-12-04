@@ -39,6 +39,8 @@ public struct AppLook: Equatable, Sendable {
     /// [app] background and the settings beside it: a scene behind the
     /// window (Backgrounds.swift).
     public var scene = SceneLook()
+    /// [chat]: how a chat reads (ChatLook.swift).
+    public var chat = ChatLook()
 
     public static let textRange = 0.8...1.6
     public static let fontRange = 9.0...28.0
@@ -88,6 +90,7 @@ public struct AppLook: Equatable, Sendable {
         iconSet = SettingsIconSet(rawValue: tomlSetting("app", "icons", in: toml) ?? "") ?? .lucide
         iconStyle = SettingsIconStyle(rawValue: tomlSetting("app", "icon_style", in: toml) ?? "") ?? .plain
         scene = SceneLook(toml: toml)
+        chat = ChatLook(toml: toml)
     }
 }
 
@@ -112,6 +115,7 @@ public func machine(ofKey k: String) -> String {
     if let p = parseChatKey(k) ?? parseBenchShellKey(k) { return unkey(p).machine }
     if let c = parseChangesKey(k) { return c.machine }
     if let s = parseSessionsKey(k) { return s.machine }
+    if let s = parseMailKey(k) { return s.machine }
     if let c = parseCommitsKey(k) { return c.machine }
     if let f = parseFilesKey(k) { return f.machine }
     if let s = parseSetupKey(k) { return s.machine }
@@ -361,6 +365,7 @@ public func treeRow(forTab k: String) -> String? {
     if let c = parseChangesKey(k) { return "b:\(key(c.machine, c.project)):\(c.branch)" }
     if let f = parseFilesKey(k) { return "s:\(key(f.machine, f.project)):files" }
     if let s = parseSessionsKey(k) { return "s:\(key(s.machine, s.project)):sessions" }
+    if let s = parseMailKey(k) { return "p:\(key(s.machine, s.project))" }
     if let c = parseCommitsKey(k) { return "p:\(key(c.machine, c.project))" }
     if let s = parseSetupKey(k) { return "p:\(key(s.machine, s.project))" }
     if let p = parseMobileKey(k) { return "p:\(key(p.machine, p.project))" }

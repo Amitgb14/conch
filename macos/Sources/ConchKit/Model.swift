@@ -109,6 +109,12 @@ public struct Snapshot: Equatable, Sendable {
         return (waiting, done)
     }
 
+    /// How many agents shown are parked (agent.park.v1): ended to save
+    /// memory, resumed when opened or sent anything.
+    public func parkedCount(in ws: Workspace? = nil, machine: String = "local") -> Int {
+        shown(in: ws, machine: machine).filter { $0.parked != nil }.count
+    }
+
     /// What a workspace holds that is running, for its tab: agents,
     /// terminals, and the agents waiting for you.
     public func summary(in ws: Workspace?, machine: String = "local") -> WorkspaceSummary {
@@ -684,7 +690,7 @@ extension Snapshot {
             let pk = key(machine, pr.id)
             let tui = "p:" + (machine == "local" ? pr.id : "\(machine)~\(pr.id)") // the TUI's projectNodeID
             let mine = shown.filter { $0.projectID == pr.id }
-            let agentPanes = mine.filter { $0.agent != nil }, terminalPanes = mine.filter { $0.agent == nil }
+            let agentPanes = mine.filter(\.isAgentPane), terminalPanes = mine.filter { !$0.isAgentPane }
             let agents = paneForest(agentPanes, machine)
             let terminals = paneForest(terminalPanes, machine)
             let all = allBranches.contains(pk)
@@ -713,6 +719,20 @@ extension Snapshot {
             if !branches.isEmpty {
                 let count = max(pr.branches?.count ?? 0, listed.count)
                 sections.append(TreeNode(id: "s:\(pk):branches", kind: .section("Branches"), title: "Branches", badge: "\(count)", children: branches, fold: tui + "/branches"))
+            }
+            // Each checkout of its own and what clones saved, the TUI's
+            // Worktrees: folded until opened, since its line is the figure
+            // and its rows repeat branches listed just above.
+            let linked = linkedWorktrees(pr)
+            if !linked.isEmpty {
+                let rows = linked.map { w in
+                    TreeNode(id: "w:\(pk):\(w.path)", kind: .branch(project: pk, name: w.branch ?? "", checkedOut: true),
+                             title: w.branch ?? "", parts: worktreeBadgeParts(w))
+                }
+                let total = linked.reduce(Int64(0)) { $0 + ($1.saved ?? 0) }
+                sections.append(TreeNode(id: "s:\(pk):worktrees", kind: .section("Worktrees"), title: "Worktrees",
+                                         detail: total > 0 ? savedShort(total) : "", badge: "\(linked.count)",
+                                         children: rows, fold: tui + "/worktrees", foldDefault: false))
             }
             if !terminals.isEmpty {
                 sections.append(TreeNode(id: "s:\(pk):terminals", kind: .section("Terminals"), title: "Terminals", badge: "\(terminalPanes.count)", children: terminals, fold: tui + "/terminals"))
@@ -860,9 +880,9 @@ extension Snapshot {
     /// with nothing in it, not even an empty folder, is left out.
     func cliSections(loose: [PaneInfo], idle: [SavedHost], saved: Set<String>, machine: String, ws: Workspace?, shown: [PaneInfo],
                      folders: [String: [Folder]], teams: [AgentTeam] = []) -> [TreeNode] {
-        let agents = loose.filter { $0.agent != nil }
-        let ssh = loose.filter { $0.agent == nil && $0.isSSH }
-        let terms = loose.filter { $0.agent == nil && !$0.isSSH }
+        let agents = loose.filter(\.isAgentPane)
+        let ssh = loose.filter { !$0.isAgentPane && $0.isSSH }
+        let terms = loose.filter { !$0.isAgentPane && !$0.isSSH }
         func listed(_ sec: FolderSection) -> [Folder] {
             let k = folderKey(machine: machine, section: sec)
             return (folders[k] ?? []).filter { ws?.shows(folder: $0, key: k, panes: shown) ?? true }
@@ -1013,13 +1033,13 @@ extension Snapshot {
 
     func paneNode(_ p: PaneInfo, _ machine: String) -> TreeNode {
         let k = key(machine, p.id)
-        let kind: NodeKind = p.agent == nil ? .terminal(k) : .agent(k)
+        let kind: NodeKind = p.isAgentPane ? .agent(k) : .terminal(k)
         var badge = ""
-        switch p.agent?.state {
+        switch p.parked == nil ? p.agent?.state : nil {
         case .working: badge = "working"
         case .blocked: badge = "waiting"
         case .done: badge = "done"
-        default: badge = p.running ? "" : "exited"
+        default: badge = p.running ? (p.parked == nil ? "" : "parked") : "exited"
         }
         return TreeNode(id: "pane:\(k)", kind: kind, title: p.displayName, detail: p.branch ?? "", badge: badge)
     }
@@ -1362,6 +1382,36 @@ public struct BadgePart: Equatable, Sendable {
     }
 }
 
+/// A project's checkouts other than the main one that are on a branch,
+/// as the TUI lists them under Worktrees: a detached one (a triage run's)
+/// is the server's, not somebody's work.
+public func linkedWorktrees(_ pr: ProjectInfo) -> [WorktreeInfo] {
+    (pr.worktrees ?? []).filter { $0.main != true && !($0.branch ?? "").isEmpty }
+}
+
+/// A worktree's row under Worktrees: its changes, then what its clones
+/// saved, in green — the TUI's.
+public func worktreeBadgeParts(_ w: WorktreeInfo) -> [BadgePart] {
+    var out: [BadgePart] = []
+    if let st = w.status, (st.files ?? 0) > 0 {
+        if let a = st.added, a > 0 { out.append(BadgePart("+\(a)", .added)) }
+        if let d = st.deleted, d > 0 { out.append(BadgePart("−\(d)", .removed)) }
+    }
+    if let n = w.saved, n > 0 { out.append(BadgePart(savedShort(n), .ok)) }
+    return out
+}
+
+/// A size for a tree row, the TUI's savedShort: one decimal only while
+/// it says something.
+public func savedShort(_ n: Int64) -> String {
+    let units: [(Int64, String)] = [(1 << 40, "T"), (1 << 30, "G"), (1 << 20, "M"), (1 << 10, "K")]
+    for (size, unit) in units where n >= size {
+        let v = Double(n) / Double(size)
+        return v < 10 ? String(format: "%.1f%@", v, unit) : String(format: "%.0f%@", v, unit)
+    }
+    return "\(n)B"
+}
+
 /// What git left unfinished, in a word beside the branch (gitx.OperationWord).
 public func operationWord(_ op: String) -> String {
     switch op {
@@ -1436,6 +1486,8 @@ public func paneEndBadge(_ p: PaneInfo) -> BadgePart? {
         return code == 0 ? BadgePart("exited", .muted) : BadgePart("exit \(code)", .err)
     }
     if let a = p.agent {
+        // Parked: its program ended to save memory; opening it brings it back.
+        if p.parked != nil { return BadgePart("parked", .muted) }
         if a.failed == true && (a.state == .done || a.state == .idle) { return BadgePart("failed", .err) }
         return nil
     }

@@ -119,6 +119,9 @@ extension Store {
     func agentSwitching(_ s: AgentSwitching, on machine: String) {
         let k = ConchKit.key(machine, s.pane)
         switchingAgents[k] = s
+        if let chat = agentChats[k], chat.move == nil {
+            chat.move = ChatMove(from: s.from, to: s.to, began: Date(), pending: true)
+        }
         if switchCard?.pane == k, switchCard?.stage == .asking { switchCard?.stage = .waiting(s.waits ?? []) }
         limitSwitchWaits(s, key: k)
     }
@@ -127,6 +130,12 @@ extension Store {
         guard let id = r.pane?.id else { return }
         let k = ConchKit.key(machine, id)
         let waited = switchingAgents.removeValue(forKey: k) != nil
+        // A chat shows its own switch: the moving card, then the divider.
+        if let chat = agentChats[k], r.pane?.chat == true || chat.move != nil {
+            chat.moved(r)
+            if switchCard?.pane == k { switchCard = nil }
+            return
+        }
         let onCard = switchCard?.pane == k
         if !waited, !onCard, limitSwitched(r, key: k, machine: machine) { return }
         if let err = r.error {

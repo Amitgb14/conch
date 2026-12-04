@@ -106,6 +106,10 @@ final class PaneTerminal: NSObject, ObservableObject, LocalProcessTerminalViewDe
     /// telling can come before attach is reading (it is said as soon as
     /// the view has a size), and attach ignores a room it already has.
     private var roomTimer: Timer?
+    /// The socket this pane's attach takes control messages from
+    /// (attach -control), where its conch has it: never pasted into the
+    /// terminal, which echoed them before attach was running.
+    private var link: AttachLink?
 
     /// Which terminal the panes are drawn with, for the status bar.
     static var engine: String {
@@ -137,6 +141,11 @@ final class PaneTerminal: NSObject, ObservableObject, LocalProcessTerminalViewDe
     }
 
     /// Whether this conch's attach takes -raw, asked once.
+    static func controls(_ binary: String?) -> Bool {
+        guard let binary else { return false }
+        return attachControls(usage(binary))
+    }
+
     static func raws(_ binary: String?) -> Bool {
         guard let binary else { return false }
         return attachRaws(usage(binary))
@@ -156,6 +165,10 @@ final class PaneTerminal: NSObject, ObservableObject, LocalProcessTerminalViewDe
     /// paste only it takes for one (attachControlBody).
     func control(_ c: AttachControl) {
         let body = attachControlBody(token: Self.controlToken, c)
+        if let link {
+            link.send(body)
+            return
+        }
         #if GHOSTTY
         if let g = view as? GhosttyPaneView {
             g.pasteText(body)
@@ -182,7 +195,13 @@ final class PaneTerminal: NSObject, ObservableObject, LocalProcessTerminalViewDe
         // Raw only into Ghostty: SwiftTerm's panes stay repainted.
         let raw = ghostty && Self.raws(binary) && serverRaws(store.connection(machine)?.hello?.capabilities)
         self.raw = raw
-        let args = onMachine(machine, ["attach"] + (Self.holds(binary) ? ["-hold"] : []) + (raw ? ["-raw"] : []) + [id])
+        var flags = (Self.holds(binary) ? ["-hold"] : []) + (raw ? ["-raw"] : [])
+        if raw, Self.controls(binary) {
+            let path = attachControlSocketPath()
+            link = AttachLink(path: path)
+            flags += ["-control", path]
+        }
+        let args = onMachine(machine, ["attach"] + flags + [id])
         #if GHOSTTY
         if let binary, ghostty {
             let g = GhosttyPaneView(command: ([binary] + args).map(shellQuote).joined(separator: " "), environment: env,
@@ -322,6 +341,7 @@ final class PaneTerminal: NSObject, ObservableObject, LocalProcessTerminalViewDe
     func stop() {
         roomTimer?.invalidate()
         roomTimer = nil
+        link?.close()
         #if GHOSTTY
         if let g = view as? GhosttyPaneView {
             g.onExit = nil

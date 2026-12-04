@@ -64,3 +64,13 @@ Right-click a machine for **Reconnect**, **Upgrade conch There** and **Remove Ma
 3. **Paired phones** lists each one, to rename or revoke.
 
 See [Phone](/docs/phone).
+
+## Typing Latency
+
+**Window → Typing Latency → Measure** types keys into Ghostty alone and into a conch pane, and shows how long each echo took, what conch adds and where. Reload the server to see its own steps. **Your own keys** shows how long the keys you really typed waited for the app.
+
+## Launch Time
+
+**Window → Launch Time → Measure** starts a terminal, or an agent you choose, a few times in a folder you choose, and shows for each how long the server took to answer, when Ghostty drew the first thing and when its screen settled — ready. Each pane is closed once measured, and nothing is typed into it.
+
+Most of the time is the program's own start-up: your shell's configuration, the agent loading. **Keep a spare started** ([warm spares](/docs/configuration#warm-spares)) takes that away, and the window's *spare* column says which launches came from one.

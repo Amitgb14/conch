@@ -458,6 +458,7 @@ type tokenRef struct {
 // these lists needs a full token: a method added later is closed to the
 // lesser levels until somebody decides otherwise.
 var tokenReads = map[string]bool{
+	proto.MethodMailList: true, proto.MethodMailGet: true,
 	proto.MethodHello: true, proto.MethodPing: true, proto.MethodAuthToken: true,
 	proto.MethodPaneCaller: true, proto.MethodActFor: true,
 	proto.MethodPaneList: true, proto.MethodPaneRead: true, proto.MethodPaneSubscribe: true, proto.MethodPaneUnsubscribe: true,
@@ -474,12 +475,16 @@ var tokenReads = map[string]bool{
 	proto.MethodIntegrationDetect: true, proto.MethodBranchPreviews: true, proto.MethodBranchDeployLog: true,
 	proto.MethodWorktreeStale: true, proto.MethodBranchStale: true, proto.MethodWorktreeDescribe: true,
 	proto.MethodSystemStats: true, proto.MethodAccountList: true, proto.MethodAccountSuggest: true, proto.MethodPaneEndedList: true,
+	proto.MethodChatSubscribe: true, proto.MethodChatSearch: true, proto.MethodChatUnsubscribe: true, proto.MethodChatOutput: true, proto.MethodChatChanges: true, proto.MethodChatQueueList: true,
 }
 
 // tokenPrompts send to an agent: what a person replying to it does.
 var tokenPrompts = map[string]bool{
+	proto.MethodMailSend: true, proto.MethodMailReply: true, proto.MethodMailCancel: true, proto.MethodMailDeliver: true,
 	proto.MethodAgentPrompt: true, proto.MethodAgentReply: true, proto.MethodAgentBroadcast: true,
 	proto.MethodPaneSendText: true, proto.MethodPaneSendKeys: true, proto.MethodAgentAttach: true,
+	proto.MethodChatSend: true, proto.MethodChatAnswer: true, proto.MethodChatQueueEdit: true, proto.MethodChatQueueMove: true,
+	proto.MethodChatQueueDrop: true, proto.MethodChatQueueResume: true,
 }
 
 // tokenDrives start and stop agents.
@@ -487,6 +492,8 @@ var tokenDrives = map[string]bool{
 	proto.MethodPaneCreate: true, proto.MethodTaskCreate: true, proto.MethodSessionResume: true,
 	proto.MethodPaneClose: true, proto.MethodAgentInterrupt: true, proto.MethodWorktreeAdd: true,
 	proto.MethodAgentSwitch: true, proto.MethodAgentSwitchCancel: true,
+	proto.MethodChatInterrupt: true, proto.MethodChatSet: true,
+	proto.MethodChatRestore: true, proto.MethodChatRewind: true, proto.MethodChatFork: true, proto.MethodChatAsk: true,
 }
 
 // tokenUnlimited are the methods only a full token limited to no project
