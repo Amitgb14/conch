@@ -835,24 +835,6 @@ struct AgentChatView: View {
         .onChange(of: model.git.operation) { _ in model.git.watchConflicts() }
     }
 
-    /// Board 22's band over a chat in Full access, in board 23's quieter
-    /// red: what it means, and the way back to Ask.
-    var fullAccessBand: some View {
-        HStack(spacing: 8) {
-            LucideIcon("shield-alert", color: Theme.full, size: 12)
-            Text("Full access · runs every command and edit without asking").font(.chat(size: 12.5)).foregroundStyle(Theme.full)
-            Spacer(minLength: 6)
-            if model.state.caps?.permissions?.contains("ask") == true {
-                Button("Ask from Now On") { model.set(permission: "ask") }
-                    .buttonStyle(.link).font(.chat(size: 12)).foregroundStyle(Theme.text2)
-            }
-        }
-        .padding(.horizontal, 16).padding(.vertical, 7)
-        .frame(maxWidth: .infinity)
-        .background(Theme.fullTint)
-        .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
-    }
-
     /// The strip over the box while a switch waits for the turn to end.
     func switchWaiting(_ w: AgentSwitching) -> some View {
         HStack(spacing: 10) {
@@ -916,7 +898,6 @@ struct AgentChatView: View {
         let st = model.state
         return VStack(spacing: 0) {
             RaceStrip(store: store, pane: model.key)
-            if st.permission == "full" { fullAccessBand }
             messages(st)
                 .overlay {
                     if dropping > 0 {
