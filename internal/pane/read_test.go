@@ -1,6 +1,7 @@
 package pane
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -121,5 +122,34 @@ func TestReadHistoryAfterExit(t *testing.T) {
 	r := p.ReadHistory(0, 0)
 	if r.History == 0 || r.Lines[0] != "line-1" {
 		t.Fatalf("after exit: history %d, %q", r.History, r.Lines[:1])
+	}
+}
+
+// A pane made shorter with its cursor on the last row keeps the rows above
+// the cursor, as xterm, tmux and Ghostty do: the top rows go into history
+// and the cursor's line stays on screen. conch's emulator keeps the top
+// and drops the bottom instead — the prompt and the rows above it are
+// gone from the screen and never reach history, so copy mode and search
+// cannot find them. Seen when Conch.app resized a pane from 40 rows to 35.
+func TestShrinkingKeepsTheCursorsRows(t *testing.T) {
+	t.Skip("bug: charmbracelet/x/vt's Resize drops the bottom rows on a shrink rather than scrolling the top into history (internal/pane resize)")
+	p := textPane(40, 10)
+	var b strings.Builder
+	for i := 0; i < 9; i++ {
+		fmt.Fprintf(&b, "row %d\r\n", i)
+	}
+	b.WriteString("$ ")
+	p.feed(b.String())
+	if err := p.Resize(40, 5); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := p.PlainLines(), []string{"row 5", "row 6", "row 7", "row 8", "$"}; !slices.Equal(got, want) {
+		t.Fatalf("screen after the shrink = %q, want %q", got, want)
+	}
+	all := p.ReadHistory(0, 100).Lines
+	for i := 0; i < 9; i++ {
+		if !slices.Contains(all, fmt.Sprintf("row %d", i)) {
+			t.Fatalf("row %d is in neither history nor the screen: %q", i, all)
+		}
 	}
 }
