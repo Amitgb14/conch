@@ -24,6 +24,9 @@ struct MachineLink: Identifiable, Equatable {
     /// Capabilities this app's conch has that the server lacks: it is from
     /// an older build, and a reload (or an upgrade, elsewhere) brings them.
     var behind: [String] = []
+    /// When it last answered, kept as it goes away: what Activity says of
+    /// a machine that cannot be reached.
+    var lastSeen: Date?
 
     var online: Bool { state.isEmpty }
 }
@@ -143,6 +146,8 @@ final class Store: ObservableObject {
     /// the tabs it shows are put.
     private var tuiWorkspace = "first"
     @Published var questions: [String: Question] = [:]
+    /// The Activity popover (⇧⌘., the toolbar's counts) is open.
+    @Published var activityOpen = false
     @Published var sessions: [String: Int] = [:]
     /// Projects whose sessions are to be counted again (Sessions+Store).
     var sessionRecounts = SessionRecounts()
@@ -1530,6 +1535,7 @@ final class Store: ObservableObject {
 
     private func setState(_ machine: String, _ state: String, version: String? = nil) {
         guard let i = machines.firstIndex(where: { $0.id == machine }) else { return }
+        if machines[i].online && !state.isEmpty { machines[i].lastSeen = Date() }
         machines[i].state = state
         if let version { machines[i].version = version }
     }
@@ -3068,6 +3074,7 @@ final class Store: ObservableObject {
         case "splitDownAgent": startAgentHere(split: .vertical)
         case "closeSplit": closeSplit()
         case "nextWaiting": nextWaiting()
+        case "activity": activityOpen.toggle()
         case "chatTerminal": flipChatTerminal()
         case "find": if let f = focusedFiles { f.findInFile(replace: false) } else if let c = focusedChat { c.findOpen = true } else { openFind() }
         case "replaceInFile": if let f = focusedFiles { f.findInFile(replace: true) } else { NSSound.beep() }

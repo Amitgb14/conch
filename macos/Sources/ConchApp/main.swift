@@ -442,6 +442,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             item("Edit with Agent…", "i", .command, "editWithAgent"),
             item("Sidebar", "0", .command, "focusSidebar"),
             item("Next Agent Waiting", ".", .command, "nextWaiting"),
+            item("Activity", ".", [.command, .shift], "activity"),
             .separator(),
             item("Next Tab", "]", [.command, .shift], "nextTab"),
             item("Previous Tab", "[", [.command, .shift], "previousTab"),

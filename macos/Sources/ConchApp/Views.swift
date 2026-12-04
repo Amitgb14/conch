@@ -562,16 +562,19 @@ struct Counts: View {
     /// environment: given the theme here, for the views it holds.
     var body: some View { content.environment(\.conchTheme, store.themeLook).noFocusRings() }
 
-    /// Waiting, done, parked and to review, always there — quieter at nothing, so the
+    /// Waiting, working, done, parked and to review, always there — quieter at nothing, so the
     /// corner says "nothing needs you" rather than looking unfinished. Each
     /// is filled and none is disabled: AppKit dims a disabled toolbar
     /// control a second time, and text bare on the toolbar takes its glass's
     /// tint, which together left "0 waiting", "0 done", "N to review" and
     /// the machine's name unreadable, most of all in a light theme
-    /// (2026-11-16). At zero a click does nothing: nextWaiting and nextDone
-    /// find none to go to.
+    /// (2026-11-16). Waiting, working and done are one button: Activity
+    /// (⇧⌘.), the list of them on every machine; ⌘. still goes straight
+    /// to the next waiting agent. Their counts are Activity's own, so the
+    /// pills and the list never disagree.
     @ViewBuilder var content: some View {
-        let (w, d) = store.inbox
+        let c = store.activity.counts
+        let (w, k, d) = (c.waiting, c.working, c.done)
         let r = store.reviewItems.count
         let p = store.parkedCount
         HStack(spacing: 8) {
@@ -579,25 +582,31 @@ struct Counts: View {
             // chip that grew with a longer name would be cut off.
             MachineChip(place: store.selectedPlace, look: store.appLook)
                 .frame(width: 190, alignment: .trailing)
-            Button { store.nextWaiting() } label: {
-                if Theme.ink {
-                    BurstCount(text: "\(w) waiting\(w > 0 ? "!" : "")", loud: w > 0, ink: w > 0 ? Theme.inkLine : Theme.muted)
-                } else {
-                    Pill(text: "\(Theme.meadow ? "☀" : "⚑") \(w) waiting", fg: w > 0 ? Theme.onWarn : Theme.text2, bg: w > 0 ? Theme.warn : Theme.raise)
+            Button { store.activityOpen.toggle() } label: {
+                HStack(spacing: 6) {
+                    if Theme.ink {
+                        BurstCount(text: "\(w) waiting\(w > 0 ? "!" : "")", loud: w > 0, ink: w > 0 ? Theme.inkLine : Theme.muted)
+                        BurstCount(text: "\(k) working", loud: false, ink: k > 0 ? Theme.inkLine : Theme.muted)
+                        BurstCount(text: "\(d) done", loud: false, ink: d > 0 ? Theme.inkLine : Theme.muted)
+                    } else {
+                        Pill(text: "\(Theme.meadow ? "☀" : "⚑") \(w) waiting", fg: w > 0 ? Theme.onWarn : Theme.text2, bg: w > 0 ? Theme.warn : Theme.raise)
+                        Pill(text: "\(k) working", fg: k > 0 ? Theme.work : Theme.text2,
+                             bg: k > 0 ? Theme.work.opacity(Theme.meadow ? 0.22 : 0.16) : Theme.raise)
+                        Pill(text: "\(Theme.meadow ? "✿" : "✓") \(d) done", fg: d > 0 ? Theme.ok : Theme.text2,
+                             bg: d > 0 ? Theme.ok.opacity(Theme.meadow ? 0.22 : 0.16) : Theme.raise)
+                    }
                 }
+                .padding(2)
+                .overlay(RoundedRectangle(cornerRadius: Theme.corner(20, meadow: 20, cel: 9))
+                    .strokeBorder(store.activityOpen ? Theme.accent : .clear, lineWidth: 2))
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(w > 0 ? "Go to the next agent waiting for you (⌘.)" : "No agent is waiting for you")
-            Button { store.nextDone() } label: {
-                if Theme.ink {
-                    BurstCount(text: "\(d) done", loud: false, ink: d > 0 ? Theme.inkLine : Theme.muted)
-                } else {
-                    Pill(text: "\(Theme.meadow ? "✿" : "✓") \(d) done", fg: d > 0 ? Theme.ok : Theme.text2,
-                         bg: d > 0 ? Theme.ok.opacity(Theme.meadow ? 0.22 : 0.16) : Theme.raise)
-                }
+            .help("Activity: \(w) waiting, \(k) working, \(d) done on every machine — what each is doing, answered from here (⇧⌘.)")
+            .accessibilityLabel("Activity: \(w) waiting, \(k) working, \(d) done")
+            .popover(isPresented: $store.activityOpen, arrowEdge: .bottom) {
+                ActivityPopover(store: store) { store.activityOpen = false }
             }
-            .buttonStyle(.plain)
-            .help(d > 0 ? "Go to the next agent that finished — each click the next" : "No agent has finished")
             // Asleep, not waiting on anybody: nothing to click through,
             // since opening one wakes it.
             HStack(spacing: 3) {
