@@ -107,6 +107,9 @@ func (m *Model) showPanes(mid string, p proto.ViewShowParams) tea.Cmd {
 	if who == "" {
 		who = "an agent"
 	}
+	if len(panes) > 0 && (p.Split == "right" || p.Split == "down") {
+		return m.splitPanesIn(mid, panes, p, who)
+	}
 	switch len(panes) {
 	case 0:
 		m.setFlash(who+" asked for panes that are not here any more", true)
@@ -127,6 +130,51 @@ func (m *Model) showPanes(mid string, p proto.ViewShowParams) tea.Cmd {
 	}
 	m.setFlash(fmt.Sprintf("%s put %d panes side by side", who, len(panes)), false)
 	return tea.Batch(append(cmds, m.rebuild(), m.saveState())...)
+}
+
+// splitPanesIn acts on a view.show with a direction: each pane split in
+// beside the one asked for (the asking agent's own, usually) — or beside
+// what has the keyboard when that pane is not in a tab — one after the
+// other, so three asked for right make a row.
+func (m *Model) splitPanesIn(mid string, panes []proto.PaneInfo, p proto.ViewShowParams, who string) tea.Cmd {
+	dir := splitRight
+	if p.Split == "down" {
+		dir = splitDown
+	}
+	if p.Beside != "" {
+		m.focusShown(mid, p.Beside)
+	}
+	var cmds []tea.Cmd
+	for _, info := range panes {
+		if info.ID == p.Beside {
+			continue // beside itself is where it already is
+		}
+		cmds = append(cmds, m.split(dir, m.paneView(mid, info)))
+	}
+	if p.Name != "" && len(panes) > 1 {
+		m.tab().name = p.Name
+	}
+	if len(panes) == 1 {
+		m.setFlash(who+" put "+panes[0].DisplayName()+" beside it", false)
+	} else {
+		m.setFlash(fmt.Sprintf("%s put %d panes beside it", who, len(panes)), false)
+	}
+	return tea.Batch(append(cmds, m.rebuild(), m.saveState())...)
+}
+
+// focusShown makes the tab and split showing a pane the current ones,
+// and says whether any tab shows it.
+func (m *Model) focusShown(mid, id string) bool {
+	for i, t := range m.tabs {
+		for _, l := range t.root.leaves() {
+			if l.view.Kind == kindPane && l.view.Machine == mid && l.view.PaneID == id {
+				m.previewing, m.preview = false, nil
+				m.activeTab, t.focus = i, l.id
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // paneView is the view a pane is shown through, as opening its row would

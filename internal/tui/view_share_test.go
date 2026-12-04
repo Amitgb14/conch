@@ -137,3 +137,35 @@ func TestShowPanesOpensItsOwnTab(t *testing.T) {
 		t.Fatalf("a pane that went: %d tabs, %q", len(m.tabs), m.flash)
 	}
 }
+
+// A show with a direction splits the panes in beside the asking agent's
+// own pane, in the tab that shows it, rather than opening a tab of their
+// own; a direction it does not know is treated as none.
+func TestShowPanesSplitsBesideTheAsker(t *testing.T) {
+	m, _ := a1Fixture(t, false)
+	a1Open(t, m, paneNodeID(localMachine, "p1"))
+
+	m.showPanes(localMachine, proto.ViewShowParams{Panes: []string{"p3", "p4"}, Split: "right", Beside: "p1", Why: "claude"})
+	var in []string
+	for _, l := range m.tab().root.leaves() {
+		in = append(in, l.view.PaneID)
+	}
+	if strings.Join(in, ",") != "p1,p3,p4" {
+		t.Fatalf("the asker's tab holds %v", in)
+	}
+	if m.tab().root.dir != splitRight || !strings.Contains(m.flash, "claude") {
+		t.Fatalf("dir %v flash %q", m.tab().root.dir, m.flash)
+	}
+
+	// Asked beside itself, the asker stays where it is: no second place.
+	m2, _ := a1Fixture(t, false)
+	a1Open(t, m2, paneNodeID(localMachine, "p1"))
+	m2.showPanes(localMachine, proto.ViewShowParams{Panes: []string{"p1", "p3"}, Split: "down", Beside: "p1"})
+	in = nil
+	for _, l := range m2.tab().root.leaves() {
+		in = append(in, l.view.PaneID)
+	}
+	if strings.Join(in, ",") != "p1,p3" || m2.tab().root.dir != splitDown {
+		t.Fatalf("down beside itself: %v %v", in, m2.tab().root.dir)
+	}
+}
