@@ -1147,6 +1147,7 @@ public let paletteCommands: [(id: String, title: String, keys: String)] = [
     ("bench:agent", "Workbench: Agent Layout", "⌥⌘3"),
     ("bench:jetbrains", "Workbench: JetBrains Layout", "⌥⌘4"),
     ("nextWaiting", "Next Agent Waiting for You", "⌘."),
+    ("copyMode", "Copy Mode (Select a Pane's History from the Keyboard)", "⇧⌘C"),
     ("nextTab", "Next Tab", "⇧⌘]"),
     ("previousTab", "Previous Tab", "⇧⌘["),
     ("toggleSidebar", "Show or Hide the Sidebar", "⌃⌘S"),

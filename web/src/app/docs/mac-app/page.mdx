@@ -74,6 +74,18 @@ The sidebar is conch's tree: click a row to show it, right-click for more.
 
 ⌃⌘S hides the sidebar. A pane that another window sized shows **Sized … for another window — Take it**: click it, or type, to size it here.
 
+## Copy mode
+
+Select from a pane's whole history with the keyboard, as tmux's copy mode — what a full-screen agent said pages ago included, since it is conch's own history rather than the terminal's.
+
+1. Press ⇧⌘C (**Edit → Copy Mode**) in a terminal or agent pane. Its history shows over it, the cursor where the pane's was, and the header says **COPY** and which line you are on.
+2. Move with `h` `j` `k` `l` or the arrows, `w` `b` by word, `0` `$` to a line's ends, PgUp PgDn or ⌃U ⌃D by the page, `g` `G` to the oldest and newest line.
+3. `v` selects characters, `V` whole lines; `y` (or ⌘C) copies the selection as plain text and leaves.
+4. `/` searches (`?` older first): every match is marked, `n` `N` go to the next and the one before, ↩ selects the match.
+5. esc or `q` leaves.
+
+The program goes on underneath: copy mode shows the pane as it was when you pressed ⇧⌘C, and says **snapshot · new output below** once it has printed more. Ghostty's own mouse selection is unchanged. A machine whose conch is older than copy mode gives the screen alone, and says so.
+
 ## System Monitor
 
 Any machine's CPU, memory, disk and processes; conch's own use apart from its agents'.
@@ -96,6 +108,7 @@ Setting up a tracker: [Tickets](/docs/tasks#tickets).
 | `⌘T` / `⌘D` | new terminal tab / split, where you are |
 | `⌘1`–`⌘9` | go to a tab |
 | `⌥Space` | the scratch layer: a shell floating over the splits |
+| `⇧⌘C` | copy mode: select from a pane's whole history with the keyboard |
 | `⌘/` | every keyboard shortcut |
 
 The TUI's `ctrl+b` [prefix keys](/docs/configuration#rebinding-the-keys) work too.

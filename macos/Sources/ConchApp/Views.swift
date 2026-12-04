@@ -2332,6 +2332,11 @@ struct PaneCard: View {
                     Text(b).font(.ui(size: 11, design: .monospaced)).foregroundStyle(Theme.text2)
                         .padding(.horizontal, 6).padding(.vertical, 1).background(RoundedRectangle(cornerRadius: 5).fill(Theme.raise))
                 }
+                // Copy mode (⌘⇧C): the badge, and where its cursor is.
+                if let m = store.copyMode, m.pane == pane {
+                    CopyBadge()
+                    Text(m.status).font(.ui(size: 11.5)).foregroundStyle(Theme.muted).lineLimit(1)
+                }
                 // Its context against the model's window, output and cost,
                 // as the TUI's pane header has them.
                 if store.showCost, let t = p?.agent?.tokens {
@@ -2463,6 +2468,18 @@ struct PaneCard: View {
             TerminalHost(terminal: terminal, paneSize: p.flatMap { i in i.cols.flatMap { c in i.rows.map { CellSize(cols: c, rows: $0) } } })
                 .overlay(alignment: .topTrailing) {
                     if store.find?.pane == pane { FindBar(store: store, terminal: terminal).padding(8) }
+                }
+                .overlay {
+                    // Copy mode's snapshot over the terminal, which goes on
+                    // underneath.
+                    if let m = store.copyMode, m.pane == pane { CopyModeView(store: store, mode: m, terminal: terminal) }
+                }
+                .overlay(alignment: .top) {
+                    if let t = store.copyToast, t.pane == pane { CopyToast(text: t.text).padding(.top, 40) }
+                }
+                .onChange(of: focused) { _, now in
+                    // Copy mode is the focused pane's: it ends when focus moves on.
+                    if !now, store.copyMode?.pane == pane { store.closeCopyMode() }
                 }
                 .overlay(alignment: .bottomTrailing) {
                     if let size = terminal.letterbox { LetterboxNote(size: size) { terminal.take() }.padding(10) }
@@ -2668,8 +2685,10 @@ struct StatusBar: View {
             // The mode as a small chip, as the TUI's: the accent's for the
             // tree, green for a pane.
             let armed = store.prefixKeys.armed
-            let mode = armed ? Theme.warn : inPane ? Theme.ok : Theme.accent
-            Text(armed ? "PREFIX" : inPane ? "PANE" : "TREE").font(.ui(size: 10.5, weight: .bold)).tracking(0.6)
+            // Copy mode (⌘⇧C) has the keyboard while it is on.
+            let copying = store.copyMode != nil && store.copyMode?.pane == store.layout.focused
+            let mode = armed ? Theme.warn : copying ? Theme.accent : inPane ? Theme.ok : Theme.accent
+            Text(armed ? "PREFIX" : copying ? "COPY" : inPane ? "PANE" : "TREE").font(.ui(size: 10.5, weight: .bold)).tracking(0.6)
                 .foregroundStyle(mode)
                 .padding(.horizontal, 6).padding(.vertical, 1.5)
                 .background(RoundedRectangle(cornerRadius: 4).fill(mode.opacity(0.16)))
@@ -2690,6 +2709,17 @@ struct StatusBar: View {
                         .fixedSize()
                     }
                 }
+            } else if copying {
+                HStack(spacing: 12) {
+                    ForEach(copyModeKeys, id: \.0) { key, what in
+                        HStack(spacing: 5) {
+                            Keycap(key)
+                            Text(what).foregroundStyle(Theme.muted)
+                        }
+                        .fixedSize()
+                    }
+                }
+                .lineLimit(1)
             } else if let f = store.flash {
                 Text(f.text).foregroundStyle(f.tone == .err ? Theme.err : f.tone == .ok ? Theme.ok : Theme.text2)
                     .lineLimit(1).truncationMode(.tail)
