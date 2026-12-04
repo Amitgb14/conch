@@ -178,7 +178,19 @@ in front of them — one is brought up, several go side by side in one tab.
 ```sh
 conch view                       # what am I looking at?
 conch show reviewer tester       # put those two side by side
+conch show -right tester         # split it in beside your own pane
+conch new -right -name logs      # a new terminal beside you (-down: below)
+conch new -agent claude -right   # an agent beside you
+conch browse -right localhost:3000   # a page in Conch.app's browser, beside you
+conch session ls                 # this project's saved conversations
+conch session resume -right ID   # open one again, beside you
 ```
+
+Everything the person does in the window with a key or a menu — a
+browser split beside an agent, a terminal split in, a saved session
+opened — you do with one of these. `conch browse` needs Conch.app open
+(the terminal has no browser) and says so when it is not; tell the
+person rather than saying a page opened.
 
 Use it when you have found what somebody asked about: "the two agents on
 the parser" is a list you can name, and showing them is better than

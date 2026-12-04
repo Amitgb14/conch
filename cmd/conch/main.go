@@ -77,8 +77,10 @@ Usage:
                                 fitted to the terminal (-wide: every column, as piped); BACKGROUND
                                 is what an idle agent left running (-json: agent.background, agent.jobs);
                                 -team: only that team's agents
-  conch new [-cwd DIR] [-name N] -- CMD [ARGS...]
-                                start a pane (with -m, default: that machine's home)
+  conch new [-cwd DIR] [-name N] [-show] [-right | -down] [-beside ID] -- CMD [ARGS...]
+                                start a pane (with -m, default: that machine's home); -show puts it
+                                in front of the person, -right/-down split it in beside -beside
+                                (default: the pane this runs in)
   conch send ID TEXT            type TEXT into a pane (-keys to send key names); from an agent's
                                 pane, only into panes running an agent, never a plain shell
                                 ([agents] unrestricted_launch lifts it)
@@ -155,7 +157,17 @@ Usage:
                                 waits on a question; -wait blocks until that work ends;
                                 -at sends it later (14:05, +30m), once the agent is free
   conch view                    what the terminal is showing: its tabs, and which pane has the keyboard
-  conch show [-name N] ID...    ask the terminal to put those panes in front of the person
+  conch show [-name N] [-right | -down] [-beside ID] ID...
+                                ask the window to put those panes in front of the person: in a tab,
+                                or split in beside -beside (default: the pane this runs in)
+  conch browse [-right | -down] [-beside ID] URL
+                                open a page in Conch.app's browser: in a tab of its own, or split in
+                                beside a pane (the TUI has no browser; says so when no app is open)
+  conch session ls [-cwd DIR] [-agent A] [-n 20] [-json]
+                                the agents' saved conversations in this folder's project, newest first
+  conch session resume [-cwd DIR] [-agent A] [-show] [-right | -down] [-beside ID] ID
+                                open one again (an ID's start will do), in a pane: the Sessions
+                                view's enter; one already open is shown rather than started twice
   conch skill [-list | NAME]    print conch's skill (or conch-team, conch-review, conch-ship,
                                 conch-factory, conch-autopilot, conch-qa, conch-cicd,
                                 conch-setup, conch-status) instead, for an agent conch cannot
@@ -678,6 +690,10 @@ func main() {
 		err = runCompletion(args)
 	case "view":
 		err = runView(args)
+	case "browse":
+		err = runBrowse(args)
+	case "session", "sessions":
+		err = runSession(args)
 	case "show":
 		err = runShow(args)
 	case "skill", "--skill":
@@ -910,6 +926,8 @@ func runNew(args []string) error {
 	name := fs.String("name", "", "pane name")
 	agent := fs.String("agent", "", "launch a known agent (claude); remaining args are passed to it")
 	account := fs.String("account", "", "the agent's account to start on (conch account list); default: the folder's pin, else its own")
+	show := fs.Bool("show", false, "put it in front of the person")
+	at := addPlacement(fs)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -961,6 +979,9 @@ func runNew(args []string) error {
 		return err
 	}
 	fmt.Println(info.ID)
+	if *show || at.asked() {
+		return showPane(c, []string{info.ID}, "", at)
+	}
 	return nil
 }
 
