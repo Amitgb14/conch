@@ -321,7 +321,8 @@ enum ChatDrive {
             return "switching to \(arg): move \(String(describing: chat.move))"
         case "git":
             // git open|close|changes|pr|turn N|branch|rebase|merge|continue|abort|resolve|conflict FILE|take N ours|theirs|both
-            guard let chat else { return "no chat" }
+            // A Terminal session's panel is the same chat model's.
+            guard let chat = chat ?? store.layout.focused.map({ store.agentChat(for: $0) }) else { return "no chat" }
             let g = chat.git
             let w = arg.split(separator: " ").map(String.init)
             switch w.first ?? "" {

@@ -2412,8 +2412,9 @@ struct PaneCard: View {
                     .buttonStyle(.plain).foregroundStyle(Theme.text2)
                     .help(shown ? "Show its terminal (⌘⇧J)" : "Show it as a chat, read from its conversation (⌘⇧J)")
                 }
-                // Git beside the chat: changes, pull request, conflicts.
-                if store.showsChat(pane), p?.projectID != nil, !store.showsChatTerminal(pane) {
+                // Git beside the chat or the terminal: changes, pull
+                // request, conflicts.
+                if paneShowsGitButton(inProject: p?.projectID != nil, agent: p?.agent != nil, chatSession: p?.chat == true) {
                     ChatGitHeader(store: store, chat: store.agentChat(for: pane))
                 }
                 // What a Claude agent published, beside it (artifact.list.v1),
@@ -2467,6 +2468,8 @@ struct PaneCard: View {
                 // A Chat session: the chat, its terminal (the host's log) ⌘⇧J away.
                 AgentChatView(store: store, model: store.agentChat(for: pane))
             } else {
+            GitBeside(store: store, chat: store.agentChat(for: pane),
+                      shown: paneShowsGitButton(inProject: p?.projectID != nil, agent: p?.agent != nil, chatSession: p?.chat == true)) {
             TerminalHost(terminal: terminal, paneSize: p.flatMap { i in i.cols.flatMap { c in i.rows.map { CellSize(cols: c, rows: $0) } } })
                 .overlay(alignment: .topTrailing) {
                     if store.find?.pane == pane { FindBar(store: store, terminal: terminal).padding(8) }
@@ -2483,6 +2486,7 @@ struct PaneCard: View {
                     if let ask = store.switchCard, ask.pane == pane { SwitchCardView(store: store, ask: ask) }
                     if let offer = store.limitCard, offer.pane == pane { LimitCardView(store: store, card: offer) }
                 }
+            }
             }
         }
         // As far as [app] background_through lets the scene in: solid

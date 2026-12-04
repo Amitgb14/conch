@@ -178,3 +178,15 @@ b
     #expect(p.hasSuffix("Find why, fix it, and run that check again here.\n\nThe run: https://x/runs/4"))
     #expect(!chatCIPrompt(prompt: "", workflow: nil, job: nil, url: nil, log: "", branch: "b").isEmpty)
 }
+
+@Test func gitButtonInEitherView() {
+    // An agent in a project's checkout: the button as a chat and as its
+    // terminal alike; a Chat session showing its terminal too.
+    #expect(paneShowsGitButton(inProject: true, agent: true, chatSession: false))
+    #expect(paneShowsGitButton(inProject: true, agent: false, chatSession: true))
+    #expect(paneShowsGitButton(inProject: true, agent: true, chatSession: true))
+    // A plain shell, or anything outside a project: none.
+    #expect(!paneShowsGitButton(inProject: true, agent: false, chatSession: false))
+    #expect(!paneShowsGitButton(inProject: false, agent: true, chatSession: false))
+    #expect(!paneShowsGitButton(inProject: false, agent: false, chatSession: true))
+}
