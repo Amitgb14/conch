@@ -1994,6 +1994,13 @@ final class Store: ObservableObject {
             // conversation in the project: its Sessions row is counted again.
             if sessionsMayHaveChanged(old: before, new: p), let pr = p.projectID { recountSessions(key(machine, pr)) }
             attention(machine, old: before, new: p)
+            // A Terminal session waiting to continue as a chat: its agent at
+            // rest is its turn over, whether or not its chat is on screen.
+            if p.chat != true, terminalAfterTurn.contains(k), was == .working || was == .blocked,
+               let now = p.agent?.state, now != .working, now != .blocked {
+                terminalAfterTurn.remove(k)
+                continueOtherKind(k, inPlace: true)
+            }
             if scratch == k, scratchLost(scratch, pane: p) { dropScratch() }
             // Exited on its own — a shell's exit, an ssh logout, an agent's
             // /exit: closed, as the TUI closes it, so it goes from the
@@ -2519,7 +2526,9 @@ final class Store: ObservableObject {
     var agentChats: [String: AgentChatSession] = [:]
     /// The Chat sessions showing their terminal instead (⌘⇧J).
     @Published var chatTerminals: Set<String> = []
-    /// Chat sessions to go on in their agent's terminal when their turn ends (⌘⇧J mid-turn).
+    /// Sessions to go on as the other kind when their turn ends: a Chat
+    /// session in its agent's terminal (⌘⇧J mid-turn), a Terminal session as
+    /// a chat (Continue as Chat mid-turn).
     @Published var terminalAfterTurn: Set<String> = []
     /// The Terminal sessions showing their chat instead (⌘⇧J).
     @Published var chatsShown: Set<String> = []

@@ -30,6 +30,22 @@ public func chatTerminalStep(chatSession: Bool, showingLog: Bool, busy: Bool, ha
     return busy ? .afterTurn : .continueInTerminal
 }
 
+/// What Continue as Chat does with a Terminal session.
+public enum ContinueAsChatStep: Equatable, Sendable {
+    /// Continue it as a chat now: its terminal closes.
+    case now
+    /// The same once its turn ends: closing the terminal mid-turn cuts off
+    /// whatever it is running.
+    case afterTurn
+    /// It has not said which conversation it is in yet.
+    case noSessionYet
+}
+
+public func continueAsChatStep(busy: Bool, hasSession: Bool) -> ContinueAsChatStep {
+    if !hasSession { return .noSessionYet }
+    return busy ? .afterTurn : .now
+}
+
 /// Whether a chat is in a turn as far as ⌘⇧J is concerned: the server
 /// says so only once the agent starts, so a message just sent counts too —
 /// switching then restarted the agent and lost the message (seen live).

@@ -45,3 +45,13 @@ import Testing
     w.sent(at: t0)
     #expect(!w.inTurn(stateBusy: false, now: t0.addingTimeInterval(ChatTurnWatch.patience + 1)))
 }
+
+// Continue as Chat closes the agent's terminal: in the middle of a turn
+// that cut off whatever it was running (seen live, a command left
+// "running" under a "Worked for" line), so it waits for the turn.
+@Test func continueAsChatWaitsForTheTurn() {
+    #expect(continueAsChatStep(busy: false, hasSession: true) == .now)
+    #expect(continueAsChatStep(busy: true, hasSession: true) == .afterTurn)
+    #expect(continueAsChatStep(busy: false, hasSession: false) == .noSessionYet)
+    #expect(continueAsChatStep(busy: true, hasSession: false) == .noSessionYet)
+}
