@@ -125,7 +125,7 @@ public final class Connection: @unchecked Sendable {
             var `protocol`: Int
             var capabilities: [String]
         }
-        hello = try await call("hello", Hello(client: "conch-mac", version: version, protocol: 1, capabilities: []), as: HelloResult.self)
+        hello = try await call("hello", Hello(client: "conch-mac", version: version, protocol: 1, capabilities: [clientCapBrowser]), as: HelloResult.self)
     }
 
     public func call<R: Decodable>(_ method: String, _ params: some Encodable, as: R.Type) async throws -> R {

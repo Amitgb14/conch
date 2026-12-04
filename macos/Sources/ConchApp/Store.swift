@@ -2012,6 +2012,9 @@ final class Store: ObservableObject {
         case "artifact.published":
             artifactPublished(machine, data)
             return
+        case "view.show", "browser.open":
+            showRequested(machine, name, data)
+            return
         case "project.updated":
             if let p = try? dec.decode(ProjectInfo.self, from: data) {
                 // A project added since the connection was counted, or one
