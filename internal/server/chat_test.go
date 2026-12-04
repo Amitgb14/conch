@@ -379,6 +379,25 @@ func TestChatClaudeEndToEnd(t *testing.T) {
 	if st.Backend != "claude" || !st.Caps.Steer || st.Permission != proto.ChatPermAcceptEdits {
 		t.Fatalf("%+v", st)
 	}
+	// Written down as a chat in its mode, which a crash brings it back in.
+	waitChat(t, "the run log to keep its mode", func() bool {
+		var f struct {
+			Active []struct {
+				Pane, Permission string
+				Chat             bool
+			}
+		}
+		b, _ := os.ReadFile(filepath.Join(dir, "agent-runs.json"))
+		if json.Unmarshal(b, &f) != nil {
+			return false
+		}
+		for _, r := range f.Active {
+			if r.Pane == info.ID && r.Chat && r.Permission == proto.ChatPermAcceptEdits {
+				return true
+			}
+		}
+		return false
+	})
 	chatCall(t, c, proto.MethodChatSend, proto.ChatSendParams{ID: info.ID, Text: "bash"}, nil)
 	waitChat(t, "the approval", func() bool { return v.st().State == proto.ChatBlocked })
 	ask, _ := v.find(func(it proto.ChatItem) bool { return it.Kind == proto.ChatKindApproval })

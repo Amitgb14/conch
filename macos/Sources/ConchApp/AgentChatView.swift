@@ -765,6 +765,30 @@ extension Store {
         }
     }
 
+    /// Continue as Chat on a Terminal session: at once when it is at rest,
+    /// else once its turn ends — closing its terminal mid-turn cut off the
+    /// command it was running. Asked again while it waits, it stays.
+    func continueAsChat(_ k: String) {
+        // The pane's own state too: a chat just opened has not heard yet.
+        let st = pane(k)?.agent?.state
+        let busy = (agentChats[k]?.inTurn ?? false) || st == .working || st == .blocked
+        switch continueAsChatStep(busy: busy, hasSession: !(pane(k)?.agent?.sessionID ?? "").isEmpty) {
+        case .now:
+            terminalAfterTurn.remove(k)
+            continueOtherKind(k, inPlace: true)
+        case .afterTurn:
+            if terminalAfterTurn.contains(k) {
+                terminalAfterTurn.remove(k)
+                say("It stays in its terminal")
+            } else {
+                terminalAfterTurn.insert(k)
+                say("It continues as a chat when this turn ends. Click again to stay in its terminal.")
+            }
+        case .noSessionYet:
+            say("It has not said which conversation it is in yet; try again once it has answered", .err)
+        }
+    }
+
     /// A chat whose switch to its terminal waited for its turn: the turn
     /// has ended (chat.batch with it no longer busy).
     func chatTurnEnded(_ k: String) {
@@ -1855,11 +1879,13 @@ struct AgentChatView: View {
             // A Terminal session's model, plan mode and permissions are its
             // own interface's: the way to them here is a Chat session.
             if store.canContinueAsChat(model.key) {
-                Button { store.continueOtherKind(model.key) } label: {
-                    pill("Continue as Chat", icon: "message-square", menu: false)
+                let waits = store.terminalAfterTurn.contains(model.key)
+                Button { store.continueAsChat(model.key) } label: {
+                    pill(waits ? "Chat After This Turn" : "Continue as Chat", icon: "message-square", menu: false)
                 }
                 .buttonStyle(.plain)
-                .help("The same conversation as a Chat session: steering, a queue, plan mode, approvals as cards. Its terminal closes")
+                .help(waits ? "It continues as a chat when this turn ends; click to stay in its terminal"
+                            : "The same conversation as a Chat session: steering, a queue, plan mode, approvals as cards. Its terminal closes, after the turn if it is working")
             } else if let why = store.chatUnsupportedReason(model.key) {
                 Button { store.say(why, .err) } label: {
                     pill("Chat Not Supported", icon: "message-square", menu: false).opacity(0.45)
@@ -3053,6 +3079,12 @@ extension Store {
                 } else {
                     struct Ref: Encodable { var agent: String; var id: String; var dir: String? }
                     n = try await c.call("session.resume", Ref(agent: agent, id: session, dir: p.cwd), as: PaneInfo.self)
+                }
+                // Under the name it had: a chat would title itself from
+                // the first message it reads, which may be any message.
+                if let name = continuedName(p), name != n.displayName {
+                    struct R: Encodable { var id: String; var name: String }
+                    try? await c.call("pane.rename", R(id: n.id, name: name))
                 }
                 snapshots[m, default: Snapshot()].upsert(n)
                 joinWorkspace(machine: m, pane: n)

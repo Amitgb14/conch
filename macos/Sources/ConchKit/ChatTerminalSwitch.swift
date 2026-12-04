@@ -30,6 +30,22 @@ public func chatTerminalStep(chatSession: Bool, showingLog: Bool, busy: Bool, ha
     return busy ? .afterTurn : .continueInTerminal
 }
 
+/// What Continue as Chat does with a Terminal session.
+public enum ContinueAsChatStep: Equatable, Sendable {
+    /// Continue it as a chat now: its terminal closes.
+    case now
+    /// The same once its turn ends: closing the terminal mid-turn cuts off
+    /// whatever it is running.
+    case afterTurn
+    /// It has not said which conversation it is in yet.
+    case noSessionYet
+}
+
+public func continueAsChatStep(busy: Bool, hasSession: Bool) -> ContinueAsChatStep {
+    if !hasSession { return .noSessionYet }
+    return busy ? .afterTurn : .now
+}
+
 /// Whether a chat is in a turn as far as ⌘⇧J is concerned: the server
 /// says so only once the agent starts, so a message just sent counts too —
 /// switching then restarted the agent and lost the message (seen live).
@@ -51,4 +67,15 @@ public struct ChatTurnWatch: Equatable, Sendable {
         guard let s = sentAt else { return false }
         return now.timeIntervalSince(s) < Self.patience
     }
+}
+
+/// The name a pane continued as the other kind keeps: its own given by
+/// hand, else the title its agent set (without the spinner mark before
+/// it), else none — the agent's default name, which the new pane has
+/// anyway. A chat otherwise titles itself from the first message it reads.
+public func continuedName(_ p: PaneInfo) -> String? {
+    if p.customName == true { return p.name.isEmpty ? nil : p.name }
+    guard p.agent != nil, let t = p.title else { return nil }
+    let name = String(t.drop { !($0.isLetter || $0.isNumber) }).trimmingCharacters(in: .whitespaces)
+    return name.isEmpty ? nil : name
 }
