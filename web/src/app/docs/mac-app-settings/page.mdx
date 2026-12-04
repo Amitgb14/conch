@@ -73,4 +73,8 @@ See [Phone](/docs/phone).
 
 **Window → Launch Time → Measure** starts a terminal, or an agent you choose, a few times in a folder you choose, and shows for each how long the server took to answer, when Ghostty drew the first thing and when its screen settled — ready. Each pane is closed once measured, and nothing is typed into it.
 
-Most of the time is the program's own start-up: your shell's configuration, the agent loading. **Keep a spare started** ([warm spares](/docs/configuration#warm-spares)) takes that away, and the window's *spare* column says which launches came from one.
+Tiles give the median ready time from a spare and without one, what a spare saves, and where the time goes. A bar for each launch splits it into those steps; point at one for its figures. **Copy Report** and **Save as CSV** export them.
+
+Most of the time is the program's own start-up. A [warm spare](/docs/configuration#warm-spares) takes that away: **Keep a Spare** turns one on when none is kept. **Compare with and without a spare** measures both in one run, changing no setting.
+
+**Earlier Runs** charts each run's medians and compares two.

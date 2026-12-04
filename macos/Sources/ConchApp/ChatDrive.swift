@@ -30,6 +30,8 @@ import SwiftTerm
 //	git …               the git panel: open|close|changes|pr|turn N|branch|rebase|merge|continue|abort|resolve|conflict FILE|take N ours|theirs|both
 //	size W H            the window's size
 //	task AGENT PROMPT    a task on the first project, as the task sheet starts it
+//	launchtime R,I,D,S;…  Launch Time showing these launches; launchhistory, launchkeep its buttons
+//	snapsheet TITLE PATH  the sheet over that window, drawn into a PNG
 @MainActor
 enum ChatDrive {
     static func start(_ store: Store) {
@@ -240,6 +242,20 @@ enum ChatDrive {
             guard let chat else { return "no chat" }
             chat.files.append(arg)
             return "attached \(arg)"
+        case "launchtime":
+            // launchtime R,I,D,S;… : Window → Launch Time, open and showing
+            // these launches (ready, first ink, server ms; S 1 from a spare),
+            // as a measurement leaves it — to draw it with snapwin.
+            let samples: [LaunchSample] = arg.split(separator: ";").compactMap { item in
+                let f = item.split(separator: ",").compactMap { Double($0) }
+                guard f.count == 4 else { return nil }
+                let us = { (ms: Double) in Int64(ms * 1000) }
+                return LaunchSample(requested: 0, replied: us(f[2]), firstInk: us(f[1]), settled: us(f[0]), fromSpare: f[3] != 0)
+            }
+            guard let w = (NSApp.delegate as? AppDelegate)?.launchWindow else { return "no launch window" }
+            w.show()
+            w.showForDrive(samples)
+            return "launchtime \(samples.count)"
         case "snap":
             // snap PATH: the window drawn into a PNG by the app itself — no
             // screen recording needed, and it works with the screen locked.
@@ -252,6 +268,25 @@ enum ChatDrive {
             // settings [SECTION]: the Settings window, at that section
             store.openSettings(arg.isEmpty ? nil : arg)
             return "settings \(arg)"
+        case "launchhistory":
+            // launchhistory: Launch Time's Earlier Runs, open; snapsheet draws it.
+            guard let w = (NSApp.delegate as? AppDelegate)?.launchWindow else { return "no launch window" }
+            w.show()
+            w.showHistoryForDrive()
+            return "launch history"
+        case "launchkeep":
+            // launchkeep: Launch Time's Keep a Spare, for the kind chosen.
+            guard let w = (NSApp.delegate as? AppDelegate)?.launchWindow else { return "no launch window" }
+            w.keepSpareForDrive()
+            return "keeping a spare"
+        case "snapsheet":
+            // snapsheet TITLE PATH: the sheet open over that window
+            let w2 = arg.split(separator: " ", maxSplits: 1).map(String.init)
+            guard w2.count == 2, let w = NSApp.windows.first(where: { $0.title.localizedCaseInsensitiveContains(w2[0]) }),
+                  let v = w.attachedSheet?.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return "no sheet \(arg)" }
+            v.cacheDisplay(in: v.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: w2[1]))
+            return "snapped \(w2[1])"
         case "snapwin":
             // snapwin TITLE PATH: the window whose title has TITLE in it
             let w2 = arg.split(separator: " ", maxSplits: 1).map(String.init)
@@ -307,6 +342,11 @@ enum ChatDrive {
             #else
             return "built without ghostty"
             #endif
+        case "launchkeep":
+            // launchkeep: Launch Time's Keep a Spare, for the kind chosen.
+            guard let w = (NSApp.delegate as? AppDelegate)?.launchWindow else { return "no launch window" }
+            w.keepSpareForDrive()
+            return "keeping a spare"
         case "snapsheet":
             // snapsheet PATH: the sheet open over the window, drawn the same way
             guard let w = NSApp.windows.first(where: { $0.isVisible && $0.isSheet }), let v = w.contentView,
