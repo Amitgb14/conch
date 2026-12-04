@@ -68,3 +68,14 @@ public struct ChatTurnWatch: Equatable, Sendable {
         return now.timeIntervalSince(s) < Self.patience
     }
 }
+
+/// The name a pane continued as the other kind keeps: its own given by
+/// hand, else the title its agent set (without the spinner mark before
+/// it), else none — the agent's default name, which the new pane has
+/// anyway. A chat otherwise titles itself from the first message it reads.
+public func continuedName(_ p: PaneInfo) -> String? {
+    if p.customName == true { return p.name.isEmpty ? nil : p.name }
+    guard p.agent != nil, let t = p.title else { return nil }
+    let name = String(t.drop { !($0.isLetter || $0.isNumber) }).trimmingCharacters(in: .whitespaces)
+    return name.isEmpty ? nil : name
+}

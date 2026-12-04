@@ -3080,6 +3080,12 @@ extension Store {
                     struct Ref: Encodable { var agent: String; var id: String; var dir: String? }
                     n = try await c.call("session.resume", Ref(agent: agent, id: session, dir: p.cwd), as: PaneInfo.self)
                 }
+                // Under the name it had: a chat would title itself from
+                // the first message it reads, which may be any message.
+                if let name = continuedName(p), name != n.displayName {
+                    struct R: Encodable { var id: String; var name: String }
+                    try? await c.call("pane.rename", R(id: n.id, name: name))
+                }
                 snapshots[m, default: Snapshot()].upsert(n)
                 joinWorkspace(machine: m, pane: n)
                 if inPlace, layout.tab(showing: k) != nil {

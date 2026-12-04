@@ -55,3 +55,27 @@ import Testing
     #expect(continueAsChatStep(busy: false, hasSession: false) == .noSessionYet)
     #expect(continueAsChatStep(busy: true, hasSession: false) == .noSessionYet)
 }
+
+// Continuing as the other kind keeps the pane's name: a chat titles itself
+// from the first message it reads, which in a long or compacted
+// conversation is any message at all ("done?", seen live).
+@Test func continuedPaneKeepsItsName() {
+    let agent = AgentStatus(name: "claude", state: .idle)
+    // A name given by hand stays as given.
+    var p = PaneInfo(id: "p3", name: "reviewer", agent: agent)
+    p.customName = true
+    p.title = "✳ Something else"
+    #expect(continuedName(p) == "reviewer")
+    // The title the agent set, without its spinner mark.
+    p = PaneInfo(id: "p3", name: "claude", agent: agent)
+    p.title = "✳ Agent chat settings"
+    #expect(continuedName(p) == "Agent chat settings")
+    p.title = "⠂ Fix the login flake"
+    #expect(continuedName(p) == "Fix the login flake")
+    // Only the agent's own default name, or nothing but a mark: nothing
+    // to keep, so the new pane names itself.
+    p.title = nil
+    #expect(continuedName(p) == nil)
+    p.title = "✳ "
+    #expect(continuedName(p) == nil)
+}
