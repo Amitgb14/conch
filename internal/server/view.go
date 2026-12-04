@@ -1,6 +1,8 @@
 package server
 
 import (
+	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -107,23 +109,62 @@ func (s *Server) viewShow(p proto.ViewShowParams) (proto.ViewShowResult, *proto.
 // browser — Conch.app's windows — and to nobody else: a TUI has no
 // browser to open it in. With none connected the asker is told so, which
 // is the difference between an agent saying "opened it" and saying "open
-// Conch.app first".
-func (s *Server) browserOpen(p proto.BrowserOpenParams) (proto.BrowserOpenResult, *proto.Error) {
+// Conch.app first". An action on a browser already open goes only to the
+// window holding it.
+func (s *Server) browserOpen(c *client, p proto.BrowserOpenParams) (proto.BrowserOpenResult, *proto.Error) {
 	p.URL = strings.TrimSpace(p.URL)
-	if p.URL == "" {
-		return proto.BrowserOpenResult{}, proto.Errorf(proto.ErrBadRequest, "name a page to open")
-	}
-	// The address is what the app's address bar would be given, so
-	// "localhost:3000" stands; a script or a page made of its own
-	// address is not something to open on an agent's word.
-	low := strings.ToLower(p.URL)
-	if strings.ContainsAny(p.URL, " \t\r\n") || strings.HasPrefix(low, "javascript:") || strings.HasPrefix(low, "data:") {
-		return proto.BrowserOpenResult{}, proto.Errorf(proto.ErrBadRequest, "%q is not an address to open", p.URL)
+	switch p.Action {
+	case "", "go":
+		if p.URL == "" {
+			return proto.BrowserOpenResult{}, proto.Errorf(proto.ErrBadRequest, "name a page to open")
+		}
+		// The address is what the app's address bar would be given, so
+		// "localhost:3000" stands; a script or a page made of its own
+		// address is not something to open on an agent's word.
+		low := strings.ToLower(p.URL)
+		if strings.ContainsAny(p.URL, " \t\r\n") || strings.HasPrefix(low, "javascript:") || strings.HasPrefix(low, "data:") {
+			return proto.BrowserOpenResult{}, proto.Errorf(proto.ErrBadRequest, "%q is not an address to open", p.URL)
+		}
+	case "reload", "close":
+		p.URL = ""
+	default:
+		return proto.BrowserOpenResult{}, proto.Errorf(proto.ErrBadRequest, "a browser is opened, sent somewhere (go), reloaded or closed, not %q", p.Action)
 	}
 	if perr := checkSplit(p.Split, p.Beside, s); perr != nil {
 		return proto.BrowserOpenResult{}, perr
 	}
+	shows := s.browserClients()
+	if len(shows) == 0 {
+		return proto.BrowserOpenResult{}, proto.Errorf(proto.ErrNotFound,
+			"no Conch.app window is connected to this machine's server to show a browser in; the browser is Conch.app's")
+	}
+	if p.Action != "" {
+		owner, b, perr := s.pickBrowser(shows, p.Browser, p.Beside)
+		switch {
+		case perr != nil && p.Action == "go" && p.Browser == "" && p.Split != "":
+			p.Action = "" // nothing beside it to send there: open one, as asked
+		case perr != nil:
+			return proto.BrowserOpenResult{}, perr
+		default:
+			if perr := s.browserInScope(c, b); perr != nil {
+				return proto.BrowserOpenResult{}, perr
+			}
+			p.Browser = b.ID
+			owner.send(proto.Message{Event: proto.EventBrowserOpen, Data: proto.Marshal(p)})
+			return proto.BrowserOpenResult{Clients: 1, Browser: b.ID}, nil
+		}
+	}
+	msg := proto.Message{Event: proto.EventBrowserOpen, Data: proto.Marshal(p)}
+	for _, c := range shows {
+		c.send(msg)
+	}
+	return proto.BrowserOpenResult{Clients: len(shows), Opened: p.Action == "" && p.URL != ""}, nil
+}
+
+// browserClients is every connection that said it shows a browser.
+func (s *Server) browserClients() []*client {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	var shows []*client
 	for c := range s.clients {
 		c.mu.Lock()
@@ -132,16 +173,81 @@ func (s *Server) browserOpen(p proto.BrowserOpenParams) (proto.BrowserOpenResult
 		}
 		c.mu.Unlock()
 	}
-	s.mu.Unlock()
-	if len(shows) == 0 {
-		return proto.BrowserOpenResult{}, proto.Errorf(proto.ErrNotFound,
-			"no Conch.app window is connected to this machine's server to open %s in; the browser is Conch.app's", p.URL)
+	return shows
+}
+
+// browserState records which browsers a client holds.
+func (c *client) setBrowsers(st proto.BrowserState) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.browsers = st.Browsers
+}
+
+// browserList is every browser the connected clients hold, those in front
+// first, then by ID so the list reads the same each time. A client that
+// went away took its browsers with it.
+func (s *Server) browserList() proto.BrowserState {
+	out := proto.BrowserState{Browsers: []proto.BrowserInfo{}}
+	for _, c := range s.browserClients() {
+		c.mu.Lock()
+		out.Browsers = append(out.Browsers, c.browsers...)
+		c.mu.Unlock()
 	}
-	msg := proto.Message{Event: proto.EventBrowserOpen, Data: proto.Marshal(p)}
+	sort.SliceStable(out.Browsers, func(i, j int) bool {
+		a, b := out.Browsers[i], out.Browsers[j]
+		if a.Shown != b.Shown {
+			return a.Shown
+		}
+		return a.ID < b.ID
+	})
+	return out
+}
+
+// pickBrowser finds the browser an action is for: the one named, else the
+// one in a tab with the pane beside — the one in front when there are
+// several — and the client holding it.
+func (s *Server) pickBrowser(shows []*client, id, beside string) (*client, proto.BrowserInfo, *proto.Error) {
+	var found []proto.BrowserInfo
+	var owners []*client
 	for _, c := range shows {
-		c.send(msg)
+		c.mu.Lock()
+		for _, b := range c.browsers {
+			if (id != "" && b.ID == id) || (id == "" && beside != "" && slices.Contains(b.Panes, beside)) {
+				found, owners = append(found, b), append(owners, c)
+			}
+		}
+		c.mu.Unlock()
 	}
-	return proto.BrowserOpenResult{Clients: len(shows)}, nil
+	switch {
+	case len(found) == 0 && id != "":
+		return nil, proto.BrowserInfo{}, proto.Errorf(proto.ErrNotFound, "no browser %s is open; conch browse ls lists them", id)
+	case len(found) == 0 && beside != "":
+		return nil, proto.BrowserInfo{}, proto.Errorf(proto.ErrNotFound, "no browser is open beside %s; conch browse ls lists them", beside)
+	case len(found) == 0:
+		return nil, proto.BrowserInfo{}, proto.Errorf(proto.ErrBadRequest, "say which browser: conch browse ls lists them")
+	}
+	for i, b := range found {
+		if b.Shown {
+			return owners[i], b, nil
+		}
+	}
+	return owners[0], found[0], nil
+}
+
+// browserInScope keeps an agent to the browsers beside its own panes: a
+// browser in a tab of the person's, or beside another project's agent,
+// is not its to send somewhere or close.
+func (s *Server) browserInScope(c *client, b proto.BrowserInfo) *proto.Error {
+	caller, ok := s.scopedCaller(c)
+	if !ok {
+		return nil
+	}
+	for _, id := range b.Panes {
+		if s.paneInScope(caller, proto.MethodBrowserOpen, id) == nil {
+			return nil
+		}
+	}
+	return outOfScope(caller, "act on browser %s: it is not beside any pane of this agent's", b.ID)
 }
 
 // checkSplit refuses a direction the clients do not know and a pane to

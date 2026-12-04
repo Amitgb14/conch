@@ -468,7 +468,7 @@ var tokenReads = map[string]bool{
 	proto.MethodProjectLog: true, proto.MethodProjectCommit: true, proto.MethodProjectResolve: true,
 	proto.MethodFSList: true, proto.MethodFSRead: true, proto.MethodFSFind: true, proto.MethodFSSearch: true, proto.MethodFSLines: true,
 	proto.MethodShellThemes: true, proto.MethodSessionList: true, proto.MethodSessionSearch: true, proto.MethodSessionExport: true,
-	proto.MethodViewGet: true, proto.MethodProjectIssues: true, proto.MethodProjectTickets: true, proto.MethodTicketGet: true,
+	proto.MethodViewGet: true, proto.MethodBrowserList: true, proto.MethodProjectIssues: true, proto.MethodProjectTickets: true, proto.MethodTicketGet: true,
 	proto.MethodTicketOverview: true, proto.MethodScheduleList: true, proto.MethodReviewList: true, proto.MethodAutopilotGet: true,
 	proto.MethodBranchCILog: true, proto.MethodAutopilotActivity: true, proto.MethodCIStats: true, proto.MethodBranchRebased: true,
 	proto.MethodIntegrationDetect: true, proto.MethodBranchPreviews: true, proto.MethodBranchDeployLog: true,

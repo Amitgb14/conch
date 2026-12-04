@@ -35,7 +35,7 @@ const ProtocolVersion = 1
 var Capabilities = []string{
 	"pane.v1", "pane.frame.v1", "events.v1", "agent.v1",
 	"project.v1", "pane.scroll.v1", "project.pr.v1", "pane.default_shell.v1",
-	"agent.install.v1", "fs.v1", "shell.omz.v1", "agent.setup.v1", "worktree.files.v1", "session.v1", "agent.limits.v1", "server.reload.v1", "session.delete.v1", "session.search.v1", "session.share.v1", "agent.broadcast.v1", "agent.broadcast.shells.v1", "pane.redraw.v1", "fs.upload.v1", "branch.harvest.v1", "worktree.cleanup.v1", "branch.hunks.v1", "project.resolve.v1", CapSessionHandoff, CapWorktreeWatch, CapPaneSearch, CapPaneMonitor, CapWorktreeMove, CapProjectBundle, CapFSFiles, CapFSRead, CapFSTransfer, CapFSSSH, CapPaneSSH, CapBranchRebase, CapAgentSync, CapAgentSyncUser, CapAgentLibrary, CapLibraryKeychain, CapLibraryPlain, CapCloudAgent, CapAgentPrompt, CapTaskName, CapPaneScope, CapScopeRemote, CapAgentSkill, CapAgentSkillPick, CapLibraryFetch, CapBranchGit, CapAgentTiers, CapWorktreeSetup, CapBranchCILog, CapAgentReply, CapSchedule, CapIssues, CapPermissionRules, CapTaskAfter, CapReviewComments, CapSessionStar, CapView, CapPRMerge, CapAutopilot, CapFrameCursor, CapPaneSizeLatest, CapFSFind, CapProjectLog, CapPaneRaw, CapPaneListening, CapUsageHistory, CapCommitShow, CapPRReview, CapReviewSendTo, CapBranchStage, CapReviewThread, CapFSWrite, CapProjectGroups, CapGroupTask, CapGroupTaskMerge, CapFSSearch, CapFSReplace, CapFSOps, CapFSLines, CapAgentChat, CapProjectGitInit, CapAccounts, CapAccountFailoverAgent, CapAccountKeys, CapUsageAccounts, CapAgentMove, CapAgentBackground, CapSystemStats, CapTickets, CapAgentInterrupt, CapAgentAttach, CapAutopilotIntake, CapTicketCheck, CapTicketOverview, CapAutopilotTriage, CapBranchPrune, CapBranchPruneMerged, CapPaneTeam, CapWorktreeOperation, CapCIStats, CapCIRerun, CapAutopilotActivity, CapBranchRebased, CapBranchResolving, CapCISources, CapPRCheckSource, CapBranchCIRerun, CapIntegrationDetect, CapAutopilotNoteCI, CapIntegrationTeam, CapPRCheckRerun, CapServerHeap, CapBranchPreviews, CapAutopilotReview, CapRuns, CapToken, CapAgentSwitch, CapAgentSwitchLimit, CapPaneEnded, CapProjectRemoveClose, CapArtifactList, CapAgentACPAdd, CapBrowserOpen,
+	"agent.install.v1", "fs.v1", "shell.omz.v1", "agent.setup.v1", "worktree.files.v1", "session.v1", "agent.limits.v1", "server.reload.v1", "session.delete.v1", "session.search.v1", "session.share.v1", "agent.broadcast.v1", "agent.broadcast.shells.v1", "pane.redraw.v1", "fs.upload.v1", "branch.harvest.v1", "worktree.cleanup.v1", "branch.hunks.v1", "project.resolve.v1", CapSessionHandoff, CapWorktreeWatch, CapPaneSearch, CapPaneMonitor, CapWorktreeMove, CapProjectBundle, CapFSFiles, CapFSRead, CapFSTransfer, CapFSSSH, CapPaneSSH, CapBranchRebase, CapAgentSync, CapAgentSyncUser, CapAgentLibrary, CapLibraryKeychain, CapLibraryPlain, CapCloudAgent, CapAgentPrompt, CapTaskName, CapPaneScope, CapScopeRemote, CapAgentSkill, CapAgentSkillPick, CapLibraryFetch, CapBranchGit, CapAgentTiers, CapWorktreeSetup, CapBranchCILog, CapAgentReply, CapSchedule, CapIssues, CapPermissionRules, CapTaskAfter, CapReviewComments, CapSessionStar, CapView, CapPRMerge, CapAutopilot, CapFrameCursor, CapPaneSizeLatest, CapFSFind, CapProjectLog, CapPaneRaw, CapPaneListening, CapUsageHistory, CapCommitShow, CapPRReview, CapReviewSendTo, CapBranchStage, CapReviewThread, CapFSWrite, CapProjectGroups, CapGroupTask, CapGroupTaskMerge, CapFSSearch, CapFSReplace, CapFSOps, CapFSLines, CapAgentChat, CapProjectGitInit, CapAccounts, CapAccountFailoverAgent, CapAccountKeys, CapUsageAccounts, CapAgentMove, CapAgentBackground, CapSystemStats, CapTickets, CapAgentInterrupt, CapAgentAttach, CapAutopilotIntake, CapTicketCheck, CapTicketOverview, CapAutopilotTriage, CapBranchPrune, CapBranchPruneMerged, CapPaneTeam, CapWorktreeOperation, CapCIStats, CapCIRerun, CapAutopilotActivity, CapBranchRebased, CapBranchResolving, CapCISources, CapPRCheckSource, CapBranchCIRerun, CapIntegrationDetect, CapAutopilotNoteCI, CapIntegrationTeam, CapPRCheckRerun, CapServerHeap, CapBranchPreviews, CapAutopilotReview, CapRuns, CapToken, CapAgentSwitch, CapAgentSwitchLimit, CapPaneEnded, CapProjectRemoveClose, CapArtifactList, CapAgentACPAdd, CapBrowserOpen, CapBrowserList,
 }
 
 // The tiers an agent can be in, as agent.list reports them. They are in
@@ -430,6 +430,13 @@ const CapBrowserOpen = "browser.open.v1"
 // it acts on browser.open: Conch.app does, the TUI and a phone do not.
 const ClientCapBrowser = "browser.show.v1"
 
+// CapBrowserList is browser.state and browser.list, and browser.open's
+// actions on a browser already open (go, reload, close): Conch.app tells
+// the server which browsers each window holds, so a command can name one
+// (conch browse ls) and an agent can point the one beside it somewhere
+// else rather than opening another.
+const CapBrowserList = "browser.list.v1"
+
 // CapPRMerge is branch.pr_merge: merging a branch's pull request on
 // GitHub, through gh. An older server only merges into a local checkout,
 // which leaves the pull request open; auto_merge needs this one.
@@ -667,6 +674,12 @@ const (
 	// MethodBrowserOpen asks the clients that show a browser to open a
 	// page (CapBrowserOpen). Like view.show, a request.
 	MethodBrowserOpen = "browser.open"
+	// MethodBrowserState is a client that shows browsers telling the
+	// server which it holds (CapBrowserList). A notification, as
+	// view.state is.
+	MethodBrowserState = "browser.state"
+	// MethodBrowserList answers with every browser the clients hold.
+	MethodBrowserList = "browser.list"
 	// MethodAgentReply is the last thing a pane's agent said, read from
 	// its saved conversation (CapAgentReply).
 	MethodAgentReply = "agent.reply"
@@ -3538,17 +3551,46 @@ type ViewShowResult struct {
 // of its own, "right" or "down" to split beside Beside — the asking
 // agent's pane, when the command line can tell — or beside whatever has
 // the keyboard when Beside is not on screen.
+//
+// Action acts on a browser already open instead (CapBrowserList): "go"
+// loads URL in it, "reload" and "close" do what they say. The browser is
+// Browser, an ID from browser.list, else the one in the same tab as
+// Beside. A "go" that finds none opens a new one when Split is given.
 type BrowserOpenParams struct {
-	URL    string `json:"url"`
-	Split  string `json:"split,omitempty"`
-	Beside string `json:"beside,omitempty"`
+	URL     string `json:"url,omitempty"`
+	Split   string `json:"split,omitempty"`
+	Beside  string `json:"beside,omitempty"`
+	Action  string `json:"action,omitempty"`
+	Browser string `json:"browser,omitempty"`
 	// Why names who asked, as view.show's does.
 	Why string `json:"why,omitempty"`
 }
 
-// BrowserOpenResult is how many clients the request was passed to.
+// BrowserInfo is one browser a window holds: an ID stable for as long as
+// it is open, the page in front, and the panes of this machine in the
+// same tab — which is what "the browser beside an agent" means.
+type BrowserInfo struct {
+	ID     string   `json:"id"`
+	URL    string   `json:"url"`
+	Title  string   `json:"title,omitempty"`
+	Panes  []string `json:"panes,omitempty"`
+	Window string   `json:"window,omitempty"`
+	// Shown is whether its tab is the one in front.
+	Shown bool `json:"shown,omitempty"`
+}
+
+// BrowserState is every browser one client holds.
+type BrowserState struct {
+	Browsers []BrowserInfo `json:"browsers"`
+}
+
+// BrowserOpenResult is how many clients the request was passed to, and
+// for an action the browser it was for.
 type BrowserOpenResult struct {
-	Clients int `json:"clients"`
+	Clients int    `json:"clients"`
+	Browser string `json:"browser,omitempty"`
+	// Opened says a "go" found no browser and opened one.
+	Opened bool `json:"opened,omitempty"`
 }
 
 // ChatTurn is one entry of an agent's conversation: what the person typed

@@ -120,6 +120,9 @@ func TestScopeHelper(t *testing.T) {
 			params = proto.ViewShowParams{Panes: strings.Split(arg, ",")}
 		case proto.MethodBrowserOpen:
 			params = proto.BrowserOpenParams{URL: "http://localhost:3000", Split: "right", Beside: arg}
+		case "browsergo": // browser.open sending browser ARG somewhere else
+			params = proto.BrowserOpenParams{Action: "go", URL: "http://localhost:3000", Browser: arg}
+			f[0] = proto.MethodBrowserOpen
 		case proto.MethodPaneCreate:
 			// A plain shell: all an agent may start without naming an
 			// agent (launchrule.go).
@@ -283,6 +286,7 @@ func TestScopeAgentInAPane(t *testing.T) {
 		// one in its project gets as far as being told so.
 		{proto.MethodBrowserOpen, inB, proto.ErrOutOfScope},
 		{proto.MethodBrowserOpen, inA, proto.ErrNotFound},
+		{"browsergo", "bA", proto.ErrNotFound}, // no window holds one yet
 		{proto.MethodPaneClose, "p999", proto.ErrNotFound}, // nothing there: its own error
 		{proto.MethodServerStop, "", proto.ErrOutOfScope},
 		{proto.MethodServerReload, "", proto.ErrOutOfScope},
@@ -294,6 +298,25 @@ func TestScopeAgentInAPane(t *testing.T) {
 			t.Errorf("%s %s: %s, want %s", step.method, step.arg, code, step.want)
 		}
 	}
+	// A browser beside its own project's pane is its to send somewhere;
+	// one beside another project's is not.
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := c.Call(ctx, proto.MethodHello, proto.HelloParams{Client: "conch-mac", Protocol: proto.ProtocolVersion,
+		Capabilities: []string{proto.ClientCapBrowser}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Call(ctx, proto.MethodBrowserState, proto.BrowserState{Browsers: []proto.BrowserInfo{
+		{ID: "bA", URL: "http://a", Panes: []string{inA}}, {ID: "bB", URL: "http://b", Panes: []string{inB}}, {ID: "bMine", URL: "http://m"},
+	}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []struct{ arg, want string }{{"bA", "ok"}, {"bB", proto.ErrOutOfScope}, {"bMine", proto.ErrOutOfScope}} {
+		if code, _ := h.do("browsergo", step.arg); code != step.want {
+			t.Errorf("go in browser %s: %s, want %s", step.arg, code, step.want)
+		}
+	}
+
 	// Its own project's branches are its work; this branch just isn't there.
 	if code, _ := h.do(proto.MethodBranchDiscard, projA.ID); code == proto.ErrOutOfScope || code == "ok" {
 		t.Errorf("discard in its own project: %s", code)

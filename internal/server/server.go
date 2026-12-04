@@ -160,6 +160,9 @@ type client struct {
 	// browser is the client saying in its hello that it shows a browser
 	// (proto.ClientCapBrowser), guarded by mu: browser.open goes to these.
 	browser bool
+	// browsers is what such a client last said it holds (browser.state),
+	// guarded by mu; it goes with the client.
+	browsers []proto.BrowserInfo
 
 	mu   sync.Mutex
 	subs map[string]*subscription // by pane ID
@@ -1010,7 +1013,20 @@ func (s *Server) dispatch(c *client, msg proto.Message) (any, *proto.Error) {
 		if perr != nil {
 			return nil, perr
 		}
-		return s.browserOpen(bp)
+		return s.browserOpen(c, bp)
+
+	case proto.MethodBrowserState:
+		bp, perr := decode[proto.BrowserState](msg)
+		if perr != nil {
+			return nil, perr
+		}
+		if c != nil {
+			c.setBrowsers(bp)
+		}
+		return nil, nil
+
+	case proto.MethodBrowserList:
+		return s.browserList(), nil
 
 	case proto.MethodFSFind:
 		fp, perr := decode[proto.FSFindParams](msg)

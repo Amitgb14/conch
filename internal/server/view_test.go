@@ -144,3 +144,117 @@ func TestBrowserOpenGoesToBrowsersOnly(t *testing.T) {
 		}
 	}
 }
+
+// A browser already open is named by the ID its window reported
+// (browser.state, browser.list), and an action on it — go, reload, close —
+// goes only to the window holding it: by its ID, or as the browser in a
+// tab with the asking pane. A go that finds none opens one when a
+// direction was given, and says so.
+func TestBrowserActionsReachTheWindowHoldingIt(t *testing.T) {
+	c, dir := startServer(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	var info proto.PaneInfo
+	if err := c.Call(ctx, proto.MethodPaneCreate, proto.PaneCreateParams{
+		Name: "agent", Command: []string{"/bin/sh", "-c", "read x"}, Cwd: dir, Cols: 20, Rows: 5, NoProject: true,
+	}, &info); err != nil {
+		t.Fatal(err)
+	}
+	window := func(browsers ...proto.BrowserInfo) (*client.Client, *a5Collector) {
+		w, err := client.Dial(filepath.Join(dir, "s.sock"), "conch-mac")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { w.Close() })
+		if err := w.Call(ctx, proto.MethodHello, proto.HelloParams{Client: "conch-mac", Protocol: proto.ProtocolVersion,
+			Capabilities: []string{proto.ClientCapBrowser}}, nil); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.Call(ctx, proto.MethodBrowserState, proto.BrowserState{Browsers: browsers}, nil); err != nil {
+			t.Fatal(err)
+		}
+		return w, a5Collect(w)
+	}
+	one, oneEvents := window(proto.BrowserInfo{ID: "b1", URL: "https://google.com", Panes: []string{info.ID}, Shown: true})
+	_, twoEvents := window(proto.BrowserInfo{ID: "b2", URL: "https://example.com"})
+
+	var list proto.BrowserState
+	if err := c.Call(ctx, proto.MethodBrowserList, nil, &list); err != nil || len(list.Browsers) != 2 || list.Browsers[0].ID != "b1" {
+		t.Fatalf("list: %+v %v", list, err)
+	}
+
+	act := func(p proto.BrowserOpenParams) (proto.BrowserOpenResult, error) {
+		var res proto.BrowserOpenResult
+		err := c.Call(ctx, proto.MethodBrowserOpen, p, &res)
+		return res, err
+	}
+	// Beside the agent: window one's browser, and only window one hears.
+	res, err := act(proto.BrowserOpenParams{Action: "go", URL: "https://youtube.com", Beside: info.ID, Split: "right"})
+	if err != nil || res.Browser != "b1" || res.Opened {
+		t.Fatalf("go beside: %+v %v", res, err)
+	}
+	m := oneEvents.wait(t, "go", func(m proto.Message) bool { return m.Event == proto.EventBrowserOpen })
+	var got proto.BrowserOpenParams
+	if json.Unmarshal(m.Data, &got); got.Action != "go" || got.Browser != "b1" || got.URL != "https://youtube.com" {
+		t.Fatalf("window one was sent %+v", got)
+	}
+	if res, err := act(proto.BrowserOpenParams{Action: "close", Browser: "b2"}); err != nil || res.Browser != "b2" {
+		t.Fatalf("close b2: %+v %v", res, err)
+	}
+	twoEvents.wait(t, "close", func(m proto.Message) bool { return m.Event == proto.EventBrowserOpen })
+	oneEvents.mu.Lock()
+	n := 0
+	for _, m := range oneEvents.msgs {
+		if m.Event == proto.EventBrowserOpen {
+			n++
+		}
+	}
+	oneEvents.mu.Unlock()
+	if n != 1 {
+		t.Fatalf("window one heard %d browser requests, want only its own", n)
+	}
+
+	for _, bad := range []proto.BrowserOpenParams{
+		{Action: "reload", Browser: "b9"},                  // not open
+		{Action: "reload"},                                 // which?
+		{Action: "go", Browser: "b1"},                      // where to?
+		{Action: "go", URL: "javascript:x", Browser: "b1"}, // not an address
+		{Action: "shake", Browser: "b1"},
+	} {
+		if _, err := act(bad); err == nil {
+			t.Errorf("%+v was passed on", bad)
+		}
+	}
+
+	// Nothing beside a pane with no browser: a go with a direction opens
+	// one; without one it is refused.
+	var other proto.PaneInfo
+	if err := c.Call(ctx, proto.MethodPaneCreate, proto.PaneCreateParams{
+		Name: "other", Command: []string{"/bin/sh", "-c", "read x"}, Cwd: dir, Cols: 20, Rows: 5, NoProject: true,
+	}, &other); err != nil {
+		t.Fatal(err)
+	}
+	if res, err := act(proto.BrowserOpenParams{Action: "go", URL: "localhost:3000", Beside: other.ID, Split: "right"}); err != nil || !res.Opened || res.Clients != 2 {
+		t.Fatalf("go with nothing beside: %+v %v", res, err)
+	}
+	if _, err := act(proto.BrowserOpenParams{Action: "go", URL: "localhost:3000", Beside: other.ID}); err == nil {
+		t.Fatal("a go with nothing beside and no direction was passed on")
+	}
+
+	// A window that goes takes its browsers with it.
+	one.Close()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if err := c.Call(ctx, proto.MethodBrowserList, nil, &list); err != nil {
+			t.Fatal(err)
+		}
+		if len(list.Browsers) == 1 && list.Browsers[0].ID == "b2" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("a closed window's browsers stayed: %+v", list)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
