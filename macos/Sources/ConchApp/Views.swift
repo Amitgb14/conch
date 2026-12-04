@@ -781,18 +781,24 @@ struct MainView: View {
                         }
                         // Over a scene, the tabs are frosted as the sidebar is.
                         .background { if store.appLook.scene.on { Frost(color: Theme.chrome) } }
-                        if store.connected, let tab = store.layout.current {
-                            if tab.benchAgent != nil {
-                                // A workbench: its bar above, or IntelliJ's strips.
-                                BenchFrame(store: store, tab: tab) {
+                        ZStack {
+                            if store.connected, let tab = store.layout.current {
+                                if tab.benchAgent != nil {
+                                    // A workbench: its bar above, or IntelliJ's strips.
+                                    BenchFrame(store: store, tab: tab) {
+                                        SplitArea(store: store, node: tab.zoomed ? .leaf(tab.focused) : tab.root).padding(store.gutter)
+                                    }
+                                } else {
+                                    // Zoomed: the focused split alone, filling the tab.
                                     SplitArea(store: store, node: tab.zoomed ? .leaf(tab.focused) : tab.root).padding(store.gutter)
                                 }
                             } else {
-                                // Zoomed: the focused split alone, filling the tab.
-                                SplitArea(store: store, node: tab.zoomed ? .leaf(tab.focused) : tab.root).padding(store.gutter)
+                                Empty(store: store)
                             }
-                        } else {
-                            Empty(store: store)
+                            // Floating panes, the scratch layer one of them,
+                            // over the splits only: the tab bar, sidebar and
+                            // status bar stay as they are.
+                            if store.connected { FloatingLayer(store: store) }
                         }
                     }
                     // The gaps between splits: the scene's, when there is one.
@@ -804,12 +810,6 @@ struct MainView: View {
                     if Theme.style.roster && AppStyle.celSideFits(width: size.width) { CelSide(store: store).background(Theme.window) }
                 }
                 StatusBar(store: store)
-            }
-            if let k = store.scratch {
-                // Over the splits only: the toolbar, sidebar and status bar
-                // stay as they are.
-                ScratchLayer(store: store, pane: k, terminal: store.terminal(for: k))
-                    .padding(.leading, store.sidebarVisible ? shownSidebar + 1 : 0).padding(.bottom, 26)
             }
             if let t = store.artifactToast {
                 ArtifactToastView(store: store, toast: t)
@@ -2667,7 +2667,10 @@ struct StatusBar: View {
     @State private var monitorHover = false
 
     static let treeKeys = [("⏎", "open"), ("t", "task"), ("c", "agent"), ("n", "terminal"), ("⌘D", "split")]
-    static let paneKeys = [("⌘D", "split"), ("⌥Space", "layer"), ("⌘F", "find"), ("⌘K", "go to"), ("⌘.", "next waiting")]
+    static let paneKeys = [("⌘D", "split"), ("⌥Space", "layer"), ("⌥⌘L", "float"), ("⌘F", "find"), ("⌘K", "go to"), ("⌘.", "next waiting")]
+    /// While a floating pane's title bar is dragged: with ⌘, where it docks.
+    static let dockKeys = [("drop", "dock here"), ("esc", "keep floating")]
+    static let moveKeys = [("⌘", "show where to dock"), ("esc", "put it back")]
 
     var body: some View {
         HStack(spacing: 16) {
@@ -2692,6 +2695,18 @@ struct StatusBar: View {
                 // table so a rebound or unbound one shows as it is.
                 HStack(spacing: 12) {
                     ForEach(prefixRow(store.prefixKeys.table), id: \.0) { key, what in
+                        HStack(spacing: 5) {
+                            Keycap(key)
+                            Text(what).foregroundStyle(Theme.muted)
+                        }
+                        .fixedSize()
+                    }
+                }
+            } else if let d = store.floatDrag, !d.cancelled {
+                // A floating pane dragged: what a drop does, ahead of
+                // anything else said.
+                HStack(spacing: 12) {
+                    ForEach(d.docking ? Self.dockKeys : Self.moveKeys, id: \.0) { key, what in
                         HStack(spacing: 5) {
                             Keycap(key)
                             Text(what).foregroundStyle(Theme.muted)

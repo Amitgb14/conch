@@ -1626,13 +1626,13 @@ final class Store: ObservableObject {
         }
     }
 
-    /// The layer taken down because its pane is gone; option-space starts
-    /// a new one.
-    func dropScratch() {
-        guard let k = scratch else { return }
-        scratch = nil
+    /// A floating pane taken down because its pane is gone — for the
+    /// scratch layer, option-space starts a new one.
+    func dropFloat(_ k: String) {
+        let had = layout.floatFocus == k
+        layout.close(k)
         terminals.removeValue(forKey: k)?.stop()
-        focusTerminal()
+        if had { focusTerminal() }
     }
 
     /// Back in touch with a machine: tabs on its panes that went while it
@@ -1647,9 +1647,9 @@ final class Store: ObservableObject {
         for id in layout.tabs.flatMap(\.root.panes) {
             if let a = parseChatKey(id), gone(a) { layout.close(id) }
         }
-        if let s = scratch, gone(s) { dropScratch() }
+        for f in layout.floats where gone(f.pane) { dropFloat(f.pane) }
         for w in parkedTabs.keys {
-            for id in parkedTabs[w]?.tabs.flatMap(\.root.panes) ?? [] where gone(id) { parkedTabs[w]?.close(id) }
+            for id in parkedTabs[w]?.allPanes ?? [] where gone(id) { parkedTabs[w]?.close(id) }
         }
         for k in restartOnConnect where unkey(k).machine == machine {
             restartOnConnect.remove(k)
@@ -1997,7 +1997,9 @@ final class Store: ObservableObject {
             // conversation in the project: its Sessions row is counted again.
             if sessionsMayHaveChanged(old: before, new: p), let pr = p.projectID { recountSessions(key(machine, pr)) }
             attention(machine, old: before, new: p)
-            if scratch == k, scratchLost(scratch, pane: p) { dropScratch() }
+            // The scratch layer comes down with its shell; any other
+            // floating pane stays, as a split does, until it is closed.
+            if layout.isFloating(k), p.name == scratchName, scratchLost(k, pane: p) { dropFloat(k) }
             // Exited on its own — a shell's exit, an ssh logout, an agent's
             // /exit: closed, as the TUI closes it, so it goes from the
             // sidebar and its tab. A TUI open may close it first; the
@@ -2029,8 +2031,9 @@ final class Store: ObservableObject {
             guard let p = try? dec.decode(Ref.self, from: data) else { return }
             let k = key(machine, p.id)
             snap.remove(pane: p.id)
-            if scratch == k { dropScratch() }
-            layout.close(k)
+            let hadFloat = layout.floatFocus == k
+            layout.close(k) // its split, or its float
+            if hadFloat { focusTerminal() }
             for w in parkedTabs.keys { parkedTabs[w]?.close(k) } // other workspaces' tabs too
             restartOnConnect.remove(k)
             terminals.removeValue(forKey: k)?.stop()
@@ -2271,9 +2274,13 @@ final class Store: ObservableObject {
     var onThemeList: (() -> Void)?
     /// What was wrong with the theme files left out, for the Theme menu.
     var userThemeProblems: [String] = []
-    /// The scratch layer on screen: its pane's key, floating over the
-    /// splits (nil: hidden). Scratch.swift.
-    @Published var scratch: String?
+    /// A floating pane's title bar being dragged (Floating.swift): what
+    /// the status bar says and where the drop zones are drawn.
+    @Published var floatDrag: FloatDrag?
+    /// esc and ⌘ watched while one is dragged.
+    var floatDragMonitor: Any?
+    /// The room floating panes have: the pane area's size, as last drawn.
+    var floatArea: CGSize = .zero
     /// The updates sheet, opened from the status bar's warn-coloured item.
     @Published var updatesOpen = false
     /// The scratch pane being started, so a second option-space while it
@@ -3124,8 +3131,11 @@ final class Store: ObservableObject {
         case "checkForUpdates": updater.check(manual: true, from: self)
         case "rollBackUpdate": updater.rollBack()
         case "scratch": toggleScratch()
-        case "dockScratch": dockScratch()
-        case "scratchTab": scratchToTab()
+        case "floatPane": floatPane()
+        // The scratch layer's names from before any pane floated.
+        case "dockFloat", "dockScratch": dockFloat()
+        case "floatTab", "scratchTab": floatToTab()
+        case "hideFloat": hideFloat()
         default: break
         }
     }
@@ -4206,7 +4216,7 @@ final class Store: ObservableObject {
         parkedTabs[tabsOwner] = layout
         var next = parkedTabs.removeValue(forKey: id) ?? Layout()
         // What another window took while these were put away stays there.
-        for k in next.tabs.flatMap(\.root.panes) where AppWindows.shared.holder(of: k, except: self) != nil { next.close(k) }
+        for k in next.allPanes where AppWindows.shared.holder(of: k, except: self) != nil { next.close(k) }
         layout = next
         tabsOwner = id
     }

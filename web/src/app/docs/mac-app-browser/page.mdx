@@ -1,4 +1,4 @@
-export const metadata = { title: "Mac app: browser and workbench", description: "Conch.app's browser tabs, the Artifacts and Mail tabs, the Develop menu, the workbench and the scratch layer, step by step." }
+export const metadata = { title: "Mac app: browser and workbench", description: "Conch.app's browser tabs, the Artifacts and Mail tabs, the Develop menu, the workbench, floating panes and the scratch layer, step by step." }
 
 # Mac app: browser and workbench
 
@@ -54,9 +54,14 @@ An agent's files, a terminal, its chat and a browser (🌐) in one tab.
 
 The chat is off with `[app] chat = false`. **Mobile** puts the app on a phone simulator beside it: see [Mobile preview](/docs/mobile-preview).
 
-## The scratch layer
+## Floating panes and the scratch layer
 
-A shell floating over the splits, for a quick command.
+Any terminal or agent can float over the splits, several at once — a long build kept in sight while you work beside it. A pane is shown in one place, so floating one takes it out of its split.
 
-1. ⌥Space shows or hides it.
-2. ⌥⌘↩ docks it as a split; ⌥⌘T makes it a tab.
+1. ⌥⌘L (**File → Float Pane**) floats the focused pane; the **+** in the taskbar does too.
+2. Drag a floating pane's title bar to move it, its edges to resize it; click one to bring it to the front.
+3. Its buttons dock it as a split (⌥⌘↩), make it a tab (⌥⌘T) or hide it.
+4. The **FLOATING** taskbar at the bottom left lists them; click a chip to show, bring forward or hide one. Hidden ones keep running.
+5. Hold ⌘ while dragging one over the splits to dock it there: **Left half**, **Right half** or **As its own tab**. Esc keeps it floating.
+
+The scratch layer is one of them: a shell for a quick command, which ⌥Space shows or hides, started on first use. Floating panes are remembered per window, as its tabs are.

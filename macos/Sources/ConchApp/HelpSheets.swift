@@ -19,6 +19,8 @@ struct ShortcutsSheet: View {
         ("drag in an agent's pane", "select and copy; ⌥-drag is the agent's"),
         ("drag a split's edge", "resize the splits"),
         ("drag a tab onto another", "move it there"),
+        ("drag a floating pane's title", "move it; with ⌘ held, drop it on a half or the middle to dock it; esc keeps it floating"),
+        ("drag a floating pane's edge", "resize it"),
         ("⏎  ← →  ↑ ↓", "in the sidebar: open, fold, move"),
     ]
 

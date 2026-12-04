@@ -96,6 +96,9 @@ public struct SavedLayout: Codable, Equatable, Sendable {
     /// Each browser pane's tabs, by the pane's saved key; nil from a build
     /// before a browser had tabs, whose panes open at their own address.
     public var browsers: [String: SavedBrowser]?
+    /// The panes floating over its splits, back to front; nil from a build
+    /// before panes floated, or with none.
+    public var floating: [SavedFloat]?
 
     /// What can come back of a layout: everything but a workbench's own
     /// shell, which lives in the app alone and goes with it. A browser, in
@@ -132,9 +135,12 @@ public struct SavedLayout: Codable, Equatable, Sendable {
         let left = Set(l.tabs.flatMap(\.root.panes))
         let b = kept.filter { left.contains($0.key) }
         self.browsers = b.isEmpty ? nil : b
+        // Only panes float (Store.floatPane), and only they come back.
+        let f = l.floats.filter { isPaneKey($0.pane) }.map(SavedFloat.init)
+        floating = f.isEmpty ? nil : f
     }
 
-    private enum Keys: String, CodingKey { case tabs, active, browsers }
+    private enum Keys: String, CodingKey { case tabs, active, browsers, floating }
 
     /// A tab saved by a later build in a shape this one does not know is
     /// left out, rather than the whole window.
@@ -153,11 +159,20 @@ public struct SavedLayout: Codable, Equatable, Sendable {
         }
         let b = (try? c.decodeIfPresent([String: MaybeBrowser].self, forKey: .browsers))??.compactMapValues(\.b)
         browsers = (b?.isEmpty ?? true) ? nil : b
+        // A floating pane that does not read is left out, not the window.
+        struct MaybeFloat: Decodable {
+            var f: SavedFloat?
+            init(from d: Decoder) throws { f = try? SavedFloat(from: d) }
+        }
+        let f = ((try? c.decodeIfPresent([MaybeFloat].self, forKey: .floating)) ?? nil)?.compactMap(\.f)
+        floating = (f?.isEmpty ?? true) ? nil : f
     }
 
     /// Only the browsers of it, in the splits and tabs they were in, each
     /// split of other panes closed around them: the first window's tabs
-    /// are the TUI's, kept by the server, and its browsers are not.
+    /// are the TUI's, kept by the server, and its browsers are not. Its
+    /// floating panes are kept too: the TUI has none, so they are the
+    /// app's alone to remember.
     public var onlyBrowsers: SavedLayout {
         var l = layout()
         for k in l.tabs.flatMap(\.root.panes) where parseBrowserKey(k) == nil { l.close(k) }
@@ -192,6 +207,7 @@ public struct SavedLayout: Codable, Equatable, Sendable {
             l.tabs.append(t)
         }
         l.active = l.tabs.isEmpty ? 0 : min(max(active, 0), l.tabs.count - 1)
+        l.addFloats((floating ?? []).map(\.floating))
         return l
     }
 }
@@ -238,7 +254,7 @@ public func encodeSavedWindows(_ ws: [SavedWindow]) -> Data {
 
 /// The window among shown that holds pane k, leaving out the one asking.
 public func windowHolding(_ k: String, in shown: [(id: String, layout: Layout)], except: String? = nil) -> String? {
-    shown.first { $0.id != except && $0.layout.tab(showing: k) != nil }?.id
+    shown.first { $0.id != except && $0.layout.shows(k) }?.id
 }
 
 /// A window as far as choosing one goes: what it shows and its tabs.
@@ -259,7 +275,7 @@ public struct WindowPlace: Sendable {
 /// window whose workspace has it, the key one first; else the key window,
 /// or the first.
 public func windowFor(pane k: String, snapshot: Snapshot, in windows: [WindowPlace], key keyWindow: String?) -> String? {
-    if let w = windows.first(where: { $0.layout.tab(showing: k) != nil }) { return w.id }
+    if let w = windows.first(where: { $0.layout.shows(k) }) { return w.id }
     let (m, id) = unkey(k)
     func has(_ w: WindowPlace) -> Bool { snapshot.shown(in: w.workspace, machine: m).contains { $0.id == id } }
     if let w = windows.first(where: { isProjectScope($0.workspace?.id ?? "") && has($0) }) { return w.id }
