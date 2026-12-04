@@ -116,3 +116,21 @@ func cloneTreeWalk(src, dst string) (err error) {
 	}
 	return nil
 }
+
+// TreeSize is the regular files under path and their bytes — what a
+// folder cloned whole (CloneTree) shares with the one it came from.
+// Symlinks are neither; a path that is not there is nothing.
+func TreeSize(path string) Cloned {
+	var c Cloned
+	_ = filepath.WalkDir(path, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil || !d.Type().IsRegular() {
+			return nil
+		}
+		if info, err := d.Info(); err == nil {
+			c.Files++
+			c.Bytes += info.Size()
+		}
+		return nil
+	})
+	return c
+}
