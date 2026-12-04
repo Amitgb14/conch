@@ -592,3 +592,32 @@ import Testing
     let tabs = [Tab(pane: key("local", "p1")), Tab(pane: chatKey(agent)), Tab(pane: benchShellKey(key("local", "p9")))]
     #expect(tabGroups(tabs, machines: ["local", "busybox"]) == [TabGroup(machine: "local", indices: [0, 2]), TabGroup(machine: "busybox", indices: [1])])
 }
+
+// Where Ghostty puts the grid with window-padding-balance = true (1.4's
+// balancePadding, in pixels): the leftover split each side, the top
+// capped at the side padding plus half a cell. Copy mode drew its text at
+// the bare padding, ten points left of Ghostty's.
+@Test func gridOriginIsGhosttysBalancedPadding() {
+    let m = CellMetrics(cellWidth: 8, cellHeight: 17, padX: 8, padY: 6)
+    // At 2x a cell is 16×34 px and the padding 16 and 12.
+    // 1000×352 pt: 123 columns and 20 rows fill it, so the bare padding.
+    let exact = m.gridOrigin(width: 1000, height: 352, scale: 2)
+    #expect(exact.x == 8 && exact.y == 6)
+    // 1020 pt across: 2040 px holds 125 columns (2000), 40 px over, 20 a side.
+    #expect(m.gridOrigin(width: 1020, height: 352, scale: 2).x == 10)
+    // 382 pt down: 764 px holds 21 rows (714), 50 over, 25 at the top —
+    // past the cap of (16 + 16 + 16) / 2 = 24 px.
+    #expect(m.gridOrigin(width: 1000, height: 382, scale: 2).y == 12)
+    // A half pixel is dropped, as Ghostty floors: 1001 pt is 2002 px,
+    // 123 columns, 34 over, 17 a side: 8.5 pt.
+    #expect(m.gridOrigin(width: 1001, height: 352, scale: 2).x == 8.5)
+    // At 1x: 8×17 px cells, 1020 px holds 125 columns, 20 over, 10 a side.
+    #expect(m.gridOrigin(width: 1020, height: 352, scale: 1).x == 10)
+    // Smaller than the padding: one column all the same, never negative.
+    let tiny = m.gridOrigin(width: 0, height: 0, scale: 2)
+    #expect(tiny.x == 0 && tiny.y == 0)
+    #expect(m.gridOrigin(width: 10, height: 10, scale: 2).x == 1)
+    // A scale of nothing is the bare padding rather than a division by it.
+    let none = m.gridOrigin(width: 1020, height: 382, scale: 0)
+    #expect(none.x == 8 && none.y == 6)
+}

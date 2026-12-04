@@ -19,8 +19,12 @@ struct CopyModeView: View {
         let metrics = terminal?.cellMetrics
         let font = fitted(PaneTerminal.font(store.appLook.fontSize), to: metrics)
         let cell = metrics.map { CGSize(width: $0.cellWidth, height: $0.cellHeight) } ?? cellSize(font)
-        let padX = metrics?.padX ?? 8, padY = metrics?.padY ?? 6
+        let padY = metrics?.padY ?? 6
+        let scale = terminal?.view.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
         GeometryReader { geo in
+            // Where Ghostty put its first cell: the padding balanced round
+            // the grid, so the text lies on the letters it copies.
+            let origin = metrics?.gridOrigin(width: geo.size.width, height: geo.size.height, scale: scale) ?? (x: 8, y: 6)
             // The search bar covers the last lines: the cursor stays above it.
             let bar = mode.searching || !mode.query.isEmpty ? 2 : 0
             let rows = max(1, Int((geo.size.height - 2 * padY) / cell.height) - bar)
@@ -33,7 +37,7 @@ struct CopyModeView: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, padX).padding(.vertical, padY)
+            .padding(.leading, origin.x).padding(.top, origin.y)
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             .background(Color(nsColor: Theme.terminal))
             .overlay(alignment: .topTrailing) {
