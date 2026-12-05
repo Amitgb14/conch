@@ -35,7 +35,7 @@ const ProtocolVersion = 1
 var Capabilities = []string{
 	"pane.v1", "pane.frame.v1", "events.v1", "agent.v1",
 	"project.v1", "pane.scroll.v1", "project.pr.v1", "pane.default_shell.v1",
-	"agent.install.v1", "fs.v1", "shell.omz.v1", "agent.setup.v1", "worktree.files.v1", "session.v1", "agent.limits.v1", "server.reload.v1", "session.delete.v1", "session.search.v1", "session.share.v1", "agent.broadcast.v1", "agent.broadcast.shells.v1", "pane.redraw.v1", "fs.upload.v1", "branch.harvest.v1", "worktree.cleanup.v1", "branch.hunks.v1", "project.resolve.v1", CapSessionHandoff, CapWorktreeWatch, CapPaneSearch, CapPaneMonitor, CapWorktreeMove, CapProjectBundle, CapFSFiles, CapFSRead, CapFSTransfer, CapFSSSH, CapPaneSSH, CapBranchRebase, CapAgentSync, CapAgentSyncUser, CapAgentLibrary, CapLibraryKeychain, CapLibraryPlain, CapCloudAgent, CapAgentPrompt, CapTaskName, CapPaneScope, CapScopeRemote, CapAgentSkill, CapAgentSkillPick, CapLibraryFetch, CapBranchGit, CapAgentTiers, CapWorktreeSetup, CapBranchCILog, CapAgentReply, CapSchedule, CapIssues, CapPermissionRules, CapTaskAfter, CapReviewComments, CapSessionStar, CapView, CapPRMerge, CapAutopilot, CapFrameCursor, CapPaneSizeLatest, CapFSFind, CapProjectLog, CapPaneRaw, CapPaneListening, CapUsageHistory, CapCommitShow, CapPRReview, CapReviewSendTo, CapBranchStage, CapReviewThread, CapFSWrite, CapProjectGroups, CapGroupTask, CapGroupTaskMerge, CapFSSearch, CapFSReplace, CapFSOps, CapFSLines, CapAgentChat, CapProjectGitInit, CapAccounts, CapAccountFailoverAgent, CapAccountKeys, CapUsageAccounts, CapAgentMove, CapAgentBackground, CapSystemStats, CapTickets, CapAgentInterrupt, CapAgentAttach, CapAutopilotIntake, CapTicketCheck, CapTicketOverview, CapAutopilotTriage, CapBranchPrune, CapBranchPruneMerged, CapPaneTeam, CapWorktreeOperation, CapCIStats, CapCIRerun, CapAutopilotActivity, CapBranchRebased, CapBranchResolving, CapCISources, CapPRCheckSource, CapBranchCIRerun, CapIntegrationDetect, CapAutopilotNoteCI, CapIntegrationTeam, CapPRCheckRerun, CapServerHeap, CapBranchPreviews, CapAutopilotReview, CapRuns, CapToken, CapAgentSwitch, CapAgentSwitchLimit, CapPaneEnded, CapProjectRemoveClose, CapArtifactList, CapAgentACPAdd, CapPaneRawResync, CapPaneRawScreenFirst, CapMail, CapChat, CapChatAsk, CapChatSearch, CapChatTask, CapAgentPark,
+	"agent.install.v1", "fs.v1", "shell.omz.v1", "agent.setup.v1", "worktree.files.v1", "session.v1", "agent.limits.v1", "server.reload.v1", "session.delete.v1", "session.search.v1", "session.share.v1", "agent.broadcast.v1", "agent.broadcast.shells.v1", "pane.redraw.v1", "fs.upload.v1", "branch.harvest.v1", "worktree.cleanup.v1", "branch.hunks.v1", "project.resolve.v1", CapSessionHandoff, CapWorktreeWatch, CapPaneSearch, CapPaneMonitor, CapWorktreeMove, CapProjectBundle, CapFSFiles, CapFSRead, CapFSTransfer, CapFSSSH, CapPaneSSH, CapBranchRebase, CapAgentSync, CapAgentSyncUser, CapAgentLibrary, CapLibraryKeychain, CapLibraryPlain, CapCloudAgent, CapAgentPrompt, CapTaskName, CapPaneScope, CapScopeRemote, CapAgentSkill, CapAgentSkillPick, CapLibraryFetch, CapBranchGit, CapAgentTiers, CapWorktreeSetup, CapBranchCILog, CapAgentReply, CapSchedule, CapIssues, CapPermissionRules, CapTaskAfter, CapReviewComments, CapSessionStar, CapView, CapPRMerge, CapAutopilot, CapFrameCursor, CapPaneSizeLatest, CapPaneDir, CapFSFind, CapProjectLog, CapPaneRaw, CapPaneListening, CapUsageHistory, CapCommitShow, CapPRReview, CapReviewSendTo, CapBranchStage, CapReviewThread, CapFSWrite, CapProjectGroups, CapGroupTask, CapGroupTaskMerge, CapFSSearch, CapFSReplace, CapFSOps, CapFSLines, CapAgentChat, CapProjectGitInit, CapAccounts, CapAccountFailoverAgent, CapAccountKeys, CapUsageAccounts, CapAgentMove, CapAgentBackground, CapSystemStats, CapTickets, CapAgentInterrupt, CapAgentAttach, CapAutopilotIntake, CapTicketCheck, CapTicketOverview, CapAutopilotTriage, CapBranchPrune, CapBranchPruneMerged, CapPaneTeam, CapWorktreeOperation, CapCIStats, CapCIRerun, CapAutopilotActivity, CapBranchRebased, CapBranchResolving, CapCISources, CapPRCheckSource, CapBranchCIRerun, CapIntegrationDetect, CapAutopilotNoteCI, CapIntegrationTeam, CapPRCheckRerun, CapServerHeap, CapBranchPreviews, CapAutopilotReview, CapRuns, CapToken, CapAgentSwitch, CapAgentSwitchLimit, CapPaneEnded, CapProjectRemoveClose, CapArtifactList, CapAgentACPAdd, CapPaneRawResync, CapPaneRawScreenFirst, CapPaneRawReflows, CapMail, CapChat, CapChatAsk, CapChatSearch, CapChatTask, CapAgentPark,
 }
 
 // The tiers an agent can be in, as agent.list reports them. They are in
@@ -442,6 +442,10 @@ const CapFrameCursor = "pane.frame.cursor.v1"
 // resize from another client is kept and applied when it is typed into.
 const CapPaneSizeLatest = "pane.size.latest.v1"
 
+// CapPaneDir is PaneInfo.Dir: the folder a pane's program is in now,
+// following its cds, with pane.updated sent when it changes.
+const CapPaneDir = "pane.dir.v1"
+
 // CapPaneRaw is pane.raw: a pane's output as the program wrote it, for a
 // client with a terminal of its own to feed it to — the Mac app's Ghostty —
 // rather than frames of the screen conch keeps. It starts with a replay
@@ -465,11 +469,21 @@ const CapPaneRawResync = "pane.raw.resync.v1"
 // ten thousand lines are a megabyte, and over ssh that is the wait.
 const CapPaneRawScreenFirst = "pane.raw.screenfirst.v1"
 
+// CapPaneRawReflows is pane.raw with Reflows: no replay at a resize, for
+// a client whose terminal reflows and lets the program redraw, as Ghostty
+// on a pty of its own does (Calm, fed straight from the server).
+const CapPaneRawReflows = "pane.raw.reflows.v1"
+
 // PaneRawParams asks for a pane's raw output (pane.raw). Older clients
 // send a PaneRef, the same id with nothing else.
 type PaneRawParams struct {
 	ID          string `json:"id"`
 	ScreenFirst bool   `json:"screen_first,omitempty"`
+	// Reflows says the client's terminal follows a resize by itself, as
+	// a terminal on the program's pty does: its stream is not started
+	// again from a replay when the pane's size changes
+	// (CapPaneRawReflows; an older server replays as before).
+	Reflows bool `json:"reflows,omitempty"`
 }
 
 // CapPaneListening is PaneInfo.Listening: the TCP ports the pane's
@@ -947,10 +961,15 @@ const (
 
 // PaneInfo is the metadata for one pane.
 type PaneInfo struct {
-	ID       string    `json:"id"`
-	Name     string    `json:"name"`
-	Command  []string  `json:"command"`
-	Cwd      string    `json:"cwd"`
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Command []string `json:"command"`
+	Cwd     string   `json:"cwd"`
+	// Dir is the folder the program in front is in now — where its shell
+	// has cd'd to, or where an agent started from it runs — while Cwd stays
+	// the folder the pane started in, which is what puts it in a project.
+	// Empty when it cannot be told, and from an older server (CapPaneDir).
+	Dir      string    `json:"dir,omitempty"`
 	Cols     int       `json:"cols"`
 	Rows     int       `json:"rows"`
 	PID      int       `json:"pid"`

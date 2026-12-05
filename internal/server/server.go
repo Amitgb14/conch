@@ -901,7 +901,7 @@ func (s *Server) dispatch(c *client, msg proto.Message) (any, *proto.Error) {
 		if perr != nil {
 			return nil, perr
 		}
-		start, err := s.subscribeRaw(c, e, rp.ScreenFirst)
+		start, err := s.subscribeRaw(c, e, rp.ScreenFirst, rp.Reflows)
 		if err != nil {
 			return nil, err
 		}

@@ -40,6 +40,9 @@ type entry struct {
 	// listening is the TCP ports the pane's programs listen on, as the
 	// last look found them (listening.go).
 	listening []int
+	// liveDir is the folder the program in front was in at the last look
+	// (PaneInfo.Dir), "" when it could not be told.
+	liveDir string
 	// jobs is what the pane's agent left running below it, as the last
 	// look found them (background.go).
 	jobs    []proto.BackgroundJob
@@ -189,6 +192,7 @@ func (e *entry) info() proto.PaneInfo {
 	}
 	if info.State == proto.PaneRunning {
 		info.Listening = slices.Clone(e.listening)
+		info.Dir = gitx.Printable(e.liveDir)
 	}
 	var jobs []proto.BackgroundJob
 	if st.State != detect.StateWorking {
@@ -305,11 +309,12 @@ type shown struct {
 	cols, rows int
 	listening  string
 	jobs       string
+	dir        string
 }
 
 func shownOf(info proto.PaneInfo) shown {
 	sh := shown{title: info.Title, name: info.Name, branch: info.Branch, alert: info.Alert, ssh: info.SSH,
-		cols: info.Cols, rows: info.Rows, listening: fmt.Sprint(info.Listening)}
+		cols: info.Cols, rows: info.Rows, listening: fmt.Sprint(info.Listening), dir: info.Dir}
 	if info.Monitor != nil {
 		sh.monitor = *info.Monitor
 	}
@@ -342,10 +347,12 @@ func (s *Server) evaluate(e *entry, fn func(*detect.Tracker)) {
 		output = e.screenVersion != ^uint64(0)
 		e.screen, e.screenVersion = e.p.PlainLines(), v
 	}
+	dir := liveDir(e.p, proc, perr)
 	e.mu.Lock()
 	if perr == nil { // a look that failed says nothing about what is in front
 		e.login, e.loginOK = remote.ParseLogin(proc.Args)
 	}
+	e.liveDir = dir
 	prevState := e.tracker.Status().State
 	fn(e.tracker)
 	at := time.Now()
@@ -393,6 +400,24 @@ func (s *Server) evaluate(e *entry, fn func(*detect.Tracker)) {
 		s.mail.wake() // a turn that ended may free an agent for its mail
 	}
 	s.broadcast(proto.EventPaneUpdated, info)
+}
+
+// processDir is detect.ProcessDir, replaced in tests to stand for a build
+// that cannot ask.
+var processDir = detect.ProcessDir
+
+// liveDir is the folder the program in front of p is in: asked of the
+// system, which needs nothing of the shell's configuration, else what the
+// program last reported (OSC 7) — a macOS build without cgo cannot ask.
+// The program in front, not the shell under it, so an agent started after
+// a cd shows the folder it runs in.
+func liveDir(p *pane.Pane, proc detect.Process, perr error) string {
+	if perr == nil {
+		if d, err := processDir(proc.PID); err == nil {
+			return d
+		}
+	}
+	return p.ReportedDir()
 }
 
 // finishedTurn says whether a change of an agent's state is a turn it

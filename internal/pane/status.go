@@ -434,6 +434,12 @@ func (p *Pane) readOSC(seqs []oscSeq) {
 				p.title = t
 				p.mu.Unlock()
 			}
+		case "7":
+			if d, ok := dirOf(seq); ok {
+				p.mu.Lock()
+				p.reportedDir = d
+				p.mu.Unlock()
+			}
 		case "7501":
 			p.programStatus(seq.data)
 		case "133":

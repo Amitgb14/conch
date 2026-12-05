@@ -44,6 +44,10 @@ type Snapshot struct {
 	// a snapshot from an older server, and for the programs that do not
 	// speak it.
 	Status []ProgramStatus `json:"status,omitempty"`
+	// Dir is the folder the program last reported (OSC 7). A shell says it
+	// when it cds, not again until the next, so the new server would not
+	// otherwise know it. Empty from an older server.
+	Dir string `json:"dir,omitempty"`
 }
 
 // replayChunk is how many lines of a replay go into the emulator at once.
@@ -70,7 +74,7 @@ func (p *Pane) Detach() (Snapshot, *os.File, error) {
 	}
 	p.mu.Lock()
 	snap := Snapshot{ID: p.id, Name: p.name, CustomName: p.customName, Command: p.command, Cwd: p.cwd,
-		Created: p.created, PID: p.proc.Pid, Title: p.title, Status: p.status.all()}
+		Created: p.created, PID: p.proc.Pid, Title: p.title, Status: p.status.all(), Dir: p.reportedDir}
 	modes := make([]ansi.Mode, 0, len(p.modes))
 	for m := range p.modes {
 		modes = append(modes, m)
@@ -230,7 +234,7 @@ func Adopt(snap Snapshot, ptmx *os.File) (*Pane, error) {
 	}
 	p := &Pane{
 		id: snap.ID, name: snap.Name, customName: snap.CustomName, command: snap.Command, cwd: snap.Cwd,
-		created: snap.Created, title: snap.Title,
+		created: snap.Created, title: snap.Title, reportedDir: snap.Dir,
 		done:          make(chan struct{}),
 		state:         proto.PaneRunning,
 		cursorVisible: true,

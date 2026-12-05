@@ -123,7 +123,7 @@ func TestA3PayloadRoundTrips(t *testing.T) {
 	a3RoundTrip(t, HelloResult{Version: "1", Protocol: 1, Capabilities: []string{"x"}, PID: 9, Started: now, Build: "b", BuildID: "id", Platform: "linux/amd64", Hostname: "h", Home: "/home/u"})
 	a3RoundTrip(t, ServerReloadParams{Binary: "/bin/conch"})
 	a3RoundTrip(t, ServerReloadResult{Binary: "/bin/conch"})
-	a3RoundTrip(t, PaneList{Panes: []PaneInfo{{ID: "p1", Name: "zsh", Command: []string{"zsh", "-l"}, Cwd: "/w", Cols: 80, Rows: 24, PID: 7,
+	a3RoundTrip(t, PaneList{Panes: []PaneInfo{{ID: "p1", Name: "zsh", Command: []string{"zsh", "-l"}, Cwd: "/w", Dir: "/w/sub", Cols: 80, Rows: 24, PID: 7,
 		State: PaneRunning, ExitCode: 0, Created: now, Agent: status, Title: "Fix bug", CustomName: true, ProjectID: "pr", Branch: "main"}}})
 	a3RoundTrip(t, PaneRenameParams{ID: "p", Name: "n"})
 	a3RoundTrip(t, PaneSendMouseParams{ID: "p", X: 1, Y: 2, Button: "left", Action: MousePress, Shift: true, Alt: true, Ctrl: true})
@@ -613,5 +613,28 @@ func TestAgentInterruptAttachWire(t *testing.T) {
 	}
 	if !have[CapAgentInterrupt] || !have[CapAgentAttach] {
 		t.Fatal("not announced")
+	}
+}
+
+// Dir is left out when it is not known, so an older client reads the
+// pane as before, and a newer one reads an older server's pane as having
+// none.
+func TestPaneInfoDirOptional(t *testing.T) {
+	b, err := json.Marshal(PaneInfo{ID: "p1", Cwd: "/w"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(b), `"dir"`) {
+		t.Fatalf("empty Dir is sent: %s", b)
+	}
+	var old PaneInfo
+	if err := json.Unmarshal([]byte(`{"id":"p1","name":"zsh","command":["zsh"],"cwd":"/w","cols":80,"rows":24,"pid":1,"state":"running","exit_code":0,"created":"2026-12-05T00:00:00Z"}`), &old); err != nil {
+		t.Fatal(err)
+	}
+	if old.Dir != "" || old.Cwd != "/w" {
+		t.Fatalf("an older server's pane: %+v", old)
+	}
+	if !slices.Contains(Capabilities, CapPaneDir) {
+		t.Fatal("pane.dir.v1 is not announced")
 	}
 }

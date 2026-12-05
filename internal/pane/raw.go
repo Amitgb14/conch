@@ -32,6 +32,9 @@ type RawSub struct {
 	C     chan []byte
 	lost  atomic.Bool
 	lostC chan struct{} // closed when lost
+	// keep is a subscriber whose terminal reflows by itself and is not
+	// started again at a resize (KeepRawOnResize). Guarded by emuMu.
+	keep bool
 }
 
 // Lost reports whether the subscriber fell behind and missed output.
@@ -148,8 +151,24 @@ func (p *Pane) lose(sub *RawSub) {
 // after the emulator took the size: what is queued is in the replay.
 func (p *Pane) resetRawLocked() {
 	for sub := range p.raws {
-		p.lose(sub)
+		if !sub.keep {
+			p.lose(sub)
+		}
 	}
+}
+
+// KeepRawOnResize spares sub the replay at a resize: its terminal follows
+// a resize as a terminal on the program's own pty does — Ghostty reflows,
+// the program redraws — which is what the person sees in Rex or Ghostty
+// alone. A replay drawn from conch's copy in between is a third picture
+// of the same moment, and while a window is being dragged it is a flicker
+// at every step. What the replay mends (rows erased by counting up from
+// the cursor, see resetRawLocked) is then the terminal's to get right, as
+// it is anywhere else.
+func (p *Pane) KeepRawOnResize(sub *RawSub) {
+	p.emuMu.Lock()
+	sub.keep = true
+	p.emuMu.Unlock()
 }
 
 // sendRaw hands a piece of output to every raw subscriber. Called with

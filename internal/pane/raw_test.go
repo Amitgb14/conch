@@ -232,6 +232,43 @@ func TestResizeStartsRawAgain(t *testing.T) {
 	}
 }
 
+// A subscriber whose terminal reflows by itself (KeepRawOnResize) goes on
+// through a resize — the program's redraw reaches it as output — while one
+// beside it that does not is still started again.
+func TestResizeKeepsReflowingRaw(t *testing.T) {
+	p := startShell(t)
+	waitScreen(t, p, "$")
+	_, cols, rows, kept := p.SubscribeRaw()
+	defer p.UnsubscribeRaw(kept)
+	p.KeepRawOnResize(kept)
+	_, _, _, other := p.SubscribeRaw()
+	if err := p.Resize(cols+10, rows+2); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-other.LostC():
+	case <-time.After(time.Second):
+		t.Fatal("the subscriber that does not reflow went on through a resize")
+	}
+	if kept.Lost() {
+		t.Fatal("a resize started a reflowing subscriber again")
+	}
+	_ = p.SendText("echo kept-$((40+2))\n", false)
+	var got strings.Builder
+	deadline := time.After(5 * time.Second)
+	for !strings.Contains(got.String(), "kept-42") {
+		select {
+		case b := <-kept.C:
+			got.Write(b)
+		case <-deadline:
+			t.Fatalf("no output after the resize: %q", got.String())
+		}
+	}
+	if kept.Lost() {
+		t.Fatal("lost after the resize")
+	}
+}
+
 // The moment Repaint holds a pane a column narrower is not a size anybody
 // draws at, so it starts nobody again; going back does, once.
 func TestRepaintStartsRawAgainOnce(t *testing.T) {

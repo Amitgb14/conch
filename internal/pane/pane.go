@@ -100,7 +100,10 @@ type Pane struct {
 	// status is what the program has said about itself through the
 	// Program Status Protocol (status.go). Empty for a program that does
 	// not speak it, which is most of them.
-	status        statusRecords
+	status statusRecords
+	// reportedDir is the folder the program last named in an OSC 7 report
+	// (dir.go).
+	reportedDir   string
 	customName    string
 	mouseModes    map[ansi.Mode]bool
 	cursorVisible bool

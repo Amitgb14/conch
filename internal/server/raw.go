@@ -14,12 +14,12 @@ import (
 // It shares the client's subscriptions with frames, by pane, so one
 // pane.unsubscribe ends either; a connection takes a pane one way or the
 // other, not both.
-func (s *Server) subscribeRaw(c *client, e *entry, screenFirst bool) (proto.PaneRawStart, *proto.Error) {
-	return s.stream(c, e, false, screenFirst)
+func (s *Server) subscribeRaw(c *client, e *entry, screenFirst, reflows bool) (proto.PaneRawStart, *proto.Error) {
+	return s.stream(c, e, false, screenFirst, reflows)
 }
 
 func (s *Server) streamRaw(c *client, e *entry, resend bool) (proto.PaneRawStart, *proto.Error) {
-	return s.stream(c, e, resend, false)
+	return s.stream(c, e, resend, false, false)
 }
 
 // streamRaw is subscribeRaw. With resend, the replay is also sent first as
@@ -27,7 +27,9 @@ func (s *Server) streamRaw(c *client, e *entry, resend bool) (proto.PaneRawStart
 // now shows another program in it (takeOver), and so asked for nothing.
 // With screenFirst the reply's replay is the screen alone and the full
 // one is sent first instead (CapPaneRawScreenFirst).
-func (s *Server) stream(c *client, e *entry, resend, screenFirst bool) (proto.PaneRawStart, *proto.Error) {
+// With reflows the stream is not started again at a resize
+// (CapPaneRawReflows, pane.KeepRawOnResize).
+func (s *Server) stream(c *client, e *entry, resend, screenFirst, reflows bool) (proto.PaneRawStart, *proto.Error) {
 	p := e.p
 	c.mu.Lock()
 	if _, ok := c.subs[p.ID()]; ok {
@@ -44,8 +46,14 @@ func (s *Server) stream(c *client, e *entry, resend, screenFirst bool) (proto.Pa
 	var raw *pane.RawSub
 	if screenFirst {
 		replay, first, cols, rows, raw = p.SubscribeRawScreenFirst()
+		if reflows {
+			p.KeepRawOnResize(raw)
+		}
 	} else {
 		replay, cols, rows, raw = p.SubscribeRaw()
+		if reflows {
+			p.KeepRawOnResize(raw)
+		}
 		if resend {
 			first = replay
 		}
@@ -66,6 +74,9 @@ func (s *Server) stream(c *client, e *entry, resend, screenFirst bool) (proto.Pa
 				p.UnsubscribeRaw(raw)
 				var again string
 				again, cols, rows, raw = p.SubscribeRaw()
+				if reflows {
+					p.KeepRawOnResize(raw)
+				}
 				out := proto.PaneOutput{ID: p.ID(), Data: []byte(again), Reset: true, Cols: cols, Rows: rows}
 				if !c.sendWait(proto.Message{Event: proto.EventPaneOutput, Data: proto.Marshal(out)}) {
 					return
@@ -101,6 +112,9 @@ func (s *Server) stream(c *client, e *entry, resend, screenFirst bool) (proto.Pa
 				p.UnsubscribeRaw(raw)
 				var again string
 				again, cols, rows, raw = p.SubscribeRaw()
+				if reflows {
+					p.KeepRawOnResize(raw)
+				}
 				out := proto.PaneOutput{ID: p.ID(), Data: []byte(again), Reset: true, Cols: cols, Rows: rows}
 				if !c.sendWait(proto.Message{Event: proto.EventPaneOutput, Data: proto.Marshal(out)}) {
 					return

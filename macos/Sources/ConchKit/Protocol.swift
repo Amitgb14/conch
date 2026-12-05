@@ -118,6 +118,10 @@ public struct PaneInfo: Decodable, Identifiable, Equatable, Sendable {
     public var id: String
     public var name: String
     public var cwd: String?
+    /// The folder the program in front is in now, following its cds
+    /// (pane.dir.v1); nil from an older server or when it cannot be told.
+    /// cwd stays where the pane started.
+    public var dir: String?
     public var cols: Int?
     public var rows: Int?
     public var state: String
@@ -141,6 +145,9 @@ public struct PaneInfo: Decodable, Identifiable, Equatable, Sendable {
 
     /// An ssh session, as the TUI tells one (sshPane): no agent, and the
     /// program is ssh.
+    /// Where the pane is now: its live folder, else where it started.
+    public var whereNow: String? { dir?.isEmpty == false ? dir : cwd }
+
     public var isSSH: Bool {
         agent == nil && (command?.first.map { ($0 as NSString).lastPathComponent == "ssh" } ?? false)
     }
@@ -180,7 +187,7 @@ public struct PaneInfo: Decodable, Identifiable, Equatable, Sendable {
     public var isAgentPane: Bool { agent != nil || chat == true }
 
     enum CodingKeys: String, CodingKey {
-        case id, name, cwd, cols, rows, state, agent, title, branch, alert, pid, command, created, monitor, listening, team, account, replaces, chat, parked
+        case id, name, cwd, dir, cols, rows, state, agent, title, branch, alert, pid, command, created, monitor, listening, team, account, replaces, chat, parked
         case movedFrom = "moved_from"
         case switchedFrom = "switched_from"
         case chatRace = "chat_race"
