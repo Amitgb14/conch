@@ -44,6 +44,11 @@ type Snapshot struct {
 	// a snapshot from an older server, and for the programs that do not
 	// speak it.
 	Status []ProgramStatus `json:"status,omitempty"`
+	// Foreground and Background are the colours a client said it draws
+	// with (SetColors), "#rrggbb": the program was told them, and a
+	// reload must not start telling it black.
+	Foreground string `json:"foreground,omitempty"`
+	Background string `json:"background,omitempty"`
 }
 
 // replayChunk is how many lines of a replay go into the emulator at once.
@@ -80,6 +85,7 @@ func (p *Pane) Detach() (Snapshot, *os.File, error) {
 
 	p.emuMu.RLock()
 	snap.Cols, snap.Rows = p.emu.Width(), p.emu.Height()
+	snap.Foreground, snap.Background = HexColor(p.fg), HexColor(p.bg)
 	snap.Replay = p.replayLocked(modes, cursorVisible, true)
 	if p.emu.IsAltScreen() {
 		snap.AltHistory = slices.Clone(p.alt.lines)
@@ -244,6 +250,10 @@ func Adopt(snap Snapshot, ptmx *os.File) (*Pane, error) {
 	// every program started from now on, holding this terminal open after
 	// its pane has closed it: a program there then never hears it hang up.
 	closeOnExec(ptmx)
+	// Colours from an older state file are absent, and a bad one is
+	// dropped: the program then hears the emulator's own, as before.
+	p.fg, _ = ParseColor(snap.Foreground)
+	p.bg, _ = ParseColor(snap.Background)
 	p.newEmulator(snap.Cols, snap.Rows)
 	// The emulator writes its replies into a pipe with no buffer, and the
 	// replay provokes some: turning in-band resize reports (mode 2048)

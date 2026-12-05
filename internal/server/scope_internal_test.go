@@ -185,6 +185,8 @@ func TestScopeMethods(t *testing.T) {
 		{"hand a session to a new pane", msg(proto.MethodSessionShare, proto.SessionShareParams{ID: "s", To: "codex"}), true},
 		{"stop", msg(proto.MethodServerStop, nil), false},
 		{"reload", proto.Message{Method: proto.MethodServerReload}, false},
+		// What every program is told the terminal looks like is the person's.
+		{"set the colours", msg(proto.MethodServerColors, proto.ColorsParams{Background: "#000000"}), false},
 		{"bad params", proto.Message{Method: proto.MethodPaneClose, Params: []byte(`{"id":`)}, false},
 		{"a project that isn't there", msg(proto.MethodBranchDiscard, proto.BranchDiscardParams{ProjectID: "r404"}), true},
 		// A field the method doesn't have, of the wrong type, beside a

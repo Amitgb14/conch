@@ -210,7 +210,9 @@ func (p *Pane) rawReplayLocked(history bool) (string, int, int) {
 // answers, so a raw client's terminal does not answer them too:
 //
 //   - device attributes (CSI c, CSI > c, CSI = c)
-//   - device status and cursor position reports (CSI n, CSI ? n)
+//   - device status and cursor position reports (CSI n, CSI ? n), which
+//     takes in whether the terminal is light or dark (CSI ? 996 n),
+//     answered once a client has said its colours (colors.go)
 //   - mode reports (DECRQM, CSI Ps $ p and CSI ? Ps $ p)
 //   - the foreground, background and cursor colours (OSC 10, 11, 12 with ?)
 //   - whether the terminal speaks the Program Status Protocol (OSC 7501 ; ?)

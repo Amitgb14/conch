@@ -60,3 +60,32 @@ func TestReloadedServerReportsLoadedAt(t *testing.T) {
 		t.Fatalf("after adopt: started %v loaded %v", h2.Started, h2.LoadedAt)
 	}
 }
+
+// The terminal's colours come through a reload, for panes started after
+// it; state from an older build has none, and a bad one is dropped.
+func TestReloadKeepsColors(t *testing.T) {
+	a5IsolateEnv(t)
+	s, _ := a5Server(t)
+	s.adopt(&reloadState{NextID: 3})
+	if got := s.colorsNow(); got != (proto.ColorsParams{}) {
+		t.Fatalf("an older state gave colours: %+v", got)
+	}
+	s.adopt(&reloadState{NextID: 3, Colors: &proto.ColorsParams{Foreground: "#333940", Background: "not"}})
+	if got := s.colorsNow(); got != (proto.ColorsParams{Foreground: "#333940"}) {
+		t.Fatalf("got %+v", got)
+	}
+	s2, _ := a5Server(t)
+	s2.adopt(&reloadState{Colors: &proto.ColorsParams{Background: "#fafbfd"}})
+	if got := s2.colorsNow().Background; got != "#fafbfd" {
+		t.Fatalf("background %q", got)
+	}
+	// And it is written: the state a reload hands on round-trips.
+	b, err := json.Marshal(reloadState{Colors: &proto.ColorsParams{Background: "#fafbfd"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back reloadState
+	if err := json.Unmarshal(b, &back); err != nil || back.Colors == nil || back.Colors.Background != "#fafbfd" {
+		t.Fatalf("round trip: %s %v", b, err)
+	}
+}

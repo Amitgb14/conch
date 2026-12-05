@@ -55,6 +55,8 @@ type Server struct {
 	// acp is what agents run over the Agent Client Protocol said they
 	// can do, and the sessions they listed (acpsessions.go).
 	acp acpAgents
+	// colors are the terminal's, for programs that ask (colors.go).
+	colors termColors
 
 	sockPath  string
 	sockID    os.FileInfo // the socket file this server bound; see noteSocket
@@ -1108,6 +1110,13 @@ func (s *Server) dispatch(c *client, msg proto.Message) (any, *proto.Error) {
 
 	case proto.MethodViewGet:
 		return s.viewGet(), nil
+
+	case proto.MethodServerColors:
+		cp, perr := decode[proto.ColorsParams](msg)
+		if perr != nil {
+			return nil, perr
+		}
+		return s.setColors(cp)
 
 	case proto.MethodViewShow:
 		sp, perr := decode[proto.ViewShowParams](msg)
@@ -2219,6 +2228,9 @@ func (s *Server) register(e *entry) proto.PaneInfo {
 	s.panes[id] = e
 	s.order = append(s.order, id)
 	s.mu.Unlock()
+	// Colours set while it was starting reach it too (setColors walks
+	// only the panes it found).
+	e.p.SetColors(s.colors.get())
 	info := e.info()
 	s.broadcast(proto.EventPaneCreated, info)
 	goSafe("pane watch "+id, func() { s.watch(e) })
@@ -2354,10 +2366,11 @@ func (s *Server) launch(cp proto.PaneCreateParams, old *entry) (*entry, string, 
 		env = append(env, s.cloud.env()...)
 	}
 	env = append(env, cp.Env...)
+	fg, bg := s.colors.get()
 	p, err := pane.Start(pane.Options{
 		ID: id, Name: cp.Name, Command: cp.Command, Cwd: cp.Cwd,
 		BaseEnv: adapter.SanitizeEnv(os.Environ()), Env: env,
-		Cols: cp.Cols, Rows: cp.Rows,
+		Cols: cp.Cols, Rows: cp.Rows, Foreground: fg, Background: bg,
 	})
 	if err != nil {
 		if old != nil {

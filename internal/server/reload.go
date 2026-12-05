@@ -38,6 +38,9 @@ type reloadState struct {
 	// Started is when the first server of the chain started, so uptime
 	// survives reloads. Zero in state from older builds.
 	Started time.Time `json:"started,omitempty"`
+	// Colors are the terminal's (colors.go), for panes started after the
+	// reload; absent from older state files.
+	Colors *proto.ColorsParams `json:"colors,omitempty"`
 }
 
 type reloadPane struct {
@@ -127,6 +130,9 @@ func (s *Server) reload(bin string) {
 	defer s.mu.Unlock() // held until exec: no panes come or go meanwhile
 
 	st := reloadState{FromBuild: buildinfo.Build(), NextID: s.nextID, Started: s.started}
+	if c := s.colorsNow(); c != (proto.ColorsParams{}) {
+		st.Colors = &c
+	}
 	var detached []*entry
 	fail := func(err error) {
 		log.Printf("reload failed, carrying on: %v", err)
@@ -238,6 +244,11 @@ func takeReloadState() (*reloadState, error) {
 // adopt takes over the panes of a reload.
 func (s *Server) adopt(st *reloadState) {
 	s.nextID = st.NextID
+	if st.Colors != nil {
+		fg, _ := pane.ParseColor(st.Colors.Foreground)
+		bg, _ := pane.ParseColor(st.Colors.Background)
+		s.colors.set(fg, bg)
+	}
 	if !st.Started.IsZero() {
 		s.started = st.Started
 	}

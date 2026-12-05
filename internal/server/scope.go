@@ -151,7 +151,7 @@ var scoped = map[string]scopeKind{
 	proto.MethodPaneEndedDismiss: scopePerson,
 	proto.MethodPaneEndedResume:  scopePerson,
 
-	proto.MethodServerStop: scopeServer, proto.MethodServerReload: scopeServer,
+	proto.MethodServerStop: scopeServer, proto.MethodServerReload: scopeServer, proto.MethodServerColors: scopeServer,
 	// The cloud agent decides what every agent's environment is given.
 	proto.MethodCloudAgentRegister: scopeServer,
 
@@ -482,7 +482,7 @@ var verbs = map[string]string{
 	proto.MethodAgentBroadcast: "send a message to", proto.MethodMailSend: "send mail to", proto.MethodViewShow: "put on screen", proto.MethodSessionShare: "hand a session to",
 	proto.MethodAgentPermission:  "answer a permission request for",
 	proto.MethodPaneEndedDismiss: "dismiss an ended agent", proto.MethodPaneEndedResume: "resume an ended agent",
-	proto.MethodServerStop: "stop", proto.MethodServerReload: "reload",
+	proto.MethodServerStop: "stop", proto.MethodServerReload: "reload", proto.MethodServerColors: "set the colours of",
 	proto.MethodCloudAgentRegister: "register a cloud agent with",
 	proto.MethodProjectGitInit:     "make a git repository of",
 	proto.MethodProjectRemove:      "remove a project", proto.MethodWorktreeRemove: "remove a worktree",

@@ -192,4 +192,6 @@ func (p *Pane) newEmulator(cols, rows int) {
 	dropAltScrollback(p.emu)
 	shrinkParserData(p.emu)
 	p.setCallbacks()
+	p.registerScheme()
+	p.applyColors()
 }

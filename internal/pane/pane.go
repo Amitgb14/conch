@@ -6,6 +6,7 @@ package pane
 import (
 	"errors"
 	"fmt"
+	"image/color"
 	"io"
 	"log"
 	"os"
@@ -37,6 +38,10 @@ type Options struct {
 	Env     []string // extra KEY=VALUE entries appended to BaseEnv
 	Cols    int
 	Rows    int
+	// Foreground and Background are the colours of the terminal the pane
+	// is shown in, for the program's questions about them (colors.go);
+	// nil: unknown, and a program hears the emulator's own.
+	Foreground, Background color.Color
 }
 
 // Pane is one program running on a PTY.
@@ -100,7 +105,10 @@ type Pane struct {
 	// status is what the program has said about itself through the
 	// Program Status Protocol (status.go). Empty for a program that does
 	// not speak it, which is most of them.
-	status        statusRecords
+	status statusRecords
+	// fg and bg are the colours SetColors was given (colors.go). Guarded
+	// by emuMu.
+	fg, bg        color.Color
 	customName    string
 	mouseModes    map[ansi.Mode]bool
 	cursorVisible bool
@@ -144,6 +152,8 @@ func Start(opts Options) (*Pane, error) {
 		changed:       make(chan struct{}),
 		mouseModes:    map[ansi.Mode]bool{},
 		modes:         map[ansi.Mode]bool{},
+		fg:            opts.Foreground,
+		bg:            opts.Background,
 	}
 	p.newEmulator(opts.Cols, opts.Rows)
 
